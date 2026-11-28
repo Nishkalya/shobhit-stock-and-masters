@@ -120,6 +120,15 @@ const navigation = [
 
 const masterCategories: MasterCategory[] = ["Items", "Customers", "Suppliers", "UoM", "Category"];
 
+const connectedSupabaseUrl = String(import.meta.env["VITE_SUPABASE_URL"] ?? "").replace(/\/+$/, "");
+const connectedProjectRef = (() => {
+  const match = connectedSupabaseUrl.match(/^https?:\/\/([a-z0-9-]+)\.supabase\.co$/i);
+  return match?.[1] ?? String(import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "");
+})();
+const supabaseSqlEditorUrl = connectedProjectRef
+  ? `https://supabase.com/dashboard/project/${connectedProjectRef}/sql/new`
+  : null;
+
 const SUPABASE_SETUP_SQL = `create table if not exists public.masters (
   id uuid primary key default gen_random_uuid(),
   code text not null,
@@ -911,8 +920,8 @@ function ErpApplication() {
         .single();
 
       if (movErr) {
-        console.error("[Supabase] Stock movement insert failed:", movErr);
-        toast.error(`Failed to save stock movement: ${movErr.message}`);
+        console.warn("[Supabase] Stock movement insert failed:", movErr);
+        toast.error(formatWriteError("stock_movements", movErr));
         return;
       }
 
@@ -924,9 +933,9 @@ function ErpApplication() {
         .single();
 
       if (invErr) {
-        console.error("[Supabase] Inventory balance update failed:", invErr);
+        console.warn("[Supabase] Inventory balance update failed:", invErr);
         await supabase.from("stock_movements").delete().eq("id", movement.id);
-        toast.error(`Failed to update inventory quantity: ${invErr.message}`);
+        toast.error(formatWriteError("inventory", invErr));
         return;
       }
 
@@ -1014,8 +1023,8 @@ function ErpApplication() {
         .single();
 
       if (grErr) {
-        console.error("[Supabase] Goods receipt insert failed:", grErr);
-        toast.error(`Failed to save goods receipt: ${grErr.message}`);
+        console.warn("[Supabase] Goods receipt insert failed:", grErr);
+        toast.error(formatWriteError("goods_receipts", grErr));
         return;
       }
 
@@ -1027,9 +1036,9 @@ function ErpApplication() {
         .single();
 
       if (poErr) {
-        console.error("[Supabase] Purchase order update failed:", poErr);
+        console.warn("[Supabase] Purchase order update failed:", poErr);
         await supabase.from("goods_receipts").delete().eq("id", newReceipt.id);
-        toast.error(`Failed to update purchase order status: ${poErr.message}`);
+        toast.error(formatWriteError("purchase_orders", poErr));
         return;
       }
 
@@ -1243,12 +1252,20 @@ function ErpApplication() {
                   <p className="font-semibold text-foreground flex items-center gap-1.5">
                     <Database className="size-4 text-warning shrink-0" aria-hidden="true" />
                     Supabase Tables Setup Required
+                    {connectedProjectRef && (
+                      <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                        ({connectedProjectRef})
+                      </span>
+                    )}
                   </p>
                   <p className="text-muted-foreground">
-                    Missing table(s) in your Supabase{" "}
-                    <span className="font-mono text-foreground">public</span> schema:{" "}
-                    <span className="font-mono text-foreground">{missingTables.join(", ")}</span>.
-                    Copy and run the SQL script in your Supabase SQL Editor, then click Re-check.
+                    Missing table(s) in{" "}
+                    <span className="font-mono text-foreground">
+                      {connectedSupabaseUrl || "connected Supabase project"}
+                    </span>{" "}
+                    (<span className="font-mono text-foreground">{missingTables.join(", ")}</span>).
+                    Run the SQL script in that project&apos;s Supabase SQL Editor, then click
+                    Re-check.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1271,6 +1288,19 @@ function ErpApplication() {
                       </>
                     )}
                   </Button>
+                  {supabaseSqlEditorUrl && (
+                    <Button
+                      asChild
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs bg-background"
+                    >
+                      <a href={supabaseSqlEditorUrl} target="_blank" rel="noreferrer">
+                        Open SQL Editor
+                      </a>
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     size="sm"
