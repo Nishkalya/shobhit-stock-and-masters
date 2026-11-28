@@ -256,6 +256,10 @@ function ErpApplication() {
   const [newMasterSize, setNewMasterSize] = useState("");
   const [newMasterItemCategory, setNewMasterItemCategory] = useState("");
   const [newMasterUom, setNewMasterUom] = useState("");
+  const [newMasterUomBaseQty, setNewMasterUomBaseQty] = useState("1");
+  const [newMasterUomConvQty, setNewMasterUomConvQty] = useState("10");
+  const [editMasterUomBaseQty, setEditMasterUomBaseQty] = useState("1");
+  const [editMasterUomConvQty, setEditMasterUomConvQty] = useState("10");
   const [createFeedback, setCreateFeedback] = useState<string | null>(null);
   const [isSavingMaster, setIsSavingMaster] = useState(false);
   const [movementDirection, setMovementDirection] = useState<MovementDirection>("Receive");
@@ -304,6 +308,8 @@ function ErpApplication() {
     setNewMasterSize("");
     setNewMasterItemCategory("");
     setNewMasterUom("");
+    setNewMasterUomBaseQty("1");
+    setNewMasterUomConvQty("10");
     setNewMasterStatus("Active");
   }
 
@@ -315,6 +321,19 @@ function ErpApplication() {
     setEditMasterSize(record.size ?? "");
     setEditMasterItemCategory(record.itemCategory ?? "");
     setEditMasterUom(record.uom ?? "");
+    if (record.category === "UoM" && record.uom) {
+      const match = record.uom.match(/^(\d+(?:\.\d+)?)\s*.*?\s*=\s*(\d+(?:\.\d+)?)\s*.*$/);
+      if (match) {
+        setEditMasterUomBaseQty(match[1] ?? "1");
+        setEditMasterUomConvQty(match[2] ?? "10");
+      } else {
+        setEditMasterUomBaseQty("1");
+        setEditMasterUomConvQty("10");
+      }
+    } else {
+      setEditMasterUomBaseQty("1");
+      setEditMasterUomConvQty("10");
+    }
     setMasterCreatePageOpen(false);
     setMasterEditPageOpen(true);
   }
@@ -574,16 +593,21 @@ function ErpApplication() {
       year: "numeric",
     });
 
+    const finalUom =
+      editingRecord.category === "UoM"
+        ? `${editMasterUomBaseQty || "1"} ${editMasterSize || "unit"} = ${editMasterUomConvQty || "1"} ${editMasterItemCategory || "unit"}`
+        : editMasterUom;
+
     const updated: MasterRecord = {
       ...editingRecord,
       code,
       name,
       status,
-      ...(editingRecord.category === "Items"
+      ...(editingRecord.category === "Items" || editingRecord.category === "UoM"
         ? {
             size: editMasterSize.trim() || undefined,
-            itemCategory: editMasterItemCategory || undefined,
-            uom: editMasterUom || undefined,
+            itemCategory: editMasterItemCategory.trim() || undefined,
+            uom: finalUom || undefined,
           }
         : {}),
       updatedAt,
@@ -597,7 +621,7 @@ function ErpApplication() {
         updated_at: updated.updatedAt,
       };
       const extendedUpdate =
-        updated.category === "Items"
+        updated.category === "Items" || updated.category === "UoM"
           ? {
               ...baseUpdate,
               size: updated.size ?? null,
@@ -613,7 +637,11 @@ function ErpApplication() {
         .select()
         .single();
 
-      if (error && updated.category === "Items" && isMissingOptionalColumnError(error)) {
+      if (
+        error &&
+        (updated.category === "Items" || updated.category === "UoM") &&
+        isMissingOptionalColumnError(error)
+      ) {
         const fallback = await supabase
           .from("masters")
           .update(baseUpdate)
@@ -715,10 +743,10 @@ function ErpApplication() {
       code,
       name,
       category: options.category,
-      ...(options.category === "Items"
+      ...(options.category === "Items" || options.category === "UoM"
         ? {
             size: options.size?.trim() || undefined,
-            itemCategory: options.itemCategory || undefined,
+            itemCategory: options.itemCategory?.trim() || undefined,
             uom: options.uom || undefined,
           }
         : {}),
@@ -740,7 +768,7 @@ function ErpApplication() {
         status: newRecord.status,
       };
       const extendedPayload =
-        newRecord.category === "Items"
+        newRecord.category === "Items" || newRecord.category === "UoM"
           ? {
               ...basePayload,
               size: newRecord.size ?? null,
@@ -755,7 +783,11 @@ function ErpApplication() {
         .select()
         .single();
 
-      if (masterErr && newRecord.category === "Items" && isMissingOptionalColumnError(masterErr)) {
+      if (
+        masterErr &&
+        (newRecord.category === "Items" || newRecord.category === "UoM") &&
+        isMissingOptionalColumnError(masterErr)
+      ) {
         const fallback = await supabase
           .from("masters")
           .upsert(basePayload, { onConflict: "id" })
@@ -860,14 +892,25 @@ function ErpApplication() {
       ? newMasterName
       : String(formData.get("name") ?? newMasterName);
 
+    const finalUom =
+      newMasterCategory === "UoM"
+        ? `${newMasterUomBaseQty || "1"} ${newMasterSize || "unit"} = ${newMasterUomConvQty || "1"} ${newMasterItemCategory || "unit"}`
+        : newMasterCategory === "Items"
+          ? newMasterUom
+          : undefined;
+
     const saved = await saveMasterRecord({
       code,
       name,
-      size: newMasterCategory === "Items" ? newMasterSize : undefined,
+      size:
+        newMasterCategory === "Items" || newMasterCategory === "UoM" ? newMasterSize : undefined,
       category: newMasterCategory,
       status: newMasterStatus,
-      itemCategory: newMasterCategory === "Items" ? newMasterItemCategory : undefined,
-      uom: newMasterCategory === "Items" ? newMasterUom : undefined,
+      itemCategory:
+        newMasterCategory === "Items" || newMasterCategory === "UoM"
+          ? newMasterItemCategory
+          : undefined,
+      uom: finalUom,
       stayOnPage,
     });
     if (saved) {
@@ -1122,7 +1165,7 @@ function ErpApplication() {
   const lowStockCount = inventoryRecords.filter((item) => item.onHand <= item.reorderAt).length;
 
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row bg-background text-foreground">
+    <div className="flex min-h-screen flex-col lg:flex-row bg-transparent text-foreground">
       {/* Mobile Top Header with Responsive Slide Menu */}
       <div className="flex lg:hidden items-center justify-between border-b border-border bg-card px-4 py-3 sticky top-0 z-30">
         <div className="flex items-center gap-3">
@@ -1354,7 +1397,7 @@ function ErpApplication() {
           {activeModule === "masters" ? (
             masterEditPageOpen && editingRecord ? (
               <div className="w-full space-y-5">
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/75 backdrop-blur-md flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
                     <Button
                       type="button"
@@ -1480,6 +1523,106 @@ function ErpApplication() {
                           </Select>
                         </FormField>
                       </div>
+                    ) : editingRecord.category === "UoM" ? (
+                      <div className="space-y-6">
+                        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                          <FormField
+                            label="What is your converter name (Converter Name)"
+                            htmlFor="edit-uom-name"
+                          >
+                            <Input
+                              id="edit-uom-name"
+                              name="name"
+                              placeholder="e.g. Box to Meter Converter"
+                              value={editMasterName}
+                              onChange={(e) => setEditMasterName(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField label="UoM Code / Symbol" htmlFor="edit-uom-code">
+                            <Input
+                              id="edit-uom-code"
+                              name="code"
+                              placeholder="e.g. BOX-MTR"
+                              value={editMasterCode}
+                              onChange={(e) => setEditMasterCode(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                        </div>
+                        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                          <FormField label="First base unit (Base Unit)" htmlFor="edit-uom-base">
+                            <Input
+                              id="edit-uom-base"
+                              placeholder="e.g. box"
+                              value={editMasterSize}
+                              onChange={(e) => setEditMasterSize(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField
+                            label="Second converter unit (Converter Unit)"
+                            htmlFor="edit-uom-conv"
+                          >
+                            <Input
+                              id="edit-uom-conv"
+                              placeholder="e.g. meter"
+                              value={editMasterItemCategory}
+                              onChange={(e) => setEditMasterItemCategory(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                        </div>
+                        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                          <FormField
+                            label="Define number first: Base Qty"
+                            htmlFor="edit-uom-base-qty"
+                          >
+                            <Input
+                              id="edit-uom-base-qty"
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              placeholder="1"
+                              value={editMasterUomBaseQty}
+                              onChange={(e) => setEditMasterUomBaseQty(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField label="Converter Qty" htmlFor="edit-uom-conv-qty">
+                            <Input
+                              id="edit-uom-conv-qty"
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              placeholder="10"
+                              value={editMasterUomConvQty}
+                              onChange={(e) => setEditMasterUomConvQty(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField label="Status" htmlFor="edit-master-status">
+                            <Select
+                              value={editMasterStatus}
+                              onValueChange={(value) => setEditMasterStatus(value as RecordStatus)}
+                            >
+                              <SelectTrigger id="edit-master-status" className="h-10 w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="Active">Active</SelectItem>
+                                <SelectItem value="Inactive">Inactive</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </FormField>
+                        </div>
+                      </div>
                     ) : (
                       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                         <FormField label="Code" htmlFor="edit-master-code">
@@ -1548,7 +1691,7 @@ function ErpApplication() {
               </div>
             ) : masterDetailPage === null ? (
               <>
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col gap-3 border-b border-border">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/75 backdrop-blur-md flex flex-col gap-3 border-b border-border">
                   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
                     <div>
                       <p className="text-xs font-medium text-muted-foreground">
@@ -1719,7 +1862,7 @@ function ErpApplication() {
               </>
             ) : masterCreatePageOpen ? (
               <div className="w-full space-y-5">
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/75 backdrop-blur-md flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
                     <Button
                       type="button"
@@ -1832,6 +1975,106 @@ function ErpApplication() {
                           </Select>
                         </FormField>
                       </div>
+                    ) : masterDetailPage === "UoM" ? (
+                      <div className="space-y-6">
+                        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                          <FormField
+                            label="What is your converter name (Converter Name)"
+                            htmlFor="create-uom-name"
+                          >
+                            <Input
+                              id="create-uom-name"
+                              name="name"
+                              placeholder="e.g. Box to Meter Converter"
+                              value={newMasterName}
+                              onChange={(e) => setNewMasterName(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField label="UoM Code / Symbol" htmlFor="create-uom-code">
+                            <Input
+                              id="create-uom-code"
+                              name="code"
+                              placeholder="e.g. BOX-MTR"
+                              value={newMasterCode}
+                              onChange={(e) => setNewMasterCode(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                        </div>
+                        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                          <FormField label="First base unit (Base Unit)" htmlFor="create-uom-base">
+                            <Input
+                              id="create-uom-base"
+                              placeholder="e.g. box"
+                              value={newMasterSize}
+                              onChange={(e) => setNewMasterSize(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField
+                            label="Second converter unit (Converter Unit)"
+                            htmlFor="create-uom-conv"
+                          >
+                            <Input
+                              id="create-uom-conv"
+                              placeholder="e.g. meter"
+                              value={newMasterItemCategory}
+                              onChange={(e) => setNewMasterItemCategory(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                        </div>
+                        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                          <FormField
+                            label="Define number first: Base Qty"
+                            htmlFor="create-uom-base-qty"
+                          >
+                            <Input
+                              id="create-uom-base-qty"
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              placeholder="1"
+                              value={newMasterUomBaseQty}
+                              onChange={(e) => setNewMasterUomBaseQty(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField label="Converter Qty" htmlFor="create-uom-conv-qty">
+                            <Input
+                              id="create-uom-conv-qty"
+                              type="number"
+                              min="0.001"
+                              step="any"
+                              placeholder="10"
+                              value={newMasterUomConvQty}
+                              onChange={(e) => setNewMasterUomConvQty(e.target.value)}
+                              className="h-10 w-full"
+                              required
+                            />
+                          </FormField>
+                          <FormField label="Status" htmlFor="create-master-status">
+                            <Select
+                              value={newMasterStatus}
+                              onValueChange={(value) => setNewMasterStatus(value as RecordStatus)}
+                            >
+                              <SelectTrigger id="create-master-status" className="h-10 w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="Active">Active</SelectItem>
+                                <SelectItem value="Inactive">Inactive</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </FormField>
+                        </div>
+                      </div>
                     ) : (
                       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                         <FormField label="Code" htmlFor="create-master-code">
@@ -1927,7 +2170,7 @@ function ErpApplication() {
               </div>
             ) : (
               <>
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/75 backdrop-blur-md flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
                       <Button
