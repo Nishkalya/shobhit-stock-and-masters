@@ -17,7 +17,6 @@ import {
   Layers,
   ChevronRight,
   Pencil,
-  Trash2,
   Menu,
 } from "lucide-react";
 import { useState, useEffect, type FormEvent } from "react";
@@ -52,7 +51,10 @@ type MasterRecord = {
   id: string;
   code: string;
   name: string;
+  size?: string;
   category: MasterCategory;
+  itemCategory?: string;
+  uom?: string;
   updatedAt: string;
   status: RecordStatus;
 };
@@ -117,254 +119,6 @@ const navigation = [
 
 const masterCategories: MasterCategory[] = ["Items", "Customers", "Suppliers", "UoM", "Category"];
 
-const initialMasterRecords: MasterRecord[] = [
-  {
-    id: "m-1",
-    code: "ITM-1042",
-    name: "LED Desk Lamp",
-    category: "Items",
-    updatedAt: "Nov 27, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-2",
-    code: "ITM-1038",
-    name: "Wireless Keyboard",
-    category: "Items",
-    updatedAt: "Nov 25, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-3",
-    code: "ITM-1021",
-    name: "USB-C Hub",
-    category: "Items",
-    updatedAt: "Nov 23, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-4",
-    code: "ITM-1016",
-    name: "Notebook Stand",
-    category: "Items",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-5",
-    code: "CUS-0204",
-    name: "Northline Office Co.",
-    category: "Customers",
-    updatedAt: "Nov 26, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-6",
-    code: "CUS-0201",
-    name: "Harbor Paper Goods",
-    category: "Customers",
-    updatedAt: "Nov 19, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-7",
-    code: "CUS-0187",
-    name: "Greenway Studio",
-    category: "Customers",
-    updatedAt: "Nov 14, 2026",
-    status: "Inactive",
-  },
-  {
-    id: "m-8",
-    code: "SUP-0086",
-    name: "Brighton Electric",
-    category: "Suppliers",
-    updatedAt: "Nov 22, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-9",
-    code: "SUP-0079",
-    name: "Metro Supply House",
-    category: "Suppliers",
-    updatedAt: "Nov 12, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-10",
-    code: "PCS",
-    name: "Pieces",
-    category: "UoM",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-11",
-    code: "KG",
-    name: "Kilograms",
-    category: "UoM",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-12",
-    code: "MTR",
-    name: "Meters",
-    category: "UoM",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-13",
-    code: "BOX",
-    name: "Boxes",
-    category: "UoM",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-14",
-    code: "CAT-EL",
-    name: "Electronics",
-    category: "Category",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-15",
-    code: "CAT-OFF",
-    name: "Office Supplies",
-    category: "Category",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-  {
-    id: "m-16",
-    code: "CAT-FUR",
-    name: "Furniture",
-    category: "Category",
-    updatedAt: "Nov 20, 2026",
-    status: "Active",
-  },
-];
-
-const initialInventory: InventoryItem[] = [
-  {
-    id: "i-1",
-    code: "ITM-1042",
-    name: "LED Desk Lamp",
-    onHand: 24,
-    reorderAt: 12,
-    location: "Aisle 2 · Rack 04",
-  },
-  {
-    id: "i-2",
-    code: "ITM-1038",
-    name: "Wireless Keyboard",
-    onHand: 8,
-    reorderAt: 10,
-    location: "Aisle 1 · Rack 02",
-  },
-  {
-    id: "i-3",
-    code: "ITM-1021",
-    name: "USB-C Hub",
-    onHand: 41,
-    reorderAt: 15,
-    location: "Aisle 3 · Rack 01",
-  },
-  {
-    id: "i-4",
-    code: "ITM-1016",
-    name: "Notebook Stand",
-    onHand: 5,
-    reorderAt: 8,
-    location: "Aisle 2 · Rack 06",
-  },
-];
-
-const initialMovements: StockMovement[] = [
-  {
-    id: "s-1",
-    itemName: "LED Desk Lamp",
-    code: "ITM-1042",
-    direction: "Receive",
-    quantity: 12,
-    reference: "PO-4108",
-    date: "Nov 28, 2026",
-  },
-  {
-    id: "s-2",
-    itemName: "USB-C Hub",
-    code: "ITM-1021",
-    direction: "Issue",
-    quantity: 6,
-    reference: "SO-2086",
-    date: "Nov 27, 2026",
-  },
-  {
-    id: "s-3",
-    itemName: "Wireless Keyboard",
-    code: "ITM-1038",
-    direction: "Issue",
-    quantity: 4,
-    reference: "SO-2081",
-    date: "Nov 26, 2026",
-  },
-];
-
-const initialPurchaseOrders: PurchaseOrder[] = [
-  {
-    id: "po-1",
-    poNumber: "PO-4108",
-    supplierName: "Brighton Electric",
-    date: "Nov 28, 2026",
-    status: "Pending",
-    items: [
-      { id: "poi-1", itemName: "LED Desk Lamp", code: "ITM-1042", expectedQty: 12 },
-      { id: "poi-2", itemName: "USB-C Hub", code: "ITM-1021", expectedQty: 5 },
-    ],
-  },
-  {
-    id: "po-2",
-    poNumber: "PO-4109",
-    supplierName: "Metro Supply House",
-    date: "Nov 29, 2026",
-    status: "Pending",
-    items: [
-      { id: "poi-3", itemName: "Wireless Keyboard", code: "ITM-1038", expectedQty: 10 },
-      { id: "poi-4", itemName: "Notebook Stand", code: "ITM-1016", expectedQty: 8 },
-    ],
-  },
-];
-
-const initialGoodsReceipts: GoodsReceipt[] = [
-  {
-    id: "gr-1",
-    poNumber: "PO-4107",
-    supplierName: "Brighton Electric",
-    date: "Nov 26, 2026",
-    notes: "Delivery inspected at dock B",
-    items: [
-      {
-        itemName: "LED Desk Lamp",
-        code: "ITM-1042",
-        expectedQty: 10,
-        receivedQty: 8,
-        isExtra: false,
-      },
-      { itemName: "USB-C Hub", code: "ITM-1021", expectedQty: 15, receivedQty: 15, isExtra: false },
-      {
-        itemName: "HDMI Cable 2M",
-        code: "ITM-9901",
-        expectedQty: 0,
-        receivedQty: 3,
-        isExtra: true,
-      },
-    ],
-  },
-];
-
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -387,19 +141,20 @@ export const Route = createFileRoute("/")({
 
 function ErpApplication() {
   const [activeModule, setActiveModule] = useState<Module>("masters");
-  const [masterRecords, setMasterRecords] = useState<MasterRecord[]>(initialMasterRecords);
-  const [inventoryRecords, setInventoryRecords] = useState<InventoryItem[]>(initialInventory);
-  const [stockMovements, setStockMovements] = useState<StockMovement[]>(initialMovements);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(initialPurchaseOrders);
-  const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>(initialGoodsReceipts);
+  const [masterRecords, setMasterRecords] = useState<MasterRecord[]>([]);
+  const [inventoryRecords, setInventoryRecords] = useState<InventoryItem[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
+  const [masterStatusFilter, setMasterStatusFilter] = useState<"All" | RecordStatus>("All");
   const [masterSearch, setMasterSearch] = useState("");
   const [inventorySearch, setInventorySearch] = useState("");
   const [inventoryFilter, setInventoryFilter] = useState<"All" | "Low stock">("All");
   const [masterDialogOpen, setMasterDialogOpen] = useState(false);
   const [movementDialogOpen, setMovementDialogOpen] = useState(false);
   const [receivingDialogOpen, setReceivingDialogOpen] = useState(false);
-  const [selectedPoId, setSelectedPoId] = useState<string>(initialPurchaseOrders[0]?.id ?? "");
+  const [selectedPoId, setSelectedPoId] = useState<string>("");
   const [receivingQuantities, setReceivingQuantities] = useState<Record<string, number>>({});
   const [extraItems, setExtraItems] = useState<Array<{ name: string; code: string; qty: number }>>(
     [],
@@ -409,12 +164,72 @@ function ErpApplication() {
   const [newExtraQty, setNewExtraQty] = useState(1);
   const [newMasterCategory, setNewMasterCategory] = useState<MasterCategory>("Items");
   const [newMasterStatus, setNewMasterStatus] = useState<RecordStatus>("Active");
+  const [newMasterCode, setNewMasterCode] = useState("");
+  const [newMasterName, setNewMasterName] = useState("");
+  const [newMasterSize, setNewMasterSize] = useState("");
+  const [newMasterItemCategory, setNewMasterItemCategory] = useState("");
+  const [newMasterUom, setNewMasterUom] = useState("");
+  const [createFeedback, setCreateFeedback] = useState<string | null>(null);
+  const [isSavingMaster, setIsSavingMaster] = useState(false);
   const [movementDirection, setMovementDirection] = useState<MovementDirection>("Receive");
-  const [movementItemId, setMovementItemId] = useState(initialInventory[0]?.id ?? "");
+  const [movementItemId, setMovementItemId] = useState("");
   const [masterDetailPage, setMasterDetailPage] = useState<MasterCategory | null>(null);
   const [editingRecord, setEditingRecord] = useState<MasterRecord | null>(null);
-  const [editMasterDialogOpen, setEditMasterDialogOpen] = useState(false);
+  const [editMasterCode, setEditMasterCode] = useState("");
+  const [editMasterName, setEditMasterName] = useState("");
+  const [editMasterStatus, setEditMasterStatus] = useState<RecordStatus>("Active");
+  const [editMasterSize, setEditMasterSize] = useState("");
+  const [editMasterItemCategory, setEditMasterItemCategory] = useState("");
+  const [editMasterUom, setEditMasterUom] = useState("");
+  const [isUpdatingMaster, setIsUpdatingMaster] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [masterCreatePageOpen, setMasterCreatePageOpen] = useState(false);
+  const [masterEditPageOpen, setMasterEditPageOpen] = useState(false);
+
+  const activeCategoryRecords = masterRecords.filter(
+    (r) => r.category === "Category" && r.status === "Active",
+  );
+  const categoryMasterOptions =
+    activeCategoryRecords.length > 0
+      ? activeCategoryRecords
+      : masterRecords.filter((r) => r.category === "Category");
+
+  const activeUomRecords = masterRecords.filter(
+    (r) => r.category === "UoM" && r.status === "Active",
+  );
+  const uomMasterOptions =
+    activeUomRecords.length > 0
+      ? activeUomRecords
+      : masterRecords.filter((r) => r.category === "UoM");
+
+  function resetCreateMasterForm(targetCategory?: MasterCategory) {
+    if (targetCategory) {
+      setNewMasterCategory(targetCategory);
+    }
+    setNewMasterCode("");
+    setNewMasterName("");
+    setNewMasterSize("");
+    setNewMasterItemCategory("");
+    setNewMasterUom("");
+    setNewMasterStatus("Active");
+  }
+
+  function openEditMasterPage(record: MasterRecord) {
+    setEditingRecord(record);
+    setEditMasterCode(record.code);
+    setEditMasterName(record.name);
+    setEditMasterStatus(record.status);
+    setEditMasterSize(record.size ?? "");
+    setEditMasterItemCategory(record.itemCategory ?? "");
+    setEditMasterUom(record.uom ?? "");
+    setMasterCreatePageOpen(false);
+    setMasterEditPageOpen(true);
+  }
+
+  function closeEditMasterPage() {
+    setMasterEditPageOpen(false);
+    setEditingRecord(null);
+  }
 
   async function toggleStatus(id: string, currentStatus: RecordStatus) {
     const newStatus: RecordStatus = currentStatus === "Active" ? "Inactive" : "Active";
@@ -428,29 +243,28 @@ function ErpApplication() {
     }
   }
 
-  async function deleteMasterRecord(id: string) {
-    setMasterRecords((records) => records.filter((r) => r.id !== id));
-    try {
-      await supabase.from("masters").delete().eq("id", id);
-    } catch (e) {
-      console.warn("Supabase master delete error:", e);
-    }
-  }
-
   async function updateMasterRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editingRecord) return;
-    const formData = new FormData(event.currentTarget);
-    const code = String(formData.get("code") ?? "").trim();
-    const name = String(formData.get("name") ?? "").trim();
-    const status = String(formData.get("status") ?? "Active") as RecordStatus;
+    const code = editMasterCode.trim();
+    const name = editMasterName.trim();
+    const status = editMasterStatus;
     if (!code || !name) return;
+
+    setIsUpdatingMaster(true);
 
     const updated: MasterRecord = {
       ...editingRecord,
       code,
       name,
       status,
+      ...(editingRecord.category === "Items"
+        ? {
+            size: editMasterSize.trim() || undefined,
+            itemCategory: editMasterItemCategory || undefined,
+            uom: editMasterUom || undefined,
+          }
+        : {}),
       updatedAt: new Date().toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
@@ -459,22 +273,48 @@ function ErpApplication() {
     };
 
     setMasterRecords((records) => records.map((r) => (r.id === updated.id ? updated : r)));
+    if (updated.category === "Items") {
+      setInventoryRecords((items) =>
+        items.map((item) =>
+          item.id === updated.id ? { ...item, code: updated.code, name: updated.name } : item,
+        ),
+      );
+      try {
+        await supabase
+          .from("inventory")
+          .update({ code: updated.code, name: updated.name })
+          .eq("id", updated.id);
+      } catch (e) {
+        console.warn("Supabase inventory sync error:", e);
+      }
+    }
+
     try {
-      await supabase
-        .from("masters")
-        .update({
-          code: updated.code,
-          name: updated.name,
-          status: updated.status,
-          updated_at: updated.updatedAt,
-        })
-        .eq("id", updated.id);
+      const baseUpdate = {
+        code: updated.code,
+        name: updated.name,
+        status: updated.status,
+        updated_at: updated.updatedAt,
+      };
+      const extendedUpdate =
+        updated.category === "Items"
+          ? {
+              ...baseUpdate,
+              size: updated.size ?? null,
+              item_category: updated.itemCategory ?? null,
+              uom: updated.uom ?? null,
+            }
+          : baseUpdate;
+      const { error } = await supabase.from("masters").update(extendedUpdate).eq("id", updated.id);
+      if (error && updated.category === "Items") {
+        await supabase.from("masters").update(baseUpdate).eq("id", updated.id);
+      }
     } catch (e) {
       console.warn("Supabase master update error:", e);
     }
 
-    setEditMasterDialogOpen(false);
-    setEditingRecord(null);
+    setIsUpdatingMaster(false);
+    closeEditMasterPage();
   }
 
   useEffect(() => {
@@ -487,11 +327,17 @@ function ErpApplication() {
           setMasterRecords(
             mastersData.map((m) => {
               const rec = m as Record<string, unknown>;
+              const itemCategoryRaw = rec.item_category ?? rec.itemCategory;
+              const uomRaw = rec.uom;
+              const sizeRaw = rec.size;
               return {
                 id: String(rec.id ?? ""),
                 code: String(rec.code ?? ""),
                 name: String(rec.name ?? ""),
+                size: sizeRaw ? String(sizeRaw) : undefined,
                 category: (rec.category as MasterCategory) || "Items",
+                itemCategory: itemCategoryRaw ? String(itemCategoryRaw) : undefined,
+                uom: uomRaw ? String(uomRaw) : undefined,
                 updatedAt: String(rec.updated_at || rec.updatedAt || "Today"),
                 status: (rec.status as RecordStatus) || "Active",
               };
@@ -501,19 +347,21 @@ function ErpApplication() {
 
         const { data: invData, error: invError } = await supabase.from("inventory").select("*");
         if (!invError && invData && invData.length > 0) {
-          setInventoryRecords(
-            invData.map((i) => {
-              const item = i as Record<string, unknown>;
-              return {
-                id: String(item.id ?? ""),
-                code: String(item.code ?? ""),
-                name: String(item.name ?? ""),
-                onHand: Number(item.on_hand ?? item.onHand ?? 0),
-                reorderAt: Number(item.reorder_at ?? item.reorderAt ?? 5),
-                location: String(item.location || "Unassigned"),
-              };
-            }),
-          );
+          const mappedInventory = invData.map((i) => {
+            const item = i as Record<string, unknown>;
+            return {
+              id: String(item.id ?? ""),
+              code: String(item.code ?? ""),
+              name: String(item.name ?? ""),
+              onHand: Number(item.on_hand ?? item.onHand ?? 0),
+              reorderAt: Number(item.reorder_at ?? item.reorderAt ?? 5),
+              location: String(item.location || "Unassigned"),
+            };
+          });
+          setInventoryRecords(mappedInventory);
+          if (mappedInventory[0]?.id) {
+            setMovementItemId(mappedInventory[0].id);
+          }
         }
 
         const { data: movData, error: movError } = await supabase
@@ -538,19 +386,21 @@ function ErpApplication() {
 
         const { data: poData, error: poError } = await supabase.from("purchase_orders").select("*");
         if (!poError && poData && poData.length > 0) {
-          setPurchaseOrders(
-            poData.map((p) => {
-              const po = p as Record<string, unknown>;
-              return {
-                id: String(po.id ?? ""),
-                poNumber: String(po.po_number || po.poNumber || ""),
-                supplierName: String(po.supplier_name || po.supplierName || ""),
-                date: String(po.date || "Today"),
-                status: (po.status as "Pending" | "Received" | "Partial") || "Pending",
-                items: (po.items as POItem[]) || [],
-              };
-            }),
-          );
+          const mappedOrders = poData.map((p) => {
+            const po = p as Record<string, unknown>;
+            return {
+              id: String(po.id ?? ""),
+              poNumber: String(po.po_number || po.poNumber || ""),
+              supplierName: String(po.supplier_name || po.supplierName || ""),
+              date: String(po.date || "Today"),
+              status: (po.status as "Pending" | "Received" | "Partial") || "Pending",
+              items: (po.items as POItem[]) || [],
+            };
+          });
+          setPurchaseOrders(mappedOrders);
+          if (mappedOrders[0]?.id) {
+            setSelectedPoId(mappedOrders[0].id);
+          }
         }
 
         const { data: grData, error: grError } = await supabase.from("goods_receipts").select("*");
@@ -578,12 +428,19 @@ function ErpApplication() {
 
   const filteredMasters = masterRecords.filter((record) => {
     const matchesCategory = record.category === masterCategoryTab;
+    const matchesStatus =
+      masterDetailPage === null ||
+      masterStatusFilter === "All" ||
+      record.status === masterStatusFilter;
     const search = masterSearch.trim().toLowerCase();
     const matchesSearch =
       search.length === 0 ||
       record.code.toLowerCase().includes(search) ||
-      record.name.toLowerCase().includes(search);
-    return matchesCategory && matchesSearch;
+      record.name.toLowerCase().includes(search) ||
+      (record.size?.toLowerCase().includes(search) ?? false) ||
+      (record.itemCategory?.toLowerCase().includes(search) ?? false) ||
+      (record.uom?.toLowerCase().includes(search) ?? false);
+    return matchesCategory && matchesStatus && matchesSearch;
   });
 
   const filteredInventory = inventoryRecords.filter((item) => {
@@ -597,24 +454,41 @@ function ErpApplication() {
     return matchesSearch && matchesFilter;
   });
 
-  async function addMasterRecord(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const code = String(formData.get("code") ?? "").trim();
-    const name = String(formData.get("name") ?? "").trim();
+  async function saveMasterRecord(options: {
+    code: string;
+    name: string;
+    size?: string;
+    category: MasterCategory;
+    status: RecordStatus;
+    itemCategory?: string;
+    uom?: string;
+    stayOnPage?: boolean;
+  }) {
+    const code = options.code.trim();
+    const name = options.name.trim();
     if (!code || !name) return;
+
+    setIsSavingMaster(true);
+    setCreateFeedback(null);
 
     const newRecord: MasterRecord = {
       id: globalThis.crypto.randomUUID(),
       code,
       name,
-      category: newMasterCategory,
+      category: options.category,
+      ...(options.category === "Items"
+        ? {
+            size: options.size?.trim() || undefined,
+            itemCategory: options.itemCategory || undefined,
+            uom: options.uom || undefined,
+          }
+        : {}),
       updatedAt: new Date().toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",
       }),
-      status: newMasterStatus,
+      status: options.status,
     };
 
     setMasterRecords((records) => [newRecord, ...records]);
@@ -629,7 +503,7 @@ function ErpApplication() {
       };
       setInventoryRecords((records) => [newInvItem, ...records]);
       try {
-        await supabase.from("inventory").insert({
+        const { error: invErr } = await supabase.from("inventory").insert({
           id: newInvItem.id,
           code: newInvItem.code,
           name: newInvItem.name,
@@ -637,27 +511,82 @@ function ErpApplication() {
           reorder_at: newInvItem.reorderAt,
           location: newInvItem.location,
         });
+        if (invErr) {
+          console.warn("Supabase inventory insert error:", invErr.message);
+        }
       } catch (e) {
         console.warn("Supabase inventory insert error:", e);
       }
     }
 
     try {
-      await supabase.from("masters").insert({
+      const basePayload = {
         id: newRecord.id,
         code: newRecord.code,
         name: newRecord.name,
         category: newRecord.category,
         updated_at: newRecord.updatedAt,
         status: newRecord.status,
-      });
+      };
+      const extendedPayload =
+        newRecord.category === "Items"
+          ? {
+              ...basePayload,
+              size: newRecord.size ?? null,
+              item_category: newRecord.itemCategory ?? null,
+              uom: newRecord.uom ?? null,
+            }
+          : basePayload;
+
+      const { error: masterErr } = await supabase.from("masters").insert(extendedPayload);
+      if (masterErr && newRecord.category === "Items") {
+        const { error: fallbackErr } = await supabase.from("masters").insert(basePayload);
+        if (fallbackErr) {
+          console.warn("Supabase masters insert error:", fallbackErr.message);
+        }
+      } else if (masterErr) {
+        console.warn("Supabase masters insert error:", masterErr.message);
+      }
     } catch (e) {
       console.warn("Supabase masters insert error:", e);
     }
 
+    setIsSavingMaster(false);
     setMasterCategoryTab(newRecord.category);
     setMasterSearch("");
+    resetCreateMasterForm(newRecord.category);
     setMasterDialogOpen(false);
+    if (options.stayOnPage) {
+      setCreateFeedback(`${newRecord.name} (${newRecord.code}) saved.`);
+    } else {
+      setMasterCreatePageOpen(false);
+    }
+  }
+
+  async function addMasterRecord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const stayOnPage = submitter?.dataset?.action === "save-and-add";
+
+    const code = masterCreatePageOpen
+      ? newMasterCode
+      : String(formData.get("code") ?? newMasterCode);
+    const name = masterCreatePageOpen
+      ? newMasterName
+      : String(formData.get("name") ?? newMasterName);
+
+    await saveMasterRecord({
+      code,
+      name,
+      size: newMasterCategory === "Items" ? newMasterSize : undefined,
+      category: newMasterCategory,
+      status: newMasterStatus,
+      itemCategory: newMasterCategory === "Items" ? newMasterItemCategory : undefined,
+      uom: newMasterCategory === "Items" ? newMasterUom : undefined,
+      stayOnPage,
+    });
+    event.currentTarget.reset();
   }
 
   async function recordMovement(event: FormEvent<HTMLFormElement>) {
@@ -846,6 +775,8 @@ function ErpApplication() {
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => {
                       setActiveModule(item.id);
+                      setMasterCreatePageOpen(false);
+                      closeEditMasterPage();
                       setMobileSidebarOpen(false);
                     }}
                     className="h-12 justify-start gap-3 px-3 text-sm"
@@ -857,7 +788,7 @@ function ErpApplication() {
               })}
             </nav>
             <div className="mt-auto border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
-              Sample workspace
+              ERP workspace
             </div>
           </SheetContent>
         </Sheet>
@@ -886,7 +817,11 @@ function ErpApplication() {
                 type="button"
                 variant={isActive ? "default" : "ghost"}
                 aria-current={isActive ? "page" : undefined}
-                onClick={() => setActiveModule(item.id)}
+                onClick={() => {
+                  setActiveModule(item.id);
+                  setMasterCreatePageOpen(false);
+                  closeEditMasterPage();
+                }}
                 className="h-12 justify-start gap-3 px-3 text-sm sm:text-base cursor-pointer"
               >
                 <Icon aria-hidden="true" className="size-5" />
@@ -897,38 +832,249 @@ function ErpApplication() {
         </nav>
 
         <div className="mt-auto border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
-          Sample workspace
+          ERP workspace
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0 overflow-x-hidden">
-        <div className="mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10">
+      <main className="flex-1 min-w-0 overflow-x-clip">
+        <div
+          className={
+            activeModule === "masters" &&
+            (masterCreatePageOpen || (masterEditPageOpen && editingRecord !== null))
+              ? "w-full px-6 pb-8 sm:px-8 sm:pb-10"
+              : activeModule === "masters"
+                ? "mx-auto w-full max-w-[1440px] px-6 pb-8 sm:px-10 sm:pb-10"
+                : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
+          }
+        >
           {activeModule === "masters" ? (
-            masterDetailPage === null ? (
-              <>
-                <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
+            masterEditPageOpen && editingRecord ? (
+              <div className="w-full space-y-5">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Workspace / Master Creation
-                    </p>
-                    <h1 className="mt-2 text-3xl font-semibold leading-tight">
-                      Master Creation Dashboard
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={closeEditMasterPage}
+                      className="mb-1 h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      ← Back to {editingRecord.category} Directory
+                    </Button>
+                    <h1 className="text-2xl font-semibold leading-tight">
+                      Edit{" "}
+                      {editingRecord.category === "UoM"
+                        ? "Unit of Measurement"
+                        : editingRecord.category === "Category"
+                          ? "Category"
+                          : editingRecord.category.slice(0, -1)}
                     </h1>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      Manage and inspect all ERP master records and lookup catalogs
-                    </p>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    Record Code:{" "}
+                    <span className="font-mono font-semibold text-foreground">
+                      {editingRecord.code}
+                    </span>
                   </div>
                 </header>
 
-                <section className="py-6">
-                  <h2 className="text-sm font-semibold text-muted-foreground mb-3">
-                    MODULE DIRECTORIES
-                  </h2>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="w-full rounded-lg border border-border bg-card p-6 sm:p-8 shadow-xs">
+                  <form onSubmit={updateMasterRecord} className="space-y-6">
+                    {editingRecord.category === "Items" ? (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        <FormField label="Code / SKU" htmlFor="edit-master-code">
+                          <Input
+                            id="edit-master-code"
+                            name="code"
+                            placeholder="e.g. ITM-2050"
+                            value={editMasterCode}
+                            onChange={(e) => setEditMasterCode(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Item Name" htmlFor="edit-master-name">
+                          <Input
+                            id="edit-master-name"
+                            name="name"
+                            placeholder="Enter item name"
+                            value={editMasterName}
+                            onChange={(e) => setEditMasterName(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Size" htmlFor="edit-master-size">
+                          <Input
+                            id="edit-master-size"
+                            name="size"
+                            placeholder="e.g. Standard, 15-inch, 500ml"
+                            value={editMasterSize}
+                            onChange={(e) => setEditMasterSize(e.target.value)}
+                            className="h-10 w-full"
+                          />
+                        </FormField>
+                        <FormField label="Category" htmlFor="edit-item-category">
+                          <Select
+                            value={editMasterItemCategory}
+                            onValueChange={setEditMasterItemCategory}
+                          >
+                            <SelectTrigger id="edit-item-category" className="h-10 w-full">
+                              <SelectValue placeholder="Select category" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {editMasterItemCategory &&
+                                !categoryMasterOptions.some(
+                                  (cat) => cat.name === editMasterItemCategory,
+                                ) && (
+                                  <SelectItem value={editMasterItemCategory}>
+                                    {editMasterItemCategory}
+                                  </SelectItem>
+                                )}
+                              {categoryMasterOptions.map((cat) => (
+                                <SelectItem key={cat.id} value={cat.name}>
+                                  {cat.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                        <FormField label="Unit of Measurement" htmlFor="edit-item-uom">
+                          <Select value={editMasterUom} onValueChange={setEditMasterUom}>
+                            <SelectTrigger id="edit-item-uom" className="h-10 w-full">
+                              <SelectValue placeholder="Select UoM" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {editMasterUom &&
+                                !uomMasterOptions.some((uom) => uom.name === editMasterUom) && (
+                                  <SelectItem value={editMasterUom}>{editMasterUom}</SelectItem>
+                                )}
+                              {uomMasterOptions.map((uom) => (
+                                <SelectItem key={uom.id} value={uom.name}>
+                                  {uom.name} ({uom.code})
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                        <FormField label="Status" htmlFor="edit-master-status">
+                          <Select
+                            value={editMasterStatus}
+                            onValueChange={(value) => setEditMasterStatus(value as RecordStatus)}
+                          >
+                            <SelectTrigger
+                              id="edit-master-status"
+                              aria-label="Record status"
+                              className="h-10 w-full"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Active">Active</SelectItem>
+                              <SelectItem value="Inactive">Inactive</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                        <FormField label="Code" htmlFor="edit-master-code">
+                          <Input
+                            id="edit-master-code"
+                            name="code"
+                            placeholder="Enter code"
+                            value={editMasterCode}
+                            onChange={(e) => setEditMasterCode(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Name" htmlFor="edit-master-name">
+                          <Input
+                            id="edit-master-name"
+                            name="name"
+                            placeholder="Enter name"
+                            value={editMasterName}
+                            onChange={(e) => setEditMasterName(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Status" htmlFor="edit-master-status">
+                          <Select
+                            value={editMasterStatus}
+                            onValueChange={(value) => setEditMasterStatus(value as RecordStatus)}
+                          >
+                            <SelectTrigger
+                              id="edit-master-status"
+                              aria-label="Record status"
+                              className="h-10 w-full"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Active">Active</SelectItem>
+                              <SelectItem value="Inactive">Inactive</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={closeEditMasterPage}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={isUpdatingMaster}
+                        className="cursor-pointer"
+                      >
+                        <Check aria-hidden="true" /> Save Changes
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            ) : masterDetailPage === null ? (
+              <>
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col gap-3 border-b border-border">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Workspace / Master Creation
+                      </p>
+                      <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight">
+                        Master Creation Dashboard
+                      </h1>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Manage and inspect all ERP master records and lookup catalogs
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                      <span>
+                        Total: <strong className="text-foreground">{masterRecords.length}</strong>
+                      </span>
+                      <span>
+                        Active:{" "}
+                        <strong className="text-success">
+                          {masterRecords.filter((r) => r.status === "Active").length}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex w-full flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth snap-x snap-mandatory touch-pan-x pt-1 pb-1 [scrollbar-width:thin]">
                     {(
                       ["Items", "Customers", "Suppliers", "UoM", "Category"] as MasterCategory[]
                     ).map((category) => {
-                      const count = masterRecords.filter((r) => r.category === category).length;
+                      const catRecords = masterRecords.filter((r) => r.category === category);
+                      const count = catRecords.length;
                       return (
                         <button
                           key={category}
@@ -936,44 +1082,42 @@ function ErpApplication() {
                           onClick={() => {
                             setMasterCategoryTab(category);
                             setMasterDetailPage(category);
+                            setMasterStatusFilter("All");
                             setMasterSearch("");
                           }}
-                          className="flex items-center justify-between rounded-lg border border-border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:bg-muted/40 shadow-2xs group cursor-pointer"
+                          className="inline-flex shrink-0 whitespace-nowrap snap-start items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left transition-all hover:border-primary/50 hover:bg-muted/40 shadow-2xs group cursor-pointer"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="grid size-6 shrink-0 place-items-center rounded bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
                               {category === "Items" ? (
-                                <Boxes className="size-4" />
+                                <Boxes className="size-3.5" />
                               ) : category === "Customers" ? (
-                                <Users className="size-4" />
+                                <Users className="size-3.5" />
                               ) : category === "Suppliers" ? (
-                                <Truck className="size-4" />
+                                <Truck className="size-3.5" />
                               ) : category === "UoM" ? (
-                                <Scale className="size-4" />
+                                <Scale className="size-3.5" />
                               ) : (
-                                <Layers className="size-4" />
+                                <Layers className="size-3.5" />
                               )}
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">
-                                {category === "UoM" ? "Unit of Meas." : category}
-                              </p>
-                              <p className="text-base font-bold leading-tight mt-0.5">
-                                {count}{" "}
-                                <span className="text-xs font-normal text-muted-foreground">
-                                  recs
-                                </span>
-                              </p>
+                            <div className="flex items-baseline gap-1.5 min-w-0">
+                              <span className="text-xs font-semibold text-foreground truncate">
+                                {category === "UoM" ? "UoM" : category}
+                              </span>
+                              <span className="text-xs font-bold text-muted-foreground tabular-nums">
+                                ({count})
+                              </span>
                             </div>
                           </div>
-                          <ChevronRight className="size-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0 ml-2" />
+                          <ChevronRight className="size-3.5 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
                         </button>
                       );
                     })}
                   </div>
-                </section>
+                </header>
 
-                <section className="pt-2">
+                <section className="pt-6">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div>
                       <h2 className="text-xl font-semibold">{masterCategoryTab} Directory</h2>
@@ -1069,37 +1213,248 @@ function ErpApplication() {
                   </div>
                 </section>
               </>
+            ) : masterCreatePageOpen ? (
+              <div className="w-full space-y-5">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                  <div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        resetCreateMasterForm();
+                        setCreateFeedback(null);
+                        setMasterCreatePageOpen(false);
+                      }}
+                      className="mb-1 h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      ← Back to {masterDetailPage} Directory
+                    </Button>
+                    <h1 className="text-2xl font-semibold leading-tight">
+                      Create New{" "}
+                      {masterDetailPage === "UoM"
+                        ? "Unit of Measurement"
+                        : masterDetailPage === "Category"
+                          ? "Category"
+                          : masterDetailPage?.slice(0, -1)}
+                    </h1>
+                  </div>
+                </header>
+
+                <div className="w-full rounded-lg border border-border bg-card p-6 sm:p-8 shadow-xs">
+                  <form onSubmit={addMasterRecord} className="space-y-6">
+                    {masterDetailPage === "Items" ? (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        <FormField label="Code / SKU" htmlFor="create-master-code">
+                          <Input
+                            id="create-master-code"
+                            name="code"
+                            placeholder="e.g. ITM-2050"
+                            value={newMasterCode}
+                            onChange={(e) => setNewMasterCode(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Item Name" htmlFor="create-master-name">
+                          <Input
+                            id="create-master-name"
+                            name="name"
+                            placeholder="Enter item name"
+                            value={newMasterName}
+                            onChange={(e) => setNewMasterName(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Size" htmlFor="create-master-size">
+                          <Input
+                            id="create-master-size"
+                            name="size"
+                            placeholder="e.g. Standard, 15-inch, 500ml"
+                            value={newMasterSize}
+                            onChange={(e) => setNewMasterSize(e.target.value)}
+                            className="h-10 w-full"
+                          />
+                        </FormField>
+                        <FormField label="Category" htmlFor="create-item-category">
+                          <Select
+                            value={newMasterItemCategory}
+                            onValueChange={setNewMasterItemCategory}
+                            required={categoryMasterOptions.length > 0}
+                          >
+                            <SelectTrigger id="create-item-category" className="h-10 w-full">
+                              <SelectValue placeholder="Select category" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {categoryMasterOptions.map((cat) => (
+                                <SelectItem key={cat.id} value={cat.name}>
+                                  {cat.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                        <FormField label="Unit of Measurement" htmlFor="create-item-uom">
+                          <Select
+                            value={newMasterUom}
+                            onValueChange={setNewMasterUom}
+                            required={uomMasterOptions.length > 0}
+                          >
+                            <SelectTrigger id="create-item-uom" className="h-10 w-full">
+                              <SelectValue placeholder="Select UoM" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {uomMasterOptions.map((uom) => (
+                                <SelectItem key={uom.id} value={uom.name}>
+                                  {uom.name} ({uom.code})
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                        <FormField label="Status" htmlFor="create-master-status">
+                          <Select
+                            value={newMasterStatus}
+                            onValueChange={(value) => setNewMasterStatus(value as RecordStatus)}
+                          >
+                            <SelectTrigger id="create-master-status" className="h-10 w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Active">Active</SelectItem>
+                              <SelectItem value="Inactive">Inactive</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+                        <FormField label="Code" htmlFor="create-master-code">
+                          <Input
+                            id="create-master-code"
+                            name="code"
+                            placeholder="Enter code"
+                            value={newMasterCode}
+                            onChange={(e) => setNewMasterCode(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Name" htmlFor="create-master-name">
+                          <Input
+                            id="create-master-name"
+                            name="name"
+                            placeholder="Enter name"
+                            value={newMasterName}
+                            onChange={(e) => setNewMasterName(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Status" htmlFor="create-master-status">
+                          <Select
+                            value={newMasterStatus}
+                            onValueChange={(value) => setNewMasterStatus(value as RecordStatus)}
+                          >
+                            <SelectTrigger id="create-master-status" className="h-10 w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Active">Active</SelectItem>
+                              <SelectItem value="Inactive">Inactive</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                      <div className="text-xs font-medium text-success">
+                        {createFeedback && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Check className="size-3.5" aria-hidden="true" />
+                            {createFeedback}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            resetCreateMasterForm();
+                            setCreateFeedback(null);
+                            setMasterCreatePageOpen(false);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="secondary"
+                          size="sm"
+                          data-action="save-and-add"
+                          disabled={isSavingMaster}
+                          className="cursor-pointer"
+                        >
+                          <Plus aria-hidden="true" /> Save & Add Another
+                        </Button>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={isSavingMaster}
+                          className="cursor-pointer"
+                        >
+                          <Check aria-hidden="true" />{" "}
+                          {masterDetailPage === "Items"
+                            ? "Create Item"
+                            : masterDetailPage === "UoM"
+                              ? "Create UoM"
+                              : masterDetailPage === "Category"
+                                ? "Create Category"
+                                : `Create ${masterDetailPage?.slice(0, -1)}`}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              </div>
             ) : (
               <>
-                <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
                   <div>
-                    <div className="flex items-center gap-2 mb-2">
+                    <div className="flex items-center gap-2 mb-1">
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => setMasterDetailPage(null)}
-                        className="h-8 px-2 text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          setMasterDetailPage(null);
+                          setMasterStatusFilter("All");
+                        }}
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                       >
                         ← Back to Dashboard
                       </Button>
                     </div>
-                    <h1 className="text-3xl font-semibold leading-tight">
+                    <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
                       {masterDetailPage} Management
                     </h1>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Full directory, status management, edit, and delete options for{" "}
+                      Full directory, status management, and edit options for{" "}
                       {masterDetailPage.toLowerCase()}
                     </p>
                   </div>
                   <Button
                     type="button"
                     onClick={() => {
-                      setNewMasterCategory(masterDetailPage);
-                      setNewMasterStatus("Active");
-                      setMasterDialogOpen(true);
+                      resetCreateMasterForm(masterDetailPage);
+                      setCreateFeedback(null);
+                      setMasterCreatePageOpen(true);
                     }}
-                    className="h-11 w-full sm:w-auto"
+                    className="h-10 w-full sm:w-auto cursor-pointer"
                   >
                     <Plus aria-hidden="true" />
                     Add{" "}
@@ -1111,107 +1466,155 @@ function ErpApplication() {
                   </Button>
                 </header>
 
-                <section className="pt-6">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                      <h2 className="text-xl font-semibold">{masterDetailPage} Directory</h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Manage all {masterDetailPage.toLowerCase()} records with interactive status
-                        toggles
-                      </p>
-                    </div>
-                    <div className="relative w-full lg:max-w-sm">
-                      <Search
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        aria-label={`Search ${masterDetailPage}`}
-                        placeholder={`Search ${masterDetailPage.toLowerCase()} by code or name`}
-                        value={masterSearch}
-                        onChange={(event) => setMasterSearch(event.target.value)}
-                        className="h-10 pl-9"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-5 overflow-hidden rounded-md border border-border bg-card">
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-                        <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
-                          <tr>
-                            <th className="px-4 py-3.5 sm:px-5">Code</th>
-                            <th className="px-4 py-3.5 sm:px-5">Name</th>
-                            <th className="px-4 py-3.5 sm:px-5">Last updated</th>
-                            <th className="px-4 py-3.5 sm:px-5">Status (Click to Toggle)</th>
-                            <th className="px-4 py-3.5 sm:px-5 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {filteredMasters.map((record) => (
-                            <tr key={record.id} className="transition-colors hover:bg-muted/40">
-                              <td className="whitespace-nowrap px-4 py-4 font-mono text-xs font-medium text-muted-foreground sm:px-5">
-                                {record.code}
-                              </td>
-                              <td className="px-4 py-4 font-medium sm:px-5">{record.name}</td>
-                              <td className="whitespace-nowrap px-4 py-4 text-muted-foreground sm:px-5">
-                                {record.updatedAt}
-                              </td>
-                              <td className="px-4 py-4 sm:px-5">
-                                <button
-                                  type="button"
-                                  onClick={() => toggleStatus(record.id, record.status)}
-                                  title="Click to toggle status"
-                                  className="cursor-pointer inline-flex items-center"
-                                >
-                                  <StatusPill status={record.status} />
-                                </button>
-                              </td>
-                              <td className="px-4 py-4 sm:px-5 text-right">
-                                <div className="flex items-center justify-end gap-2">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
-                                      setEditingRecord(record);
-                                      setEditMasterDialogOpen(true);
-                                    }}
-                                    className="h-8 px-2.5 text-xs gap-1"
-                                  >
-                                    <Pencil className="size-3.5" /> Edit
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => deleteMasterRecord(record.id)}
-                                    className="h-8 px-2.5 text-xs gap-1 text-destructive hover:text-destructive"
-                                  >
-                                    <Trash2 className="size-3.5" /> Delete
-                                  </Button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                          {filteredMasters.length === 0 && (
-                            <tr>
-                              <td
-                                colSpan={5}
-                                className="px-5 py-12 text-center text-sm text-muted-foreground"
+                <section className="pt-5">
+                  {(() => {
+                    const categoryRecords = masterRecords.filter(
+                      (r) => r.category === masterDetailPage,
+                    );
+                    const activeCount = categoryRecords.filter((r) => r.status === "Active").length;
+                    const inactiveCount = categoryRecords.length - activeCount;
+                    return (
+                      <>
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-lg font-semibold mr-2">
+                              {masterDetailPage} Directory
+                            </h2>
+                            {(
+                              [
+                                { label: `All (${categoryRecords.length})`, value: "All" },
+                                { label: `Active (${activeCount})`, value: "Active" },
+                                { label: `Inactive (${inactiveCount})`, value: "Inactive" },
+                              ] as const
+                            ).map((tab) => (
+                              <Button
+                                key={tab.value}
+                                type="button"
+                                size="sm"
+                                variant={masterStatusFilter === tab.value ? "secondary" : "ghost"}
+                                onClick={() => setMasterStatusFilter(tab.value)}
+                                className="h-8 px-2.5 text-xs cursor-pointer"
                               >
-                                No records found in {masterDetailPage}.
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">
-                      Showing {filteredMasters.length} of{" "}
-                      {masterRecords.filter((r) => r.category === masterDetailPage).length} records
-                    </div>
-                  </div>
+                                {tab.label}
+                              </Button>
+                            ))}
+                          </div>
+                          <div className="relative w-full lg:max-w-sm">
+                            <Search
+                              aria-hidden="true"
+                              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                            />
+                            <Input
+                              aria-label={`Search ${masterDetailPage}`}
+                              placeholder={
+                                masterDetailPage === "Items"
+                                  ? "Search by code, name, size, category or UoM"
+                                  : `Search ${masterDetailPage.toLowerCase()} by code or name`
+                              }
+                              value={masterSearch}
+                              onChange={(event) => setMasterSearch(event.target.value)}
+                              className="h-9 pl-9"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="mt-4 overflow-hidden rounded-md border border-border bg-card">
+                          <div className="max-h-[calc(100vh-250px)] overflow-auto">
+                            <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+                              <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs text-xs font-medium text-muted-foreground border-b border-border">
+                                <tr>
+                                  <th className="px-4 py-3 sm:px-5">Code</th>
+                                  <th className="px-4 py-3 sm:px-5">Name</th>
+                                  {masterDetailPage === "Items" && (
+                                    <>
+                                      <th className="px-4 py-3 sm:px-5">Size</th>
+                                      <th className="px-4 py-3 sm:px-5">Category</th>
+                                      <th className="px-4 py-3 sm:px-5">UoM</th>
+                                    </>
+                                  )}
+                                  <th className="px-4 py-3 sm:px-5">Last updated</th>
+                                  <th className="px-4 py-3 sm:px-5">Status (Click to Toggle)</th>
+                                  <th className="px-4 py-3 sm:px-5 text-right">Actions</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border">
+                                {filteredMasters.map((record) => (
+                                  <tr
+                                    key={record.id}
+                                    className="transition-colors hover:bg-muted/40"
+                                  >
+                                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs font-medium text-muted-foreground sm:px-5">
+                                      {record.code}
+                                    </td>
+                                    <td className="px-4 py-2.5 font-medium sm:px-5">
+                                      {record.name}
+                                    </td>
+                                    {masterDetailPage === "Items" && (
+                                      <>
+                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
+                                          {record.size || "—"}
+                                        </td>
+                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
+                                          {record.itemCategory || "—"}
+                                        </td>
+                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
+                                          {record.uom || "—"}
+                                        </td>
+                                      </>
+                                    )}
+                                    <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground sm:px-5">
+                                      {record.updatedAt}
+                                    </td>
+                                    <td className="px-4 py-2.5 sm:px-5">
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleStatus(record.id, record.status)}
+                                        title="Click to toggle status"
+                                        className="cursor-pointer inline-flex items-center"
+                                      >
+                                        <StatusPill status={record.status} />
+                                      </button>
+                                    </td>
+                                    <td className="px-4 py-2.5 sm:px-5 text-right">
+                                      <div className="flex items-center justify-end gap-2">
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => openEditMasterPage(record)}
+                                          className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                                        >
+                                          <Pencil className="size-3.5" /> Edit
+                                        </Button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))}
+                                {filteredMasters.length === 0 && (
+                                  <tr>
+                                    <td
+                                      colSpan={masterDetailPage === "Items" ? 8 : 5}
+                                      className="px-5 py-12 text-center text-sm text-muted-foreground"
+                                    >
+                                      No records found in {masterDetailPage}.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground sm:px-5">
+                            <span>
+                              Showing {filteredMasters.length} of {categoryRecords.length} records
+                            </span>
+                            <span>
+                              {activeCount} active · {inactiveCount} inactive
+                            </span>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </section>
               </>
             )
@@ -1436,6 +1839,7 @@ function ErpApplication() {
                     setExtraItems([]);
                     setReceivingDialogOpen(true);
                   }}
+                  disabled={purchaseOrders.length === 0}
                   className="h-11 w-full sm:w-auto"
                 >
                   <ClipboardCheck aria-hidden="true" />
@@ -1509,6 +1913,11 @@ function ErpApplication() {
                         </div>
                       </div>
                     ))}
+                    {purchaseOrders.length === 0 && (
+                      <div className="md:col-span-2 rounded-lg border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
+                        No active purchase orders found.
+                      </div>
+                    )}
                   </div>
                 </section>
 
@@ -1612,6 +2021,11 @@ function ErpApplication() {
                         </div>
                       );
                     })}
+                    {goodsReceipts.length === 0 && (
+                      <div className="rounded-lg border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
+                        No received shipments recorded yet.
+                      </div>
+                    )}
                   </div>
                 </section>
               </div>
@@ -1623,11 +2037,18 @@ function ErpApplication() {
       <Dialog open={masterDialogOpen} onOpenChange={setMasterDialogOpen}>
         <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[480px]">
           <DialogHeader>
-            <DialogTitle>Add master record</DialogTitle>
-            <DialogDescription>Enter the basic details for a new record.</DialogDescription>
+            <DialogTitle>
+              {newMasterCategory === "Items"
+                ? "Fill Detail: Item Creation"
+                : `Fill Detail: ${newMasterCategory} Creation`}
+            </DialogTitle>
+            <DialogDescription>
+              Enter complete details and configuration for the new {newMasterCategory.toLowerCase()}{" "}
+              record.
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={addMasterRecord} className="space-y-4">
-            <FormField label="Type" htmlFor="master-category">
+            <FormField label="Type / Category" htmlFor="master-category">
               <Select
                 value={newMasterCategory}
                 onValueChange={(value) => setNewMasterCategory(value as MasterCategory)}
@@ -1645,10 +2066,10 @@ function ErpApplication() {
               </Select>
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Code" htmlFor="master-code">
+              <FormField label="Code / SKU" htmlFor="master-code">
                 <Input id="master-code" name="code" placeholder="ITM-1043" required />
               </FormField>
-              <FormField label="Status" htmlFor="master-status">
+              <FormField label="Initial Status" htmlFor="master-status">
                 <Select
                   value={newMasterStatus}
                   onValueChange={(value) => setNewMasterStatus(value as RecordStatus)}
@@ -1663,8 +2084,13 @@ function ErpApplication() {
                 </Select>
               </FormField>
             </div>
-            <FormField label="Name" htmlFor="master-name">
-              <Input id="master-name" name="name" placeholder="Enter a name" required />
+            <FormField label="Item / Record Name" htmlFor="master-name">
+              <Input
+                id="master-name"
+                name="name"
+                placeholder="Enter item or entity name"
+                required
+              />
             </FormField>
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setMasterDialogOpen(false)}>
@@ -1672,7 +2098,7 @@ function ErpApplication() {
               </Button>
               <Button type="submit">
                 <Plus aria-hidden="true" />
-                Save record
+                Save & Create Record
               </Button>
             </DialogFooter>
           </form>
@@ -1893,60 +2319,6 @@ function ErpApplication() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={editMasterDialogOpen} onOpenChange={setEditMasterDialogOpen}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[480px]">
-          <DialogHeader>
-            <DialogTitle>Edit master record</DialogTitle>
-            <DialogDescription>Update code, name or status.</DialogDescription>
-          </DialogHeader>
-          {editingRecord && (
-            <form onSubmit={updateMasterRecord} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField label="Code" htmlFor="edit-master-code">
-                  <Input
-                    id="edit-master-code"
-                    name="code"
-                    defaultValue={editingRecord.code}
-                    required
-                  />
-                </FormField>
-                <FormField label="Status" htmlFor="edit-master-status">
-                  <Select name="status" defaultValue={editingRecord.status}>
-                    <SelectTrigger id="edit-master-status" aria-label="Record status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Active">Active</SelectItem>
-                      <SelectItem value="Inactive">Inactive</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </FormField>
-              </div>
-              <FormField label="Name" htmlFor="edit-master-name">
-                <Input
-                  id="edit-master-name"
-                  name="name"
-                  defaultValue={editingRecord.name}
-                  required
-                />
-              </FormField>
-              <DialogFooter className="pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditMasterDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">
-                  <Check aria-hidden="true" /> Save Changes
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
         </DialogContent>
       </Dialog>
     </div>
