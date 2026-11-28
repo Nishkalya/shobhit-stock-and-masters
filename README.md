@@ -1,14 +1,24 @@
-# Welcome to your Lovable project
+# Shobhit Stock And Masters
+
+Build a clean, ultra-simple, easy-to-read frontend web application for an ERP system. Keep the visual design minimal, high-contrast, and clutter-free with plain, straightforward English labels.
+
+Layout & Structure:
+
+Left Sidebar Navigation: Fixed sidebar on the left with large, clear clickable menu buttons for ONLY two modules:
+
+Master Creation
 
 This project was built with [Lovable](https://lovable.dev).
 
+**Live app**: https://shobhit-stock-and-masters.lovable.app
+
 ## Build with Lovable
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/45be441f-3543-4cec-ba9c-d660b2d71205).
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
 
@@ -20,10 +30,3 @@ cd <repository-name>
 npm i
 npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
