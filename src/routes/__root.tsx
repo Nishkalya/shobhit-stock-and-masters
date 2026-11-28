@@ -82,10 +82,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "SHOBHIT SALES AGENCIES" },
-      { name: "description", content: "A clear, straightforward workspace for everyday business operations." },
+      {
+        name: "description",
+        content: "A clear, straightforward workspace for everyday business operations.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "SHOBHIT SALES AGENCIES" },
-      { property: "og:description", content: "A clear, straightforward workspace for everyday business operations." },
+      {
+        property: "og:description",
+        content: "A clear, straightforward workspace for everyday business operations.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
