@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Keep the ERP's two-module experience in the root route with local UI state; add separate routes or persistence only when requested, so the starter stays lightweight.
