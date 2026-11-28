@@ -4,12 +4,12 @@ import {
   ArrowUpFromLine,
   Boxes,
   Check,
-  ChevronDown,
   CircleAlert,
   ClipboardCheck,
+  Copy,
   Database,
-  PackageOpen,
   Plus,
+  RefreshCw,
   Search,
   Users,
   Truck,
@@ -19,8 +19,10 @@ import {
   Pencil,
   Menu,
 } from "lucide-react";
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useCallback, type FormEvent } from "react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -43,7 +45,6 @@ import {
 
 type MasterCategory = "Items" | "Customers" | "Suppliers" | "UoM" | "Category";
 type RecordStatus = "Active" | "Inactive";
-type MasterFilter = MasterCategory | "All";
 type Module = "masters" | "inventory" | "receiving";
 type MovementDirection = "Receive" | "Issue";
 
@@ -51,10 +52,10 @@ type MasterRecord = {
   id: string;
   code: string;
   name: string;
-  size?: string;
+  size?: string | undefined;
   category: MasterCategory;
-  itemCategory?: string;
-  uom?: string;
+  itemCategory?: string | undefined;
+  uom?: string | undefined;
   updatedAt: string;
   status: RecordStatus;
 };
@@ -119,6 +120,83 @@ const navigation = [
 
 const masterCategories: MasterCategory[] = ["Items", "Customers", "Suppliers", "UoM", "Category"];
 
+const SUPABASE_SETUP_SQL = `create table if not exists public.masters (
+  id uuid primary key default gen_random_uuid(),
+  code text not null,
+  name text not null,
+  size text,
+  category text not null,
+  item_category text,
+  uom text,
+  updated_at text not null,
+  status text not null default 'Active'
+);
+
+create table if not exists public.inventory (
+  id uuid primary key default gen_random_uuid(),
+  code text not null,
+  name text not null,
+  on_hand integer not null default 0,
+  reorder_at integer not null default 5,
+  location text not null default 'Unassigned'
+);
+
+create table if not exists public.stock_movements (
+  id uuid primary key default gen_random_uuid(),
+  item_name text not null,
+  code text not null,
+  direction text not null,
+  quantity integer not null,
+  reference text not null default '—',
+  date text not null
+);
+
+create table if not exists public.purchase_orders (
+  id uuid primary key default gen_random_uuid(),
+  po_number text not null,
+  supplier_name text not null,
+  date text not null,
+  status text not null default 'Pending',
+  items jsonb not null default '[]'::jsonb
+);
+
+create table if not exists public.goods_receipts (
+  id uuid primary key default gen_random_uuid(),
+  po_number text not null,
+  supplier_name text not null,
+  date text not null,
+  items jsonb not null default '[]'::jsonb,
+  notes text not null default ''
+);
+
+alter table public.masters enable row level security;
+alter table public.inventory enable row level security;
+alter table public.stock_movements enable row level security;
+alter table public.purchase_orders enable row level security;
+alter table public.goods_receipts enable row level security;
+
+drop policy if exists "Allow public read/write on masters" on public.masters;
+create policy "Allow public read/write on masters" on public.masters
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on inventory" on public.inventory;
+create policy "Allow public read/write on inventory" on public.inventory
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on stock_movements" on public.stock_movements;
+create policy "Allow public read/write on stock_movements" on public.stock_movements
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on purchase_orders" on public.purchase_orders;
+create policy "Allow public read/write on purchase_orders" on public.purchase_orders
+  for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on goods_receipts" on public.goods_receipts;
+create policy "Allow public read/write on goods_receipts" on public.goods_receipts
+  for all to anon, authenticated using (true) with check (true);
+
+notify pgrst, 'reload schema';`;
+
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -182,6 +260,12 @@ function ErpApplication() {
   const [editMasterItemCategory, setEditMasterItemCategory] = useState("");
   const [editMasterUom, setEditMasterUom] = useState("");
   const [isUpdatingMaster, setIsUpdatingMaster] = useState(false);
+  const [isSavingMovement, setIsSavingMovement] = useState(false);
+  const [isSavingReceipt, setIsSavingReceipt] = useState(false);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [missingTables, setMissingTables] = useState<string[]>([]);
+  const [copiedSetupSql, setCopiedSetupSql] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [masterCreatePageOpen, setMasterCreatePageOpen] = useState(false);
   const [masterEditPageOpen, setMasterEditPageOpen] = useState(false);
@@ -231,15 +315,237 @@ function ErpApplication() {
     setEditingRecord(null);
   }
 
+  function mapMasterRow(rec: Record<string, unknown>): MasterRecord {
+    const itemCategoryRaw = rec["item_category"] ?? rec["itemCategory"];
+    const uomRaw = rec["uom"];
+    const sizeRaw = rec["size"];
+    return {
+      id: String(rec["id"] ?? ""),
+      code: String(rec["code"] ?? ""),
+      name: String(rec["name"] ?? ""),
+      size: sizeRaw ? String(sizeRaw) : undefined,
+      category: (rec["category"] as MasterCategory) || "Items",
+      itemCategory: itemCategoryRaw ? String(itemCategoryRaw) : undefined,
+      uom: uomRaw ? String(uomRaw) : undefined,
+      updatedAt: String(rec["updated_at"] || rec["updatedAt"] || "Today"),
+      status: (rec["status"] as RecordStatus) || "Active",
+    };
+  }
+
+  function isMissingOptionalColumnError(
+    error: { code?: string; message?: string } | null,
+  ): boolean {
+    if (!error) return false;
+    const msg = (error.message ?? "").toLowerCase();
+    return (
+      error.code === "PGRST204" ||
+      msg.includes("could not find the") ||
+      (msg.includes("column") &&
+        (msg.includes("size") || msg.includes("item_category") || msg.includes("uom")))
+    );
+  }
+
+  function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+    if (!error) return false;
+    const msg = (error.message ?? "").toLowerCase();
+    return (
+      error.code === "PGRST205" || msg.includes("schema cache") || msg.includes("does not exist")
+    );
+  }
+
+  function formatWriteError(tableName: string, error: { code?: string; message?: string }): string {
+    if (isMissingTableError(error)) {
+      setMissingTables((prev) => (prev.includes(tableName) ? prev : [...prev, tableName]));
+      return `Table "public.${tableName}" is not created in Supabase yet. Run the Setup SQL in Supabase SQL Editor and click Re-check.`;
+    }
+    return error.message || `Database error on ${tableName}.`;
+  }
+
+  async function copySetupSql() {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
+      setCopiedSetupSql(true);
+      toast.success("SQL script copied. Paste and run it in Supabase SQL Editor.");
+      setTimeout(() => setCopiedSetupSql(false), 2500);
+    } catch {
+      toast.error("Could not copy automatically. Expand the SQL preview below to copy manually.");
+    }
+  }
+
+  const fetchAllSupabaseData = useCallback(async (showErrorToast = true) => {
+    setIsLoadingData(true);
+    setDbError(null);
+    setMissingTables([]);
+    try {
+      const [mastersRes, invRes, movRes, poRes, grRes] = await Promise.all([
+        supabase.from("masters").select("*"),
+        supabase.from("inventory").select("*"),
+        supabase.from("stock_movements").select("*"),
+        supabase.from("purchase_orders").select("*"),
+        supabase.from("goods_receipts").select("*"),
+      ]);
+
+      const loadErrors: string[] = [];
+      const missing: string[] = [];
+
+      if (mastersRes.error) {
+        if (isMissingTableError(mastersRes.error)) {
+          missing.push("masters");
+        } else {
+          console.error("[Supabase] Failed to load masters:", mastersRes.error);
+          loadErrors.push(`masters (${mastersRes.error.message})`);
+        }
+      } else {
+        setMasterRecords(
+          (mastersRes.data ?? []).map((m) => mapMasterRow(m as Record<string, unknown>)),
+        );
+      }
+
+      if (invRes.error) {
+        if (isMissingTableError(invRes.error)) {
+          missing.push("inventory");
+        } else {
+          console.error("[Supabase] Failed to load inventory:", invRes.error);
+          loadErrors.push(`inventory (${invRes.error.message})`);
+        }
+      } else {
+        const mappedInventory: InventoryItem[] = (invRes.data ?? []).map((i) => ({
+          id: i.id,
+          code: i.code,
+          name: i.name,
+          onHand: Number(i.on_hand ?? 0),
+          reorderAt: Number(i.reorder_at ?? 5),
+          location: i.location || "Unassigned",
+        }));
+        setInventoryRecords(mappedInventory);
+        setMovementItemId((prev) =>
+          mappedInventory.some((item) => item.id === prev) ? prev : (mappedInventory[0]?.id ?? ""),
+        );
+      }
+
+      if (movRes.error) {
+        if (isMissingTableError(movRes.error)) {
+          missing.push("stock_movements");
+        } else {
+          console.error("[Supabase] Failed to load stock_movements:", movRes.error);
+          loadErrors.push(`stock_movements (${movRes.error.message})`);
+        }
+      } else {
+        setStockMovements(
+          (movRes.data ?? []).map((s) => ({
+            id: s.id,
+            itemName: s.item_name,
+            code: s.code,
+            direction: (s.direction as MovementDirection) || "Receive",
+            quantity: Number(s.quantity ?? 0),
+            reference: s.reference || "—",
+            date: s.date || "Today",
+          })),
+        );
+      }
+
+      if (poRes.error) {
+        if (isMissingTableError(poRes.error)) {
+          missing.push("purchase_orders");
+        } else {
+          console.error("[Supabase] Failed to load purchase_orders:", poRes.error);
+          loadErrors.push(`purchase_orders (${poRes.error.message})`);
+        }
+      } else {
+        const mappedOrders: PurchaseOrder[] = (poRes.data ?? []).map((p) => ({
+          id: p.id,
+          poNumber: p.po_number,
+          supplierName: p.supplier_name,
+          date: p.date || "Today",
+          status: (p.status as "Pending" | "Received" | "Partial") || "Pending",
+          items: Array.isArray(p.items) ? (p.items as unknown as POItem[]) : [],
+        }));
+        setPurchaseOrders(mappedOrders);
+        setSelectedPoId((prev) =>
+          mappedOrders.some((po) => po.id === prev) ? prev : (mappedOrders[0]?.id ?? ""),
+        );
+      }
+
+      if (grRes.error) {
+        if (isMissingTableError(grRes.error)) {
+          missing.push("goods_receipts");
+        } else {
+          console.error("[Supabase] Failed to load goods_receipts:", grRes.error);
+          loadErrors.push(`goods_receipts (${grRes.error.message})`);
+        }
+      } else {
+        setGoodsReceipts(
+          (grRes.data ?? []).map((g) => ({
+            id: g.id,
+            poNumber: g.po_number,
+            supplierName: g.supplier_name,
+            date: g.date || "Today",
+            items: Array.isArray(g.items) ? (g.items as unknown as ReceivedItemDetail[]) : [],
+            notes: g.notes || "",
+          })),
+        );
+      }
+
+      if (missing.length > 0) {
+        console.warn(
+          `[Supabase] Setup required — missing table(s) in schema cache: ${missing.join(", ")}`,
+        );
+        setMissingTables(missing);
+      }
+
+      if (loadErrors.length > 0) {
+        const summary = `Database load error: ${loadErrors[0]}`;
+        setDbError(summary);
+        if (showErrorToast) {
+          toast.error(summary);
+        }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to connect to Supabase.";
+      console.error("[Supabase] Unexpected load failure:", err);
+      setDbError(message);
+      if (showErrorToast) {
+        toast.error(`Database connection failed: ${message}`);
+      }
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchAllSupabaseData(false);
+  }, [fetchAllSupabaseData]);
+
   async function toggleStatus(id: string, currentStatus: RecordStatus) {
     const newStatus: RecordStatus = currentStatus === "Active" ? "Inactive" : "Active";
-    setMasterRecords((records) =>
-      records.map((r) => (r.id === id ? { ...r, status: newStatus } : r)),
-    );
+    const updatedAt = new Date().toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+
     try {
-      await supabase.from("masters").update({ status: newStatus }).eq("id", id);
+      const { error } = await supabase
+        .from("masters")
+        .update({ status: newStatus, updated_at: updatedAt })
+        .eq("id", id)
+        .select()
+        .single();
+
+      if (error) {
+        console.warn("[Supabase] Failed to toggle status:", error);
+        toast.error(formatWriteError("masters", error));
+        return;
+      }
+
+      setMasterRecords((records) =>
+        records.map((r) => (r.id === id ? { ...r, status: newStatus, updatedAt } : r)),
+      );
+      toast.success(`Status updated to ${newStatus}.`);
     } catch (e) {
-      console.warn("Supabase status update error:", e);
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      console.error("[Supabase] Status update exception:", e);
+      toast.error(`Failed to update status: ${message}`);
     }
   }
 
@@ -253,6 +559,12 @@ function ErpApplication() {
 
     setIsUpdatingMaster(true);
 
+    const updatedAt = new Date().toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+
     const updated: MasterRecord = {
       ...editingRecord,
       code,
@@ -265,29 +577,8 @@ function ErpApplication() {
             uom: editMasterUom || undefined,
           }
         : {}),
-      updatedAt: new Date().toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
+      updatedAt,
     };
-
-    setMasterRecords((records) => records.map((r) => (r.id === updated.id ? updated : r)));
-    if (updated.category === "Items") {
-      setInventoryRecords((items) =>
-        items.map((item) =>
-          item.id === updated.id ? { ...item, code: updated.code, name: updated.name } : item,
-        ),
-      );
-      try {
-        await supabase
-          .from("inventory")
-          .update({ code: updated.code, name: updated.name })
-          .eq("id", updated.id);
-      } catch (e) {
-        console.warn("Supabase inventory sync error:", e);
-      }
-    }
 
     try {
       const baseUpdate = {
@@ -305,126 +596,65 @@ function ErpApplication() {
               uom: updated.uom ?? null,
             }
           : baseUpdate;
-      const { error } = await supabase.from("masters").update(extendedUpdate).eq("id", updated.id);
-      if (error && updated.category === "Items") {
-        await supabase.from("masters").update(baseUpdate).eq("id", updated.id);
-      }
-    } catch (e) {
-      console.warn("Supabase master update error:", e);
-    }
 
-    setIsUpdatingMaster(false);
-    closeEditMasterPage();
-  }
+      let { data: savedRow, error } = await supabase
+        .from("masters")
+        .update(extendedUpdate)
+        .eq("id", updated.id)
+        .select()
+        .single();
 
-  useEffect(() => {
-    async function loadSupabaseData() {
-      try {
-        const { data: mastersData, error: mastersError } = await supabase
+      if (error && updated.category === "Items" && isMissingOptionalColumnError(error)) {
+        const fallback = await supabase
           .from("masters")
-          .select("*");
-        if (!mastersError && mastersData && mastersData.length > 0) {
-          setMasterRecords(
-            mastersData.map((m) => {
-              const rec = m as Record<string, unknown>;
-              const itemCategoryRaw = rec.item_category ?? rec.itemCategory;
-              const uomRaw = rec.uom;
-              const sizeRaw = rec.size;
-              return {
-                id: String(rec.id ?? ""),
-                code: String(rec.code ?? ""),
-                name: String(rec.name ?? ""),
-                size: sizeRaw ? String(sizeRaw) : undefined,
-                category: (rec.category as MasterCategory) || "Items",
-                itemCategory: itemCategoryRaw ? String(itemCategoryRaw) : undefined,
-                uom: uomRaw ? String(uomRaw) : undefined,
-                updatedAt: String(rec.updated_at || rec.updatedAt || "Today"),
-                status: (rec.status as RecordStatus) || "Active",
-              };
-            }),
-          );
-        }
-
-        const { data: invData, error: invError } = await supabase.from("inventory").select("*");
-        if (!invError && invData && invData.length > 0) {
-          const mappedInventory = invData.map((i) => {
-            const item = i as Record<string, unknown>;
-            return {
-              id: String(item.id ?? ""),
-              code: String(item.code ?? ""),
-              name: String(item.name ?? ""),
-              onHand: Number(item.on_hand ?? item.onHand ?? 0),
-              reorderAt: Number(item.reorder_at ?? item.reorderAt ?? 5),
-              location: String(item.location || "Unassigned"),
-            };
-          });
-          setInventoryRecords(mappedInventory);
-          if (mappedInventory[0]?.id) {
-            setMovementItemId(mappedInventory[0].id);
-          }
-        }
-
-        const { data: movData, error: movError } = await supabase
-          .from("stock_movements")
-          .select("*");
-        if (!movError && movData && movData.length > 0) {
-          setStockMovements(
-            movData.map((s) => {
-              const mov = s as Record<string, unknown>;
-              return {
-                id: String(mov.id ?? ""),
-                itemName: String(mov.item_name || mov.itemName || ""),
-                code: String(mov.code ?? ""),
-                direction: (mov.direction as MovementDirection) || "Receive",
-                quantity: Number(mov.quantity ?? 0),
-                reference: String(mov.reference || "—"),
-                date: String(mov.date || "Today"),
-              };
-            }),
-          );
-        }
-
-        const { data: poData, error: poError } = await supabase.from("purchase_orders").select("*");
-        if (!poError && poData && poData.length > 0) {
-          const mappedOrders = poData.map((p) => {
-            const po = p as Record<string, unknown>;
-            return {
-              id: String(po.id ?? ""),
-              poNumber: String(po.po_number || po.poNumber || ""),
-              supplierName: String(po.supplier_name || po.supplierName || ""),
-              date: String(po.date || "Today"),
-              status: (po.status as "Pending" | "Received" | "Partial") || "Pending",
-              items: (po.items as POItem[]) || [],
-            };
-          });
-          setPurchaseOrders(mappedOrders);
-          if (mappedOrders[0]?.id) {
-            setSelectedPoId(mappedOrders[0].id);
-          }
-        }
-
-        const { data: grData, error: grError } = await supabase.from("goods_receipts").select("*");
-        if (!grError && grData && grData.length > 0) {
-          setGoodsReceipts(
-            grData.map((g) => {
-              const gr = g as Record<string, unknown>;
-              return {
-                id: String(gr.id ?? ""),
-                poNumber: String(gr.po_number || gr.poNumber || ""),
-                supplierName: String(gr.supplier_name || gr.supplierName || ""),
-                date: String(gr.date || "Today"),
-                items: (gr.items as ReceivedItemDetail[]) || [],
-                notes: String(gr.notes || ""),
-              };
-            }),
-          );
-        }
-      } catch (err) {
-        console.warn("Supabase load fallback:", err);
+          .update(baseUpdate)
+          .eq("id", updated.id)
+          .select()
+          .single();
+        savedRow = fallback.data;
+        error = fallback.error;
       }
+
+      if (error) {
+        console.warn("[Supabase] Failed to update master record:", error);
+        toast.error(formatWriteError("masters", error));
+        return;
+      }
+
+      if (updated.category === "Items") {
+        const { error: invSyncError } = await supabase
+          .from("inventory")
+          .update({ code: updated.code, name: updated.name })
+          .eq("id", updated.id);
+        if (invSyncError) {
+          console.error("[Supabase] Failed to sync inventory item:", invSyncError);
+          toast.error(`Record saved, but inventory sync failed: ${invSyncError.message}`);
+        } else {
+          setInventoryRecords((items) =>
+            items.map((item) =>
+              item.id === updated.id ? { ...item, code: updated.code, name: updated.name } : item,
+            ),
+          );
+        }
+      }
+
+      const confirmedRecord = savedRow
+        ? mapMasterRow(savedRow as Record<string, unknown>)
+        : updated;
+
+      setMasterRecords((records) =>
+        records.map((r) => (r.id === confirmedRecord.id ? confirmedRecord : r)),
+      );
+      toast.success(`${confirmedRecord.name} updated.`);
+      closeEditMasterPage();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      console.error("[Supabase] Update exception:", e);
+      toast.error(`Failed to save changes: ${message}`);
+    } finally {
+      setIsUpdatingMaster(false);
     }
-    loadSupabaseData();
-  }, []);
+  }
 
   const filteredMasters = masterRecords.filter((record) => {
     const matchesCategory = record.category === masterCategoryTab;
@@ -457,16 +687,16 @@ function ErpApplication() {
   async function saveMasterRecord(options: {
     code: string;
     name: string;
-    size?: string;
+    size?: string | undefined;
     category: MasterCategory;
     status: RecordStatus;
-    itemCategory?: string;
-    uom?: string;
-    stayOnPage?: boolean;
-  }) {
+    itemCategory?: string | undefined;
+    uom?: string | undefined;
+    stayOnPage?: boolean | undefined;
+  }): Promise<boolean> {
     const code = options.code.trim();
     const name = options.name.trim();
-    if (!code || !name) return;
+    if (!code || !name) return false;
 
     setIsSavingMaster(true);
     setCreateFeedback(null);
@@ -491,34 +721,6 @@ function ErpApplication() {
       status: options.status,
     };
 
-    setMasterRecords((records) => [newRecord, ...records]);
-    if (newRecord.category === "Items") {
-      const newInvItem: InventoryItem = {
-        id: newRecord.id,
-        code,
-        name,
-        onHand: 0,
-        reorderAt: 5,
-        location: "Unassigned",
-      };
-      setInventoryRecords((records) => [newInvItem, ...records]);
-      try {
-        const { error: invErr } = await supabase.from("inventory").insert({
-          id: newInvItem.id,
-          code: newInvItem.code,
-          name: newInvItem.name,
-          on_hand: newInvItem.onHand,
-          reorder_at: newInvItem.reorderAt,
-          location: newInvItem.location,
-        });
-        if (invErr) {
-          console.warn("Supabase inventory insert error:", invErr.message);
-        }
-      } catch (e) {
-        console.warn("Supabase inventory insert error:", e);
-      }
-    }
-
     try {
       const basePayload = {
         id: newRecord.id,
@@ -538,36 +740,109 @@ function ErpApplication() {
             }
           : basePayload;
 
-      const { error: masterErr } = await supabase.from("masters").insert(extendedPayload);
-      if (masterErr && newRecord.category === "Items") {
-        const { error: fallbackErr } = await supabase.from("masters").insert(basePayload);
-        if (fallbackErr) {
-          console.warn("Supabase masters insert error:", fallbackErr.message);
-        }
-      } else if (masterErr) {
-        console.warn("Supabase masters insert error:", masterErr.message);
-      }
-    } catch (e) {
-      console.warn("Supabase masters insert error:", e);
-    }
+      let { data: savedMaster, error: masterErr } = await supabase
+        .from("masters")
+        .upsert(extendedPayload, { onConflict: "id" })
+        .select()
+        .single();
 
-    setIsSavingMaster(false);
-    setMasterCategoryTab(newRecord.category);
-    setMasterSearch("");
-    resetCreateMasterForm(newRecord.category);
-    setMasterDialogOpen(false);
-    if (options.stayOnPage) {
-      setCreateFeedback(`${newRecord.name} (${newRecord.code}) saved.`);
-    } else {
-      setMasterCreatePageOpen(false);
+      if (masterErr && newRecord.category === "Items" && isMissingOptionalColumnError(masterErr)) {
+        const fallback = await supabase
+          .from("masters")
+          .upsert(basePayload, { onConflict: "id" })
+          .select()
+          .single();
+        savedMaster = fallback.data;
+        masterErr = fallback.error;
+      }
+
+      if (masterErr) {
+        console.warn("[Supabase] Masters save failed:", masterErr);
+        toast.error(formatWriteError("masters", masterErr));
+        return false;
+      }
+
+      let confirmedInventoryItem: InventoryItem | null = null;
+      if (newRecord.category === "Items") {
+        const newInvItem: InventoryItem = {
+          id: newRecord.id,
+          code,
+          name,
+          onHand: 0,
+          reorderAt: 5,
+          location: "Unassigned",
+        };
+        const { data: savedInv, error: invErr } = await supabase
+          .from("inventory")
+          .upsert(
+            {
+              id: newInvItem.id,
+              code: newInvItem.code,
+              name: newInvItem.name,
+              on_hand: newInvItem.onHand,
+              reorder_at: newInvItem.reorderAt,
+              location: newInvItem.location,
+            },
+            { onConflict: "id" },
+          )
+          .select()
+          .single();
+
+        if (invErr) {
+          console.error("[Supabase] Inventory insert failed:", invErr);
+          await supabase.from("masters").delete().eq("id", newRecord.id);
+          toast.error(`Failed to initialize inventory for item: ${invErr.message}`);
+          return false;
+        }
+
+        confirmedInventoryItem = savedInv
+          ? {
+              id: savedInv.id,
+              code: savedInv.code,
+              name: savedInv.name,
+              onHand: Number(savedInv.on_hand ?? 0),
+              reorderAt: Number(savedInv.reorder_at ?? 5),
+              location: savedInv.location || "Unassigned",
+            }
+          : newInvItem;
+      }
+
+      const confirmedMaster = savedMaster
+        ? mapMasterRow(savedMaster as Record<string, unknown>)
+        : newRecord;
+
+      setMasterRecords((records) => [confirmedMaster, ...records]);
+      if (confirmedInventoryItem) {
+        setInventoryRecords((records) => [confirmedInventoryItem, ...records]);
+      }
+
+      setMasterCategoryTab(confirmedMaster.category);
+      setMasterSearch("");
+      resetCreateMasterForm(confirmedMaster.category);
+      setMasterDialogOpen(false);
+      toast.success(`${confirmedMaster.name} (${confirmedMaster.code}) saved to database.`);
+      if (options.stayOnPage) {
+        setCreateFeedback(`${confirmedMaster.name} (${confirmedMaster.code}) saved.`);
+      } else {
+        setMasterCreatePageOpen(false);
+      }
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      console.error("[Supabase] Masters save exception:", e);
+      toast.error(`Failed to save record: ${message}`);
+      return false;
+    } finally {
+      setIsSavingMaster(false);
     }
   }
 
   async function addMasterRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const formData = new FormData(formElement);
     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-    const stayOnPage = submitter?.dataset?.action === "save-and-add";
+    const stayOnPage = submitter?.dataset?.["action"] === "save-and-add";
 
     const code = masterCreatePageOpen
       ? newMasterCode
@@ -576,7 +851,7 @@ function ErpApplication() {
       ? newMasterName
       : String(formData.get("name") ?? newMasterName);
 
-    await saveMasterRecord({
+    const saved = await saveMasterRecord({
       code,
       name,
       size: newMasterCategory === "Items" ? newMasterSize : undefined,
@@ -586,7 +861,9 @@ function ErpApplication() {
       uom: newMasterCategory === "Items" ? newMasterUom : undefined,
       stayOnPage,
     });
-    event.currentTarget.reset();
+    if (saved) {
+      formElement.reset();
+    }
   }
 
   async function recordMovement(event: FormEvent<HTMLFormElement>) {
@@ -597,6 +874,8 @@ function ErpApplication() {
     const dateValue = String(formData.get("date") ?? "");
     const item = inventoryRecords.find((record) => record.id === movementItemId);
     if (!item || !Number.isFinite(quantity) || quantity <= 0 || !dateValue) return;
+
+    setIsSavingMovement(true);
 
     const movementDate = new Date(`${dateValue}T12:00:00`).toLocaleDateString("en-US", {
       month: "short",
@@ -615,33 +894,77 @@ function ErpApplication() {
 
     const change = movementDirection === "Receive" ? quantity : -quantity;
     const newOnHand = item.onHand + change;
-    setInventoryRecords((records) =>
-      records.map((record) => (record.id === item.id ? { ...record, onHand: newOnHand } : record)),
-    );
-    setStockMovements((movements) => [movement, ...movements]);
 
     try {
-      await supabase.from("stock_movements").insert({
-        id: movement.id,
-        item_name: movement.itemName,
-        code: movement.code,
-        direction: movement.direction,
-        quantity: movement.quantity,
-        reference: movement.reference,
-        date: movement.date,
-      });
-      await supabase.from("inventory").update({ on_hand: newOnHand }).eq("id", item.id);
-    } catch (e) {
-      console.warn("Supabase movement error:", e);
-    }
+      const { data: savedMov, error: movErr } = await supabase
+        .from("stock_movements")
+        .insert({
+          id: movement.id,
+          item_name: movement.itemName,
+          code: movement.code,
+          direction: movement.direction,
+          quantity: movement.quantity,
+          reference: movement.reference,
+          date: movement.date,
+        })
+        .select()
+        .single();
 
-    setMovementDialogOpen(false);
+      if (movErr) {
+        console.error("[Supabase] Stock movement insert failed:", movErr);
+        toast.error(`Failed to save stock movement: ${movErr.message}`);
+        return;
+      }
+
+      const { error: invErr } = await supabase
+        .from("inventory")
+        .update({ on_hand: newOnHand })
+        .eq("id", item.id)
+        .select()
+        .single();
+
+      if (invErr) {
+        console.error("[Supabase] Inventory balance update failed:", invErr);
+        await supabase.from("stock_movements").delete().eq("id", movement.id);
+        toast.error(`Failed to update inventory quantity: ${invErr.message}`);
+        return;
+      }
+
+      const confirmedMovement: StockMovement = savedMov
+        ? {
+            id: savedMov.id,
+            itemName: savedMov.item_name,
+            code: savedMov.code,
+            direction: (savedMov.direction as MovementDirection) || movement.direction,
+            quantity: Number(savedMov.quantity ?? movement.quantity),
+            reference: savedMov.reference || "—",
+            date: savedMov.date || movement.date,
+          }
+        : movement;
+
+      setInventoryRecords((records) =>
+        records.map((record) =>
+          record.id === item.id ? { ...record, onHand: newOnHand } : record,
+        ),
+      );
+      setStockMovements((movements) => [confirmedMovement, ...movements]);
+      toast.success("Stock movement saved.");
+      setMovementDialogOpen(false);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      console.error("[Supabase] Stock movement exception:", e);
+      toast.error(`Failed to save stock movement: ${message}`);
+    } finally {
+      setIsSavingMovement(false);
+    }
   }
 
   async function handleReceivePO(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const po = purchaseOrders.find((p) => p.id === selectedPoId);
     if (!po) return;
+
+    setIsSavingReceipt(true);
 
     const receiptItems: ReceivedItemDetail[] = po.items.map((item) => ({
       itemName: item.itemName,
@@ -676,52 +999,114 @@ function ErpApplication() {
       notes: "Received via ERP Purchase Receiving module",
     };
 
-    setGoodsReceipts((prev) => [newReceipt, ...prev]);
-    setPurchaseOrders((prev) =>
-      prev.map((p) => (p.id === po.id ? { ...p, status: "Received" } : p)),
-    );
+    try {
+      const { data: savedReceipt, error: grErr } = await supabase
+        .from("goods_receipts")
+        .insert({
+          id: newReceipt.id,
+          po_number: newReceipt.poNumber,
+          supplier_name: newReceipt.supplierName,
+          date: newReceipt.date,
+          items: newReceipt.items as unknown as Json,
+          notes: newReceipt.notes,
+        })
+        .select()
+        .single();
 
-    receiptItems.forEach((ri) => {
-      setInventoryRecords((inv) => {
-        const existing = inv.find(
+      if (grErr) {
+        console.error("[Supabase] Goods receipt insert failed:", grErr);
+        toast.error(`Failed to save goods receipt: ${grErr.message}`);
+        return;
+      }
+
+      const { error: poErr } = await supabase
+        .from("purchase_orders")
+        .update({ status: "Received" })
+        .eq("id", po.id)
+        .select()
+        .single();
+
+      if (poErr) {
+        console.error("[Supabase] Purchase order update failed:", poErr);
+        await supabase.from("goods_receipts").delete().eq("id", newReceipt.id);
+        toast.error(`Failed to update purchase order status: ${poErr.message}`);
+        return;
+      }
+
+      let updatedInventory = [...inventoryRecords];
+      for (const ri of receiptItems) {
+        const existingIdx = updatedInventory.findIndex(
           (i) => i.code === ri.code || i.name.toLowerCase() === ri.itemName.toLowerCase(),
         );
-        if (existing) {
-          return inv.map((i) =>
-            i.id === existing.id ? { ...i, onHand: i.onHand + ri.receivedQty } : i,
-          );
+        if (existingIdx >= 0) {
+          const existing = updatedInventory[existingIdx]!;
+          const nextOnHand = existing.onHand + ri.receivedQty;
+          const { error: invUpdateErr } = await supabase
+            .from("inventory")
+            .update({ on_hand: nextOnHand })
+            .eq("id", existing.id);
+          if (invUpdateErr) {
+            console.error("[Supabase] Inventory update failed during receiving:", invUpdateErr);
+            toast.error(`Inventory sync warning for ${ri.itemName}: ${invUpdateErr.message}`);
+          } else {
+            updatedInventory = updatedInventory.map((item) =>
+              item.id === existing.id ? { ...item, onHand: nextOnHand } : item,
+            );
+          }
         } else {
-          return [
-            {
-              id: globalThis.crypto.randomUUID(),
-              code: ri.code,
-              name: ri.itemName,
-              onHand: ri.receivedQty,
-              reorderAt: 5,
-              location: "Receiving Bay",
-            },
-            ...inv,
-          ];
+          const newInv: InventoryItem = {
+            id: globalThis.crypto.randomUUID(),
+            code: ri.code,
+            name: ri.itemName,
+            onHand: ri.receivedQty,
+            reorderAt: 5,
+            location: "Receiving Bay",
+          };
+          const { error: invInsertErr } = await supabase.from("inventory").insert({
+            id: newInv.id,
+            code: newInv.code,
+            name: newInv.name,
+            on_hand: newInv.onHand,
+            reorder_at: newInv.reorderAt,
+            location: newInv.location,
+          });
+          if (invInsertErr) {
+            console.error("[Supabase] Inventory insert failed during receiving:", invInsertErr);
+            toast.error(`Inventory sync warning for ${ri.itemName}: ${invInsertErr.message}`);
+          } else {
+            updatedInventory = [newInv, ...updatedInventory];
+          }
         }
-      });
-    });
+      }
 
-    try {
-      await supabase.from("goods_receipts").insert({
-        id: newReceipt.id,
-        po_number: newReceipt.poNumber,
-        supplier_name: newReceipt.supplierName,
-        date: newReceipt.date,
-        items: newReceipt.items,
-        notes: newReceipt.notes,
-      });
-      await supabase.from("purchase_orders").update({ status: "Received" }).eq("id", po.id);
+      const confirmedReceipt: GoodsReceipt = savedReceipt
+        ? {
+            id: savedReceipt.id,
+            poNumber: savedReceipt.po_number,
+            supplierName: savedReceipt.supplier_name,
+            date: savedReceipt.date || newReceipt.date,
+            items: Array.isArray(savedReceipt.items)
+              ? (savedReceipt.items as unknown as ReceivedItemDetail[])
+              : newReceipt.items,
+            notes: savedReceipt.notes || newReceipt.notes,
+          }
+        : newReceipt;
+
+      setInventoryRecords(updatedInventory);
+      setGoodsReceipts((prev) => [confirmedReceipt, ...prev]);
+      setPurchaseOrders((prev) =>
+        prev.map((p) => (p.id === po.id ? { ...p, status: "Received" } : p)),
+      );
+      setExtraItems([]);
+      toast.success(`Shipment for ${po.poNumber} saved.`);
+      setReceivingDialogOpen(false);
     } catch (e) {
-      console.warn("Supabase receiving persist warning:", e);
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      console.error("[Supabase] Goods receipt exception:", e);
+      toast.error(`Failed to save goods receipt: ${message}`);
+    } finally {
+      setIsSavingReceipt(false);
     }
-
-    setReceivingDialogOpen(false);
-    setExtraItems([]);
   }
 
   const totalUnits = inventoryRecords.reduce((total, item) => total + item.onHand, 0);
@@ -847,6 +1232,95 @@ function ErpApplication() {
                 : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
           }
         >
+          {missingTables.length > 0 && (
+            <div
+              role="region"
+              aria-label="Database setup required"
+              className="mt-4 mb-2 rounded-md border border-warning/40 bg-warning/10 p-4 text-xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <p className="font-semibold text-foreground flex items-center gap-1.5">
+                    <Database className="size-4 text-warning shrink-0" aria-hidden="true" />
+                    Supabase Tables Setup Required
+                  </p>
+                  <p className="text-muted-foreground">
+                    Missing table(s) in your Supabase{" "}
+                    <span className="font-mono text-foreground">public</span> schema:{" "}
+                    <span className="font-mono text-foreground">{missingTables.join(", ")}</span>.
+                    Copy and run the SQL script in your Supabase SQL Editor, then click Re-check.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void copySetupSql()}
+                    className="h-7 px-2.5 text-xs gap-1.5 bg-background cursor-pointer"
+                  >
+                    {copiedSetupSql ? (
+                      <>
+                        <Check className="size-3.5 text-success" aria-hidden="true" />
+                        Copied SQL
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3.5" aria-hidden="true" />
+                        Copy Setup SQL
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isLoadingData}
+                    onClick={() => void fetchAllSupabaseData(true)}
+                    className="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`size-3.5 ${isLoadingData ? "animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                    Re-check
+                  </Button>
+                </div>
+              </div>
+              <details className="mt-2.5">
+                <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                  View SQL script
+                </summary>
+                <pre className="mt-2 max-h-48 overflow-auto rounded border border-border bg-background p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                  {SUPABASE_SETUP_SQL}
+                </pre>
+              </details>
+            </div>
+          )}
+          {dbError && (
+            <div
+              role="alert"
+              className="mt-4 mb-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+                <span className="break-words">{dbError}</span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isLoadingData}
+                onClick={() => void fetchAllSupabaseData(true)}
+                className="h-7 px-2.5 text-xs gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`size-3.5 ${isLoadingData ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                Retry
+              </Button>
+            </div>
+          )}
           {activeModule === "masters" ? (
             masterEditPageOpen && editingRecord ? (
               <div className="w-full space-y-5">
@@ -2171,9 +2645,9 @@ function ErpApplication() {
               <Button type="button" variant="outline" onClick={() => setMovementDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">
+              <Button type="submit" disabled={isSavingMovement}>
                 <Check aria-hidden="true" />
-                Save movement
+                {isSavingMovement ? "Saving..." : "Save movement"}
               </Button>
             </DialogFooter>
           </form>
@@ -2314,8 +2788,9 @@ function ErpApplication() {
               <Button type="button" variant="outline" onClick={() => setReceivingDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">
-                <Check aria-hidden="true" /> Save Goods Receipt
+              <Button type="submit" disabled={isSavingReceipt}>
+                <Check aria-hidden="true" />
+                {isSavingReceipt ? "Saving..." : "Save Goods Receipt"}
               </Button>
             </DialogFooter>
           </form>

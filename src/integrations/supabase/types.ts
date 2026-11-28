@@ -8,7 +8,153 @@ export type Database = {
   };
   public: {
     Tables: {
-      [_ in never]: never;
+      masters: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          size: string | null;
+          category: string;
+          item_category: string | null;
+          uom: string | null;
+          updated_at: string;
+          status: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          size?: string | null;
+          category: string;
+          item_category?: string | null;
+          uom?: string | null;
+          updated_at: string;
+          status?: string;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          name?: string;
+          size?: string | null;
+          category?: string;
+          item_category?: string | null;
+          uom?: string | null;
+          updated_at?: string;
+          status?: string;
+        };
+        Relationships: [];
+      };
+      inventory: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          on_hand: number;
+          reorder_at: number;
+          location: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          on_hand?: number;
+          reorder_at?: number;
+          location?: string;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          name?: string;
+          on_hand?: number;
+          reorder_at?: number;
+          location?: string;
+        };
+        Relationships: [];
+      };
+      stock_movements: {
+        Row: {
+          id: string;
+          item_name: string;
+          code: string;
+          direction: string;
+          quantity: number;
+          reference: string;
+          date: string;
+        };
+        Insert: {
+          id?: string;
+          item_name: string;
+          code: string;
+          direction: string;
+          quantity: number;
+          reference?: string;
+          date: string;
+        };
+        Update: {
+          id?: string;
+          item_name?: string;
+          code?: string;
+          direction?: string;
+          quantity?: number;
+          reference?: string;
+          date?: string;
+        };
+        Relationships: [];
+      };
+      purchase_orders: {
+        Row: {
+          id: string;
+          po_number: string;
+          supplier_name: string;
+          date: string;
+          status: string;
+          items: Json;
+        };
+        Insert: {
+          id?: string;
+          po_number: string;
+          supplier_name: string;
+          date: string;
+          status?: string;
+          items?: Json;
+        };
+        Update: {
+          id?: string;
+          po_number?: string;
+          supplier_name?: string;
+          date?: string;
+          status?: string;
+          items?: Json;
+        };
+        Relationships: [];
+      };
+      goods_receipts: {
+        Row: {
+          id: string;
+          po_number: string;
+          supplier_name: string;
+          date: string;
+          items: Json;
+          notes: string;
+        };
+        Insert: {
+          id?: string;
+          po_number: string;
+          supplier_name: string;
+          date: string;
+          items?: Json;
+          notes?: string;
+        };
+        Update: {
+          id?: string;
+          po_number?: string;
+          supplier_name?: string;
+          date?: string;
+          items?: Json;
+          notes?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
