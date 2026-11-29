@@ -26,11 +26,9 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import {
   ProcurementWorkflow,
-  type GoodsReceipt,
   type POItem,
   type ProcurementStatus,
   type PurchaseOrder,
-  type ReceivedItemDetail,
 } from "@/components/ProcurementWorkflow";
 
 import { Button } from "@/components/ui/button";
@@ -239,7 +237,6 @@ function ErpApplication() {
   const [inventoryRecords, setInventoryRecords] = useState<InventoryItem[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
-  const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
   const [masterStatusFilter, setMasterStatusFilter] = useState<
     "All" | RecordStatus | "Base Units" | PartyType
@@ -419,16 +416,13 @@ function ErpApplication() {
   }
 
   function normalizeProcurementStatus(rawStatus: string | null | undefined): ProcurementStatus {
-    if (
-      rawStatus === "Indent Sent" ||
-      rawStatus === "Packing List Received" ||
-      rawStatus === "Final PO" ||
-      rawStatus === "GRN & Billed"
-    ) {
-      return rawStatus;
+    if (rawStatus === "Sent to Vendor") {
+      return "Sent to Vendor";
     }
-    if (rawStatus === "Received") return "GRN & Billed";
-    return "Final PO";
+    if (rawStatus === "Approved") {
+      return "Approved";
+    }
+    return "Purchase Request Created";
   }
 
   function isMissingOptionalColumnError(
@@ -496,18 +490,16 @@ function ErpApplication() {
       setInventoryRecords([]);
       setStockMovements([]);
       setPurchaseOrders([]);
-      setGoodsReceipts([]);
       setIsLoadingData(false);
       return;
     }
 
     try {
-      const [mastersRes, invRes, movRes, poRes, grRes] = await Promise.all([
+      const [mastersRes, invRes, movRes, poRes] = await Promise.all([
         supabase.from("masters").select("*"),
         supabase.from("inventory").select("*"),
         supabase.from("stock_movements").select("*"),
         supabase.from("purchase_orders").select("*"),
-        supabase.from("goods_receipts").select("*"),
       ]);
 
       const loadErrors: string[] = [];
@@ -587,12 +579,6 @@ function ErpApplication() {
               it["expectedQty"] ?? it["packedQty"] ?? it["indentQty"] ?? 0,
             );
             const indentQty = it["indentQty"] !== undefined ? Number(it["indentQty"]) : expectedQty;
-            const packedQty =
-              it["packedQty"] !== undefined
-                ? Number(it["packedQty"])
-                : normalizedStatus === "Indent Sent"
-                  ? undefined
-                  : expectedQty;
             return {
               id: String(it["id"] ?? globalThis.crypto.randomUUID()),
               itemName: String(it["itemName"] ?? ""),
@@ -600,11 +586,7 @@ function ErpApplication() {
               expectedQty,
               indentQty,
               indentSize: it["indentSize"] ? String(it["indentSize"]) : undefined,
-              packedQty,
-              packedSize: it["packedSize"] ? String(it["packedSize"]) : undefined,
               uom: it["uom"] ? String(it["uom"]) : undefined,
-              unitRate: it["unitRate"] !== undefined ? Number(it["unitRate"]) : undefined,
-              isVendorAdded: Boolean(it["isVendorAdded"]),
             };
           });
           return {
@@ -617,26 +599,6 @@ function ErpApplication() {
           };
         });
         setPurchaseOrders(mappedOrders);
-      }
-
-      if (grRes.error) {
-        if (isMissingTableError(grRes.error)) {
-          missing.push("goods_receipts");
-        } else {
-          console.error("[Supabase] Failed to load goods_receipts:", grRes.error);
-          loadErrors.push(`goods_receipts (${grRes.error.message})`);
-        }
-      } else {
-        setGoodsReceipts(
-          (grRes.data ?? []).map((g) => ({
-            id: g.id,
-            poNumber: g.po_number,
-            supplierName: g.supplier_name,
-            date: g.date || "Today",
-            items: Array.isArray(g.items) ? (g.items as unknown as ReceivedItemDetail[]) : [],
-            notes: g.notes || "",
-          })),
-        );
       }
 
       if (missing.length > 0) {
@@ -1228,7 +1190,7 @@ function ErpApplication() {
       poNumber: payload.indentNumber,
       supplierName: payload.supplierName,
       date: payload.date,
-      status: "Indent Sent",
+      status: "Purchase Request Created",
       items: payload.items,
     };
 
@@ -1247,308 +1209,81 @@ function ErpApplication() {
         .single();
 
       if (error) {
-        console.warn("[Supabase] Indent insert failed:", error);
+        console.warn("[Supabase] Purchase Request insert failed:", error);
         toast.error(formatWriteError("purchase_orders", error));
         return false;
       }
 
       setPurchaseOrders((prev) => [newOrder, ...prev]);
-      toast.success(`Step 1 saved: Indent ${newOrder.poNumber} sent to ${newOrder.supplierName}.`);
+      toast.success(
+        `Purchase Request (PI) ${newOrder.poNumber} created for ${newOrder.supplierName}.`,
+      );
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to save Indent: ${message}`);
+      toast.error(`Failed to save Purchase Request: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
     }
   }
 
-  async function handleUpdateIndent(
-    orderId: string,
-    payload: { supplierName: string; date: string; items: POItem[] },
-  ): Promise<boolean> {
+  async function handleApprovePurchaseRequest(orderId: string): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
     setIsSavingProcurement(true);
     try {
       const { error } = await supabase
         .from("purchase_orders")
-        .update({
-          supplier_name: payload.supplierName,
-          date: payload.date,
-          items: payload.items as unknown as Json,
-        })
+        .update({ status: "Approved" })
         .eq("id", orderId)
         .select()
         .single();
 
       if (error) {
-        console.warn("[Supabase] Indent update failed:", error);
+        console.warn("[Supabase] Purchase Request approval failed:", error);
         toast.error(formatWriteError("purchase_orders", error));
         return false;
       }
 
       setPurchaseOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? { ...o, supplierName: payload.supplierName, date: payload.date, items: payload.items }
-            : o,
-        ),
+        prev.map((o) => (o.id === orderId ? { ...o, status: "Approved" } : o)),
       );
-      toast.success("Indent updated.");
+      toast.success("Purchase Request (PI) approved successfully.");
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to update Indent: ${message}`);
+      toast.error(`Failed to approve Purchase Request: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
     }
   }
 
-  async function handleSavePackingList(orderId: string, items: POItem[]): Promise<boolean> {
+  async function handleSendToVendor(orderId: string): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
     setIsSavingProcurement(true);
     try {
       const { error } = await supabase
         .from("purchase_orders")
-        .update({
-          status: "Packing List Received",
-          items: items as unknown as Json,
-        })
+        .update({ status: "Sent to Vendor" })
         .eq("id", orderId)
         .select()
         .single();
 
       if (error) {
-        console.warn("[Supabase] Packing list update failed:", error);
+        console.warn("[Supabase] Send to Vendor failed:", error);
         toast.error(formatWriteError("purchase_orders", error));
         return false;
       }
 
       setPurchaseOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: "Packing List Received", items } : o)),
+        prev.map((o) => (o.id === orderId ? { ...o, status: "Sent to Vendor" } : o)),
       );
-      toast.success("Step 2 saved: Vendor Packing List recorded.");
+      toast.success("Purchase Request (PI) sent to vendor.");
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to save Packing List: ${message}`);
-      return false;
-    } finally {
-      setIsSavingProcurement(false);
-    }
-  }
-
-  async function handleGenerateFinalPo(
-    orderId: string,
-    payload: { poNumber: string; date: string; items: POItem[] },
-  ): Promise<boolean> {
-    if (!ensureDatabaseConfigured()) return false;
-    setIsSavingProcurement(true);
-    try {
-      const { error } = await supabase
-        .from("purchase_orders")
-        .update({
-          po_number: payload.poNumber,
-          date: payload.date,
-          status: "Final PO",
-          items: payload.items as unknown as Json,
-        })
-        .eq("id", orderId)
-        .select()
-        .single();
-
-      if (error) {
-        console.warn("[Supabase] Final PO update failed:", error);
-        toast.error(formatWriteError("purchase_orders", error));
-        return false;
-      }
-
-      setPurchaseOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                poNumber: payload.poNumber,
-                date: payload.date,
-                status: "Final PO",
-                items: payload.items,
-              }
-            : o,
-        ),
-      );
-      toast.success(`Step 3 complete: Final PO ${payload.poNumber} generated from Packing List.`);
-      return true;
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to generate Final PO: ${message}`);
-      return false;
-    } finally {
-      setIsSavingProcurement(false);
-    }
-  }
-
-  async function handleRecordGrnAndBill(payload: {
-    order: PurchaseOrder;
-    billNumber: string;
-    receiptDate: string;
-    items: ReceivedItemDetail[];
-  }): Promise<boolean> {
-    if (!ensureDatabaseConfigured()) return false;
-    setIsSavingProcurement(true);
-
-    const { order, billNumber, receiptDate, items: receiptItems } = payload;
-    const totalReceivedQty = receiptItems.reduce((sum, i) => sum + i.receivedQty, 0);
-    const totalBillAmount = receiptItems.reduce(
-      (sum, i) => sum + (i.lineTotal ?? i.receivedQty * (i.unitRate ?? 0)),
-      0,
-    );
-
-    const newReceipt: GoodsReceipt = {
-      id: globalThis.crypto.randomUUID(),
-      poNumber: order.poNumber,
-      supplierName: order.supplierName,
-      date: receiptDate,
-      items: receiptItems,
-      notes: `Bill No: ${billNumber} · Verified GRN Qty: ${totalReceivedQty} · Total: ₹${totalBillAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-    };
-
-    try {
-      const { data: savedReceipt, error: grErr } = await supabase
-        .from("goods_receipts")
-        .insert({
-          id: newReceipt.id,
-          po_number: newReceipt.poNumber,
-          supplier_name: newReceipt.supplierName,
-          date: newReceipt.date,
-          items: newReceipt.items as unknown as Json,
-          notes: newReceipt.notes,
-        })
-        .select()
-        .single();
-
-      if (grErr) {
-        console.warn("[Supabase] Goods receipt insert failed:", grErr);
-        toast.error(formatWriteError("goods_receipts", grErr));
-        return false;
-      }
-
-      const { error: poErr } = await supabase
-        .from("purchase_orders")
-        .update({ status: "GRN & Billed" })
-        .eq("id", order.id)
-        .select()
-        .single();
-
-      if (poErr) {
-        console.warn("[Supabase] Purchase order status update failed:", poErr);
-        await supabase.from("goods_receipts").delete().eq("id", newReceipt.id);
-        toast.error(formatWriteError("purchase_orders", poErr));
-        return false;
-      }
-
-      let updatedInventory = [...inventoryRecords];
-      const newMovements: StockMovement[] = [];
-
-      for (const ri of receiptItems) {
-        if (ri.receivedQty <= 0) continue;
-
-        const existingIdx = updatedInventory.findIndex(
-          (i) => i.code === ri.code || i.name.toLowerCase() === ri.itemName.toLowerCase(),
-        );
-        if (existingIdx >= 0) {
-          const existing = updatedInventory[existingIdx]!;
-          const nextOnHand = existing.onHand + ri.receivedQty;
-          const { error: invUpdateErr } = await supabase
-            .from("inventory")
-            .update({ on_hand: nextOnHand })
-            .eq("id", existing.id);
-          if (invUpdateErr) {
-            console.error("[Supabase] Inventory update failed during GRN:", invUpdateErr);
-            toast.error(`Inventory sync warning for ${ri.itemName}: ${invUpdateErr.message}`);
-          } else {
-            updatedInventory = updatedInventory.map((item) =>
-              item.id === existing.id ? { ...item, onHand: nextOnHand } : item,
-            );
-          }
-        } else {
-          const newInv: InventoryItem = {
-            id: globalThis.crypto.randomUUID(),
-            code: ri.code,
-            name: ri.itemName,
-            onHand: ri.receivedQty,
-            reorderAt: 5,
-            location: "Receiving Bay",
-          };
-          const { error: invInsertErr } = await supabase.from("inventory").insert({
-            id: newInv.id,
-            code: newInv.code,
-            name: newInv.name,
-            on_hand: newInv.onHand,
-            reorder_at: newInv.reorderAt,
-            location: newInv.location,
-          });
-          if (invInsertErr) {
-            console.error("[Supabase] Inventory insert failed during GRN:", invInsertErr);
-            toast.error(`Inventory sync warning for ${ri.itemName}: ${invInsertErr.message}`);
-          } else {
-            updatedInventory = [newInv, ...updatedInventory];
-          }
-        }
-
-        const mov: StockMovement = {
-          id: globalThis.crypto.randomUUID(),
-          itemName: ri.itemName,
-          code: ri.code,
-          direction: "Receive",
-          quantity: ri.receivedQty,
-          reference: `GRN · ${order.poNumber} · ${billNumber}`,
-          date: receiptDate,
-        };
-        const { error: movErr } = await supabase.from("stock_movements").insert({
-          id: mov.id,
-          item_name: mov.itemName,
-          code: mov.code,
-          direction: mov.direction,
-          quantity: mov.quantity,
-          reference: mov.reference,
-          date: mov.date,
-        });
-        if (movErr) {
-          console.error("[Supabase] Stock movement insert failed during GRN:", movErr);
-        } else {
-          newMovements.push(mov);
-        }
-      }
-
-      const confirmedReceipt: GoodsReceipt = savedReceipt
-        ? {
-            id: savedReceipt.id,
-            poNumber: savedReceipt.po_number,
-            supplierName: savedReceipt.supplier_name,
-            date: savedReceipt.date || newReceipt.date,
-            items: Array.isArray(savedReceipt.items)
-              ? (savedReceipt.items as unknown as ReceivedItemDetail[])
-              : newReceipt.items,
-            notes: savedReceipt.notes || newReceipt.notes,
-          }
-        : newReceipt;
-
-      setInventoryRecords(updatedInventory);
-      if (newMovements.length > 0) {
-        setStockMovements((prev) => [...newMovements, ...prev]);
-      }
-      setGoodsReceipts((prev) => [confirmedReceipt, ...prev]);
-      setPurchaseOrders((prev) =>
-        prev.map((p) => (p.id === order.id ? { ...p, status: "GRN & Billed" } : p)),
-      );
-      toast.success(`Step 4 complete: GRN recorded, stock updated, and ${billNumber} generated.`);
-      return true;
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "Unexpected database error";
-      console.error("[Supabase] GRN exception:", e);
-      toast.error(`Failed to save GRN & Bill: ${message}`);
+      toast.error(`Failed to update status: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
@@ -2647,7 +2382,7 @@ function ErpApplication() {
                                   {
                                     type: "Vendor" as PartyType,
                                     title: "Vendor",
-                                    desc: "Supplier you send Indents and Purchase Orders to.",
+                                    desc: "Supplier you send Purchase Requests (PI) to.",
                                     icon: Truck,
                                   },
                                   {
@@ -3461,7 +3196,6 @@ function ErpApplication() {
           ) : (
             <ProcurementWorkflow
               purchaseOrders={purchaseOrders}
-              goodsReceipts={goodsReceipts}
               supplierOptions={vendorProcurementOptions.map((v) => ({
                 id: v.id,
                 code: v.code,
@@ -3476,10 +3210,8 @@ function ErpApplication() {
               }))}
               isSaving={isSavingProcurement}
               onCreateIndent={handleCreateIndent}
-              onUpdateIndent={handleUpdateIndent}
-              onSavePackingList={handleSavePackingList}
-              onGenerateFinalPo={handleGenerateFinalPo}
-              onRecordGrnAndBill={handleRecordGrnAndBill}
+              onApproveOrder={handleApprovePurchaseRequest}
+              onSendToVendor={handleSendToVendor}
             />
           )}
         </div>
