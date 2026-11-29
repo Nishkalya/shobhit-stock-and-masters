@@ -120,16 +120,25 @@ const navigation = [
 
 const masterCategories: MasterCategory[] = ["Items", "Customers", "Suppliers", "UoM", "Category"];
 
-const connectedSupabaseUrl = String(import.meta.env["VITE_SUPABASE_URL"] ?? "").replace(/\/+$/, "");
+const connectedSupabaseUrl = String(import.meta.env["VITE_SUPABASE_URL"] ?? "")
+  .trim()
+  .replace(/\/+$/, "");
+const connectedSupabaseKey = String(import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ?? "").trim();
+const isSupabaseConfigured =
+  /^https?:\/\/.+/.test(connectedSupabaseUrl) &&
+  connectedSupabaseKey.length > 0 &&
+  !connectedSupabaseKey.includes("MOCK_");
 const connectedProjectRef = (() => {
   const match = connectedSupabaseUrl.match(/^https?:\/\/([a-z0-9-]+)\.supabase\.co$/i);
-  return match?.[1] ?? String(import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "");
+  return match?.[1] ?? String(import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "").trim();
 })();
 const supabaseSqlEditorUrl = connectedProjectRef
   ? `https://supabase.com/dashboard/project/${connectedProjectRef}/sql/new`
   : null;
 
-const SUPABASE_SETUP_SQL = `create table if not exists public.masters (
+const SUPABASE_SETUP_SQL = `create extension if not exists pgcrypto;
+
+create table if not exists public.masters (
   id uuid primary key default gen_random_uuid(),
   code text not null,
   name text not null,
@@ -140,6 +149,10 @@ const SUPABASE_SETUP_SQL = `create table if not exists public.masters (
   updated_at text not null,
   status text not null default 'Active'
 );
+
+alter table public.masters add column if not exists size text;
+alter table public.masters add column if not exists item_category text;
+alter table public.masters add column if not exists uom text;
 
 create table if not exists public.inventory (
   id uuid primary key default gen_random_uuid(),
@@ -178,11 +191,25 @@ create table if not exists public.goods_receipts (
   notes text not null default ''
 );
 
+create index if not exists idx_masters_category_status on public.masters (category, status);
+create index if not exists idx_masters_code on public.masters (code);
+create index if not exists idx_inventory_code on public.inventory (code);
+create index if not exists idx_stock_movements_code on public.stock_movements (code);
+create index if not exists idx_purchase_orders_po_number on public.purchase_orders (po_number);
+create index if not exists idx_goods_receipts_po_number on public.goods_receipts (po_number);
+
 alter table public.masters enable row level security;
 alter table public.inventory enable row level security;
 alter table public.stock_movements enable row level security;
 alter table public.purchase_orders enable row level security;
 alter table public.goods_receipts enable row level security;
+
+grant usage on schema public to anon, authenticated;
+grant all on table public.masters to anon, authenticated;
+grant all on table public.inventory to anon, authenticated;
+grant all on table public.stock_movements to anon, authenticated;
+grant all on table public.purchase_orders to anon, authenticated;
+grant all on table public.goods_receipts to anon, authenticated;
 
 drop policy if exists "Allow public read/write on masters" on public.masters;
 create policy "Allow public read/write on masters" on public.masters
@@ -402,7 +429,19 @@ function ErpApplication() {
       setMissingTables((prev) => (prev.includes(tableName) ? prev : [...prev, tableName]));
       return `Table "public.${tableName}" is not created in Supabase yet. Run the Setup SQL in Supabase SQL Editor and click Re-check.`;
     }
+    const msg = (error.message ?? "").toLowerCase();
+    if (msg.includes("invalid api key") || msg.includes("jwt") || error.code === "401") {
+      return "Database authentication failed (401 Invalid API key). Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in your environment.";
+    }
     return error.message || `Database error on ${tableName}.`;
+  }
+
+  function ensureDatabaseConfigured(): boolean {
+    if (isSupabaseConfigured) return true;
+    toast.error(
+      "Database credentials are not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to connect.",
+    );
+    return false;
   }
 
   async function copySetupSql() {
@@ -420,6 +459,17 @@ function ErpApplication() {
     setIsLoadingData(true);
     setDbError(null);
     setMissingTables([]);
+
+    if (!isSupabaseConfigured) {
+      setMasterRecords([]);
+      setInventoryRecords([]);
+      setStockMovements([]);
+      setPurchaseOrders([]);
+      setGoodsReceipts([]);
+      setIsLoadingData(false);
+      return;
+    }
+
     try {
       const [mastersRes, invRes, movRes, poRes, grRes] = await Promise.all([
         supabase.from("masters").select("*"),
@@ -561,6 +611,7 @@ function ErpApplication() {
   }, [fetchAllSupabaseData]);
 
   async function toggleStatus(id: string, currentStatus: RecordStatus) {
+    if (!ensureDatabaseConfigured()) return;
     const newStatus: RecordStatus = currentStatus === "Active" ? "Inactive" : "Active";
     const updatedAt = new Date().toLocaleDateString("en-US", {
       month: "short",
@@ -596,6 +647,7 @@ function ErpApplication() {
   async function updateMasterRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editingRecord) return;
+    if (!ensureDatabaseConfigured()) return;
     const code = editMasterCode.trim();
     const name = editMasterName.trim();
     const status = editMasterStatus;
@@ -763,6 +815,7 @@ function ErpApplication() {
     uom?: string | undefined;
     stayOnPage?: boolean | undefined;
   }): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
     const code = options.code.trim();
     const name = options.name.trim();
     if (!code || !name) return false;
@@ -956,6 +1009,7 @@ function ErpApplication() {
 
   async function recordMovement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ensureDatabaseConfigured()) return;
     const formData = new FormData(event.currentTarget);
     const quantity = Number(formData.get("quantity"));
     const reference = String(formData.get("reference") ?? "").trim();
@@ -1049,6 +1103,7 @@ function ErpApplication() {
 
   async function handleReceivePO(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ensureDatabaseConfigured()) return;
     const po = purchaseOrders.find((p) => p.id === selectedPoId);
     if (!po) return;
 
@@ -1320,7 +1375,7 @@ function ErpApplication() {
                 : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
           }
         >
-          {missingTables.length > 0 && (
+          {(!isSupabaseConfigured || missingTables.length > 0) && (
             <div
               role="region"
               aria-label="Database setup required"
@@ -1330,22 +1385,33 @@ function ErpApplication() {
                 <div className="space-y-1 min-w-0">
                   <p className="font-semibold text-foreground flex items-center gap-1.5">
                     <Database className="size-4 text-warning shrink-0" aria-hidden="true" />
-                    Supabase Tables Setup Required
+                    {!isSupabaseConfigured
+                      ? "Database Connection Required"
+                      : "Database Tables Setup Required"}
                     {connectedProjectRef && (
                       <span className="font-mono text-[11px] font-normal text-muted-foreground">
                         ({connectedProjectRef})
                       </span>
                     )}
                   </p>
-                  <p className="text-muted-foreground">
-                    Missing table(s) in{" "}
-                    <span className="font-mono text-foreground">
-                      {connectedSupabaseUrl || "connected Supabase project"}
-                    </span>{" "}
-                    (<span className="font-mono text-foreground">{missingTables.join(", ")}</span>).
-                    Run the SQL script in that project&apos;s Supabase SQL Editor, then click
-                    Re-check.
-                  </p>
+                  {!isSupabaseConfigured ? (
+                    <p className="text-muted-foreground">
+                      Set <span className="font-mono text-foreground">VITE_SUPABASE_URL</span>,{" "}
+                      <span className="font-mono text-foreground">VITE_SUPABASE_PROJECT_ID</span>,
+                      and{" "}
+                      <span className="font-mono text-foreground">
+                        VITE_SUPABASE_PUBLISHABLE_KEY
+                      </span>{" "}
+                      in your environment, then run the Setup SQL below in your database SQL Editor.
+                    </p>
+                  ) : (
+                    <p className="text-muted-foreground">
+                      Missing table(s) in{" "}
+                      <span className="font-mono text-foreground">{connectedSupabaseUrl}</span> (
+                      <span className="font-mono text-foreground">{missingTables.join(", ")}</span>
+                      ). Run the SQL script in that project&apos;s SQL Editor, then click Re-check.
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button
