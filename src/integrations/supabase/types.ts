@@ -155,6 +155,165 @@ export type Database = {
         };
         Relationships: [];
       };
+      vendor_contracts: {
+        Row: {
+          id: string;
+          contract_code: string;
+          supplier_name: string;
+          item_code: string;
+          item_name: string;
+          unit_rate: number;
+          effective_from: string;
+          valid_until: string;
+          status: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          contract_code: string;
+          supplier_name: string;
+          item_code: string;
+          item_name: string;
+          unit_rate?: number;
+          effective_from: string;
+          valid_until: string;
+          status?: string;
+          created_at: string;
+        };
+        Update: {
+          id?: string;
+          contract_code?: string;
+          supplier_name?: string;
+          item_code?: string;
+          item_name?: string;
+          unit_rate?: number;
+          effective_from?: string;
+          valid_until?: string;
+          status?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      purchase_lists: {
+        Row: {
+          id: string;
+          list_number: string;
+          po_id: string;
+          po_number: string;
+          supplier_name: string;
+          source_format: string;
+          raw_payload: string;
+          items: Json;
+          status: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          list_number: string;
+          po_id?: string;
+          po_number?: string;
+          supplier_name: string;
+          source_format: string;
+          raw_payload?: string;
+          items?: Json;
+          status?: string;
+          created_at: string;
+        };
+        Update: {
+          id?: string;
+          list_number?: string;
+          po_id?: string;
+          po_number?: string;
+          supplier_name?: string;
+          source_format?: string;
+          raw_payload?: string;
+          items?: Json;
+          status?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      dynamic_receipts: {
+        Row: {
+          id: string;
+          receipt_number: string;
+          purchase_list_id: string;
+          list_number: string;
+          supplier_name: string;
+          route_type: string;
+          route_details: Json;
+          items: Json;
+          proof_ref: string;
+          date: string;
+        };
+        Insert: {
+          id?: string;
+          receipt_number: string;
+          purchase_list_id: string;
+          list_number: string;
+          supplier_name: string;
+          route_type: string;
+          route_details?: Json;
+          items?: Json;
+          proof_ref?: string;
+          date: string;
+        };
+        Update: {
+          id?: string;
+          receipt_number?: string;
+          purchase_list_id?: string;
+          list_number?: string;
+          supplier_name?: string;
+          route_type?: string;
+          route_details?: Json;
+          items?: Json;
+          proof_ref?: string;
+          date?: string;
+        };
+        Relationships: [];
+      };
+      vendor_invoices: {
+        Row: {
+          id: string;
+          invoice_number: string;
+          purchase_list_id: string;
+          receipt_id: string;
+          supplier_name: string;
+          invoice_date: string;
+          items: Json;
+          total_expected: number;
+          total_invoiced: number;
+          variance_amount: number;
+          match_status: string;
+        };
+        Insert: {
+          id?: string;
+          invoice_number: string;
+          purchase_list_id: string;
+          receipt_id: string;
+          supplier_name: string;
+          invoice_date: string;
+          items?: Json;
+          total_expected?: number;
+          total_invoiced?: number;
+          variance_amount?: number;
+          match_status?: string;
+        };
+        Update: {
+          id?: string;
+          invoice_number?: string;
+          purchase_list_id?: string;
+          receipt_id?: string;
+          supplier_name?: string;
+          invoice_date?: string;
+          items?: Json;
+          total_expected?: number;
+          total_invoiced?: number;
+          variance_amount?: number;
+          match_status?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;

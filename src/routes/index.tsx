@@ -234,7 +234,10 @@ function ErpApplication() {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
-  const [masterStatusFilter, setMasterStatusFilter] = useState<"All" | RecordStatus>("All");
+  const [masterStatusFilter, setMasterStatusFilter] = useState<"All" | RecordStatus | "Base Units">(
+    "All",
+  );
+  const [uomCreateMode, setUomCreateMode] = useState<"converter" | "base-unit">("converter");
   const [masterSearch, setMasterSearch] = useState("");
   const [inventorySearch, setInventorySearch] = useState("");
   const [inventoryFilter, setInventoryFilter] = useState<"All" | "Low stock">("All");
@@ -291,6 +294,13 @@ function ErpApplication() {
       ? activeCategoryRecords
       : masterRecords.filter((r) => r.category === "Category");
 
+  function isUomConverter(record: MasterRecord): boolean {
+    if (record.category !== "UoM") return false;
+    return Boolean(
+      (record.uom && record.uom.includes("=")) || (record.size && record.itemCategory),
+    );
+  }
+
   const activeUomRecords = masterRecords.filter(
     (r) => r.category === "UoM" && r.status === "Active",
   );
@@ -298,6 +308,12 @@ function ErpApplication() {
     activeUomRecords.length > 0
       ? activeUomRecords
       : masterRecords.filter((r) => r.category === "UoM");
+  const uomBaseUnitRecords = masterRecords.filter(
+    (r) => r.category === "UoM" && !isUomConverter(r),
+  );
+  const activeUomBaseUnits = uomBaseUnitRecords.filter((r) => r.status === "Active");
+  const uomBaseUnitOptions =
+    activeUomBaseUnits.length > 0 ? activeUomBaseUnits : uomBaseUnitRecords;
 
   function resetCreateMasterForm(targetCategory?: MasterCategory) {
     if (targetCategory) {
@@ -593,23 +609,31 @@ function ErpApplication() {
       year: "numeric",
     });
 
-    const finalUom =
-      editingRecord.category === "UoM"
-        ? `${editMasterUomBaseQty || "1"} ${editMasterSize || "unit"} = ${editMasterUomConvQty || "1"} ${editMasterItemCategory || "unit"}`
-        : editMasterUom;
+    const editingUomConverter = editingRecord.category === "UoM" && isUomConverter(editingRecord);
+    const finalUom = editingUomConverter
+      ? `${editMasterUomBaseQty || "1"} ${editMasterSize || "unit"} = ${editMasterUomConvQty || "1"} ${editMasterItemCategory || "unit"}`
+      : editingRecord.category === "Items"
+        ? editMasterUom
+        : undefined;
 
     const updated: MasterRecord = {
       ...editingRecord,
       code,
       name,
       status,
-      ...(editingRecord.category === "Items" || editingRecord.category === "UoM"
+      ...(editingRecord.category === "Items" || editingUomConverter
         ? {
             size: editMasterSize.trim() || undefined,
             itemCategory: editMasterItemCategory.trim() || undefined,
             uom: finalUom || undefined,
           }
-        : {}),
+        : editingRecord.category === "UoM"
+          ? {
+              size: undefined,
+              itemCategory: undefined,
+              uom: undefined,
+            }
+          : {}),
       updatedAt,
     };
 
@@ -695,10 +719,18 @@ function ErpApplication() {
 
   const filteredMasters = masterRecords.filter((record) => {
     const matchesCategory = record.category === masterCategoryTab;
-    const matchesStatus =
-      masterDetailPage === null ||
-      masterStatusFilter === "All" ||
-      record.status === masterStatusFilter;
+    let matchesStatus = true;
+    if (masterDetailPage === "UoM") {
+      if (masterStatusFilter === "Base Units") {
+        matchesStatus = !isUomConverter(record);
+      } else {
+        matchesStatus =
+          isUomConverter(record) &&
+          (masterStatusFilter === "All" || record.status === masterStatusFilter);
+      }
+    } else if (masterDetailPage !== null && masterStatusFilter !== "All") {
+      matchesStatus = record.status === masterStatusFilter;
+    }
     const search = masterSearch.trim().toLowerCase();
     const matchesSearch =
       search.length === 0 ||
@@ -892,28 +924,32 @@ function ErpApplication() {
       ? newMasterName
       : String(formData.get("name") ?? newMasterName);
 
-    const finalUom =
-      newMasterCategory === "UoM"
-        ? `${newMasterUomBaseQty || "1"} ${newMasterSize || "unit"} = ${newMasterUomConvQty || "1"} ${newMasterItemCategory || "unit"}`
-        : newMasterCategory === "Items"
-          ? newMasterUom
-          : undefined;
+    const isCreatingUomConverter = newMasterCategory === "UoM" && uomCreateMode === "converter";
+    if (isCreatingUomConverter && (!newMasterSize.trim() || !newMasterItemCategory.trim())) {
+      toast.error("Please select both Base Unit and Converter Unit.");
+      return;
+    }
+    const finalUom = isCreatingUomConverter
+      ? `${newMasterUomBaseQty || "1"} ${newMasterSize || "unit"} = ${newMasterUomConvQty || "1"} ${newMasterItemCategory || "unit"}`
+      : newMasterCategory === "Items"
+        ? newMasterUom
+        : undefined;
 
     const saved = await saveMasterRecord({
       code,
       name,
-      size:
-        newMasterCategory === "Items" || newMasterCategory === "UoM" ? newMasterSize : undefined,
+      size: newMasterCategory === "Items" || isCreatingUomConverter ? newMasterSize : undefined,
       category: newMasterCategory,
       status: newMasterStatus,
       itemCategory:
-        newMasterCategory === "Items" || newMasterCategory === "UoM"
-          ? newMasterItemCategory
-          : undefined,
+        newMasterCategory === "Items" || isCreatingUomConverter ? newMasterItemCategory : undefined,
       uom: finalUom,
       stayOnPage,
     });
     if (saved) {
+      if (newMasterCategory === "UoM" && !stayOnPage) {
+        setMasterStatusFilter(uomCreateMode === "base-unit" ? "Base Units" : "All");
+      }
       formElement.reset();
     }
   }
@@ -1165,7 +1201,7 @@ function ErpApplication() {
   const lowStockCount = inventoryRecords.filter((item) => item.onHand <= item.reorderAt).length;
 
   return (
-    <div className="flex min-h-screen flex-col lg:flex-row bg-transparent text-foreground">
+    <div className="flex min-h-screen flex-col lg:flex-row bg-background text-foreground">
       {/* Mobile Top Header with Responsive Slide Menu */}
       <div className="flex lg:hidden items-center justify-between border-b border-border bg-card px-4 py-3 sticky top-0 z-30">
         <div className="flex items-center gap-3">
@@ -1397,7 +1433,7 @@ function ErpApplication() {
           {activeModule === "masters" ? (
             masterEditPageOpen && editingRecord ? (
               <div className="w-full space-y-5">
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/75 backdrop-blur-md flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
                     <Button
                       type="button"
@@ -1411,7 +1447,9 @@ function ErpApplication() {
                     <h1 className="text-2xl font-semibold leading-tight">
                       Edit{" "}
                       {editingRecord.category === "UoM"
-                        ? "Unit of Measurement"
+                        ? isUomConverter(editingRecord)
+                          ? "Unit Converter"
+                          : "Base Unit"
                         : editingRecord.category === "Category"
                           ? "Category"
                           : editingRecord.category.slice(0, -1)}
@@ -1523,7 +1561,7 @@ function ErpApplication() {
                           </Select>
                         </FormField>
                       </div>
-                    ) : editingRecord.category === "UoM" ? (
+                    ) : editingRecord.category === "UoM" && isUomConverter(editingRecord) ? (
                       <div className="space-y-6">
                         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                           <FormField
@@ -1554,27 +1592,62 @@ function ErpApplication() {
                         </div>
                         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                           <FormField label="First base unit (Base Unit)" htmlFor="edit-uom-base">
-                            <Input
-                              id="edit-uom-base"
-                              placeholder="e.g. box"
-                              value={editMasterSize}
-                              onChange={(e) => setEditMasterSize(e.target.value)}
-                              className="h-10 w-full"
-                              required
-                            />
+                            <Select value={editMasterSize} onValueChange={setEditMasterSize}>
+                              <SelectTrigger id="edit-uom-base" className="h-10 w-full">
+                                <SelectValue placeholder="Select base unit" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {editMasterSize &&
+                                  !uomBaseUnitOptions.some((u) => u.name === editMasterSize) && (
+                                    <SelectItem value={editMasterSize}>{editMasterSize}</SelectItem>
+                                  )}
+                                {uomBaseUnitOptions.length === 0 && !editMasterSize ? (
+                                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                                    No base units found. Add one in the Base Units tab.
+                                  </div>
+                                ) : (
+                                  uomBaseUnitOptions.map((unit) => (
+                                    <SelectItem key={unit.id} value={unit.name}>
+                                      {unit.name} ({unit.code})
+                                    </SelectItem>
+                                  ))
+                                )}
+                              </SelectContent>
+                            </Select>
                           </FormField>
                           <FormField
                             label="Second converter unit (Converter Unit)"
                             htmlFor="edit-uom-conv"
                           >
-                            <Input
-                              id="edit-uom-conv"
-                              placeholder="e.g. meter"
+                            <Select
                               value={editMasterItemCategory}
-                              onChange={(e) => setEditMasterItemCategory(e.target.value)}
-                              className="h-10 w-full"
-                              required
-                            />
+                              onValueChange={setEditMasterItemCategory}
+                            >
+                              <SelectTrigger id="edit-uom-conv" className="h-10 w-full">
+                                <SelectValue placeholder="Select converter unit" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {editMasterItemCategory &&
+                                  !uomBaseUnitOptions.some(
+                                    (u) => u.name === editMasterItemCategory,
+                                  ) && (
+                                    <SelectItem value={editMasterItemCategory}>
+                                      {editMasterItemCategory}
+                                    </SelectItem>
+                                  )}
+                                {uomBaseUnitOptions.length === 0 && !editMasterItemCategory ? (
+                                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                                    No base units found. Add one in the Base Units tab.
+                                  </div>
+                                ) : (
+                                  uomBaseUnitOptions.map((unit) => (
+                                    <SelectItem key={unit.id} value={unit.name}>
+                                      {unit.name} ({unit.code})
+                                    </SelectItem>
+                                  ))
+                                )}
+                              </SelectContent>
+                            </Select>
                           </FormField>
                         </div>
                         <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
@@ -1691,7 +1764,7 @@ function ErpApplication() {
               </div>
             ) : masterDetailPage === null ? (
               <>
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/75 backdrop-blur-md flex flex-col gap-3 border-b border-border">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col gap-3 border-b border-border">
                   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
                     <div>
                       <p className="text-xs font-medium text-muted-foreground">
@@ -1862,7 +1935,7 @@ function ErpApplication() {
               </>
             ) : masterCreatePageOpen ? (
               <div className="w-full space-y-5">
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/75 backdrop-blur-md flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
                     <Button
                       type="button"
@@ -1880,7 +1953,9 @@ function ErpApplication() {
                     <h1 className="text-2xl font-semibold leading-tight">
                       Create New{" "}
                       {masterDetailPage === "UoM"
-                        ? "Unit of Measurement"
+                        ? uomCreateMode === "base-unit"
+                          ? "Base Unit"
+                          : "Unit Converter"
                         : masterDetailPage === "Category"
                           ? "Category"
                           : masterDetailPage?.slice(0, -1)}
@@ -1975,7 +2050,7 @@ function ErpApplication() {
                           </Select>
                         </FormField>
                       </div>
-                    ) : masterDetailPage === "UoM" ? (
+                    ) : masterDetailPage === "UoM" && uomCreateMode === "converter" ? (
                       <div className="space-y-6">
                         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                           <FormField
@@ -2006,27 +2081,55 @@ function ErpApplication() {
                         </div>
                         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                           <FormField label="First base unit (Base Unit)" htmlFor="create-uom-base">
-                            <Input
-                              id="create-uom-base"
-                              placeholder="e.g. box"
+                            <Select
                               value={newMasterSize}
-                              onChange={(e) => setNewMasterSize(e.target.value)}
-                              className="h-10 w-full"
-                              required
-                            />
+                              onValueChange={setNewMasterSize}
+                              required={uomBaseUnitOptions.length > 0}
+                            >
+                              <SelectTrigger id="create-uom-base" className="h-10 w-full">
+                                <SelectValue placeholder="Select base unit" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {uomBaseUnitOptions.length === 0 ? (
+                                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                                    No base units found. Add one in the Base Units tab.
+                                  </div>
+                                ) : (
+                                  uomBaseUnitOptions.map((unit) => (
+                                    <SelectItem key={unit.id} value={unit.name}>
+                                      {unit.name} ({unit.code})
+                                    </SelectItem>
+                                  ))
+                                )}
+                              </SelectContent>
+                            </Select>
                           </FormField>
                           <FormField
                             label="Second converter unit (Converter Unit)"
                             htmlFor="create-uom-conv"
                           >
-                            <Input
-                              id="create-uom-conv"
-                              placeholder="e.g. meter"
+                            <Select
                               value={newMasterItemCategory}
-                              onChange={(e) => setNewMasterItemCategory(e.target.value)}
-                              className="h-10 w-full"
-                              required
-                            />
+                              onValueChange={setNewMasterItemCategory}
+                              required={uomBaseUnitOptions.length > 0}
+                            >
+                              <SelectTrigger id="create-uom-conv" className="h-10 w-full">
+                                <SelectValue placeholder="Select converter unit" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {uomBaseUnitOptions.length === 0 ? (
+                                  <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                                    No base units found. Add one in the Base Units tab.
+                                  </div>
+                                ) : (
+                                  uomBaseUnitOptions.map((unit) => (
+                                    <SelectItem key={unit.id} value={unit.name}>
+                                      {unit.name} ({unit.code})
+                                    </SelectItem>
+                                  ))
+                                )}
+                              </SelectContent>
+                            </Select>
                           </FormField>
                         </div>
                         <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
@@ -2081,7 +2184,9 @@ function ErpApplication() {
                           <Input
                             id="create-master-code"
                             name="code"
-                            placeholder="Enter code"
+                            placeholder={
+                              masterDetailPage === "UoM" ? "e.g. KG, PCS, MTR" : "Enter code"
+                            }
                             value={newMasterCode}
                             onChange={(e) => setNewMasterCode(e.target.value)}
                             className="h-10 w-full"
@@ -2092,7 +2197,11 @@ function ErpApplication() {
                           <Input
                             id="create-master-name"
                             name="name"
-                            placeholder="Enter name"
+                            placeholder={
+                              masterDetailPage === "UoM"
+                                ? "e.g. Kilogram, Piece, Meter"
+                                : "Enter name"
+                            }
                             value={newMasterName}
                             onChange={(e) => setNewMasterName(e.target.value)}
                             className="h-10 w-full"
@@ -2158,7 +2267,9 @@ function ErpApplication() {
                           {masterDetailPage === "Items"
                             ? "Create Item"
                             : masterDetailPage === "UoM"
-                              ? "Create UoM"
+                              ? uomCreateMode === "base-unit"
+                                ? "Create Base Unit"
+                                : "Create Converter"
                               : masterDetailPage === "Category"
                                 ? "Create Category"
                                 : `Create ${masterDetailPage?.slice(0, -1)}`}
@@ -2170,7 +2281,7 @@ function ErpApplication() {
               </div>
             ) : (
               <>
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/75 backdrop-blur-md flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
                       <Button
@@ -2194,23 +2305,52 @@ function ErpApplication() {
                       {masterDetailPage.toLowerCase()}
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      resetCreateMasterForm(masterDetailPage);
-                      setCreateFeedback(null);
-                      setMasterCreatePageOpen(true);
-                    }}
-                    className="h-10 w-full sm:w-auto cursor-pointer"
-                  >
-                    <Plus aria-hidden="true" />
-                    Add{" "}
-                    {masterDetailPage === "UoM"
-                      ? "Unit of Meas."
-                      : masterDetailPage === "Category"
-                        ? "Category"
-                        : masterDetailPage.slice(0, -1)}
-                  </Button>
+                  {masterDetailPage === "UoM" ? (
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <Button
+                        type="button"
+                        variant={masterStatusFilter === "Base Units" ? "default" : "outline"}
+                        onClick={() => {
+                          setUomCreateMode("base-unit");
+                          resetCreateMasterForm("UoM");
+                          setCreateFeedback(null);
+                          setMasterCreatePageOpen(true);
+                        }}
+                        className="h-10 flex-1 sm:flex-initial cursor-pointer"
+                      >
+                        <Plus aria-hidden="true" />
+                        Add Base Unit
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={masterStatusFilter === "Base Units" ? "outline" : "default"}
+                        onClick={() => {
+                          setUomCreateMode("converter");
+                          resetCreateMasterForm("UoM");
+                          setCreateFeedback(null);
+                          setMasterCreatePageOpen(true);
+                        }}
+                        className="h-10 flex-1 sm:flex-initial cursor-pointer"
+                      >
+                        <Plus aria-hidden="true" />
+                        Add Unit Converter
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        resetCreateMasterForm(masterDetailPage);
+                        setCreateFeedback(null);
+                        setMasterCreatePageOpen(true);
+                      }}
+                      className="h-10 w-full sm:w-auto cursor-pointer"
+                    >
+                      <Plus aria-hidden="true" />
+                      Add{" "}
+                      {masterDetailPage === "Category" ? "Category" : masterDetailPage.slice(0, -1)}
+                    </Button>
+                  )}
                 </header>
 
                 <section className="pt-5">
@@ -2218,8 +2358,32 @@ function ErpApplication() {
                     const categoryRecords = masterRecords.filter(
                       (r) => r.category === masterDetailPage,
                     );
-                    const activeCount = categoryRecords.filter((r) => r.status === "Active").length;
-                    const inactiveCount = categoryRecords.length - activeCount;
+                    const isUomPage = masterDetailPage === "UoM";
+                    const isBaseUnitsTab = isUomPage && masterStatusFilter === "Base Units";
+                    const converterRecords = isUomPage
+                      ? categoryRecords.filter((r) => isUomConverter(r))
+                      : categoryRecords;
+                    const baseUnitRecords = isUomPage
+                      ? categoryRecords.filter((r) => !isUomConverter(r))
+                      : [];
+                    const activeCount = converterRecords.filter(
+                      (r) => r.status === "Active",
+                    ).length;
+                    const inactiveCount = converterRecords.length - activeCount;
+                    const directoryTabs = isUomPage
+                      ? ([
+                          { label: `All (${converterRecords.length})`, value: "All" },
+                          { label: `Active (${activeCount})`, value: "Active" },
+                          { label: `Inactive (${inactiveCount})`, value: "Inactive" },
+                          { label: `Base Units (${baseUnitRecords.length})`, value: "Base Units" },
+                        ] as const)
+                      : ([
+                          { label: `All (${categoryRecords.length})`, value: "All" },
+                          { label: `Active (${activeCount})`, value: "Active" },
+                          { label: `Inactive (${inactiveCount})`, value: "Inactive" },
+                        ] as const);
+                    const colSpanCount =
+                      masterDetailPage === "Items" ? 8 : isUomPage ? (isBaseUnitsTab ? 4 : 8) : 5;
                     return (
                       <>
                         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -2227,13 +2391,7 @@ function ErpApplication() {
                             <h2 className="text-lg font-semibold mr-2">
                               {masterDetailPage} Directory
                             </h2>
-                            {(
-                              [
-                                { label: `All (${categoryRecords.length})`, value: "All" },
-                                { label: `Active (${activeCount})`, value: "Active" },
-                                { label: `Inactive (${inactiveCount})`, value: "Inactive" },
-                              ] as const
-                            ).map((tab) => (
+                            {directoryTabs.map((tab) => (
                               <Button
                                 key={tab.value}
                                 type="button"
@@ -2246,22 +2404,44 @@ function ErpApplication() {
                               </Button>
                             ))}
                           </div>
-                          <div className="relative w-full lg:max-w-sm">
-                            <Search
-                              aria-hidden="true"
-                              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                            />
-                            <Input
-                              aria-label={`Search ${masterDetailPage}`}
-                              placeholder={
-                                masterDetailPage === "Items"
-                                  ? "Search by code, name, size, category or UoM"
-                                  : `Search ${masterDetailPage.toLowerCase()} by code or name`
-                              }
-                              value={masterSearch}
-                              onChange={(event) => setMasterSearch(event.target.value)}
-                              className="h-9 pl-9"
-                            />
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center w-full lg:w-auto">
+                            <div className="relative w-full lg:w-72">
+                              <Search
+                                aria-hidden="true"
+                                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                              />
+                              <Input
+                                aria-label={`Search ${isBaseUnitsTab ? "Base Units" : masterDetailPage}`}
+                                placeholder={
+                                  masterDetailPage === "Items"
+                                    ? "Search by code, name, size, category or UoM"
+                                    : isBaseUnitsTab
+                                      ? "Search base units by code or name"
+                                      : isUomPage
+                                        ? "Search converters by code, name or unit"
+                                        : `Search ${masterDetailPage.toLowerCase()} by code or name`
+                                }
+                                value={masterSearch}
+                                onChange={(event) => setMasterSearch(event.target.value)}
+                                className="h-9 pl-9"
+                              />
+                            </div>
+                            {isBaseUnitsTab && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  setUomCreateMode("base-unit");
+                                  resetCreateMasterForm("UoM");
+                                  setCreateFeedback(null);
+                                  setMasterCreatePageOpen(true);
+                                }}
+                                className="h-9 shrink-0 cursor-pointer"
+                              >
+                                <Plus aria-hidden="true" />
+                                Add Base Unit
+                              </Button>
+                            )}
                           </div>
                         </div>
 
@@ -2272,14 +2452,22 @@ function ErpApplication() {
                                 <tr>
                                   <th className="px-4 py-3 sm:px-5">Code</th>
                                   <th className="px-4 py-3 sm:px-5">Name</th>
-                                  {masterDetailPage === "Items" && (
+                                  {masterDetailPage === "Items" ? (
                                     <>
                                       <th className="px-4 py-3 sm:px-5">Size</th>
                                       <th className="px-4 py-3 sm:px-5">Category</th>
                                       <th className="px-4 py-3 sm:px-5">UoM</th>
                                     </>
+                                  ) : isUomPage && !isBaseUnitsTab ? (
+                                    <>
+                                      <th className="px-4 py-3 sm:px-5">Base Unit</th>
+                                      <th className="px-4 py-3 sm:px-5">Converter Unit</th>
+                                      <th className="px-4 py-3 sm:px-5">Conversion Ratio</th>
+                                    </>
+                                  ) : null}
+                                  {!isBaseUnitsTab && (
+                                    <th className="px-4 py-3 sm:px-5">Last updated</th>
                                   )}
-                                  <th className="px-4 py-3 sm:px-5">Last updated</th>
                                   <th className="px-4 py-3 sm:px-5">Status (Click to Toggle)</th>
                                   <th className="px-4 py-3 sm:px-5 text-right">Actions</th>
                                 </tr>
@@ -2296,7 +2484,7 @@ function ErpApplication() {
                                     <td className="px-4 py-2.5 font-medium sm:px-5">
                                       {record.name}
                                     </td>
-                                    {masterDetailPage === "Items" && (
+                                    {masterDetailPage === "Items" ? (
                                       <>
                                         <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
                                           {record.size || "—"}
@@ -2308,10 +2496,24 @@ function ErpApplication() {
                                           {record.uom || "—"}
                                         </td>
                                       </>
+                                    ) : isUomPage && !isBaseUnitsTab ? (
+                                      <>
+                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
+                                          {record.size || "—"}
+                                        </td>
+                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
+                                          {record.itemCategory || "—"}
+                                        </td>
+                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5 font-mono text-xs">
+                                          {record.uom || "—"}
+                                        </td>
+                                      </>
+                                    ) : null}
+                                    {!isBaseUnitsTab && (
+                                      <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground sm:px-5">
+                                        {record.updatedAt}
+                                      </td>
                                     )}
-                                    <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground sm:px-5">
-                                      {record.updatedAt}
-                                    </td>
                                     <td className="px-4 py-2.5 sm:px-5">
                                       <button
                                         type="button"
@@ -2340,10 +2542,14 @@ function ErpApplication() {
                                 {filteredMasters.length === 0 && (
                                   <tr>
                                     <td
-                                      colSpan={masterDetailPage === "Items" ? 8 : 5}
+                                      colSpan={colSpanCount}
                                       className="px-5 py-12 text-center text-sm text-muted-foreground"
                                     >
-                                      No records found in {masterDetailPage}.
+                                      {isBaseUnitsTab
+                                        ? "No base units found."
+                                        : isUomPage
+                                          ? "No unit converters found."
+                                          : `No records found in ${masterDetailPage}.`}
                                     </td>
                                   </tr>
                                 )}
@@ -2352,10 +2558,18 @@ function ErpApplication() {
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground sm:px-5">
                             <span>
-                              Showing {filteredMasters.length} of {categoryRecords.length} records
+                              Showing {filteredMasters.length} of{" "}
+                              {isBaseUnitsTab
+                                ? baseUnitRecords.length
+                                : isUomPage
+                                  ? converterRecords.length
+                                  : categoryRecords.length}{" "}
+                              {isBaseUnitsTab ? "base units" : isUomPage ? "converters" : "records"}
                             </span>
                             <span>
-                              {activeCount} active · {inactiveCount} inactive
+                              {isBaseUnitsTab
+                                ? `${baseUnitRecords.filter((r) => r.status === "Active").length} active · ${baseUnitRecords.filter((r) => r.status === "Inactive").length} inactive`
+                                : `${activeCount} active · ${inactiveCount} inactive`}
                             </span>
                           </div>
                         </div>
