@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpFromLine,
   Boxes,
   Check,
@@ -52,7 +53,7 @@ import {
 } from "@/components/ui/select";
 
 type MasterCategory = "Items" | "Party" | "UoM" | "Category";
-type PartyType = "Customer" | "Vendor";
+type PartyType = "Customer" | "Vendor" | "Both";
 type RecordStatus = "Active" | "Inactive";
 type Module = "masters" | "inventory" | "receiving";
 type MovementDirection = "Receive" | "Issue";
@@ -316,7 +317,7 @@ function ErpApplication() {
     activeUomBaseUnits.length > 0 ? activeUomBaseUnits : uomBaseUnitRecords;
 
   const vendorPartyRecords = masterRecords.filter(
-    (r) => r.category === "Party" && r.partyType === "Vendor",
+    (r) => r.category === "Party" && (r.partyType === "Vendor" || r.partyType === "Both"),
   );
   const activeVendorParties = vendorPartyRecords.filter((r) => r.status === "Active");
   const vendorProcurementOptions =
@@ -391,7 +392,13 @@ function ErpApplication() {
       partyType = "Vendor";
     } else if (rawCategory === "Party") {
       category = "Party";
-      partyType = String(partyTypeRaw ?? "") === "Vendor" ? "Vendor" : "Customer";
+      const normalizedPartyType = String(partyTypeRaw ?? "").trim();
+      partyType =
+        normalizedPartyType === "Vendor"
+          ? "Vendor"
+          : normalizedPartyType === "Both"
+            ? "Both"
+            : "Customer";
     } else if (rawCategory === "UoM" || rawCategory === "Category" || rawCategory === "Items") {
       category = rawCategory;
     }
@@ -852,7 +859,11 @@ function ErpApplication() {
           (masterStatusFilter === "All" || record.status === masterStatusFilter);
       }
     } else if (masterDetailPage === "Party") {
-      if (masterStatusFilter === "Customer" || masterStatusFilter === "Vendor") {
+      if (
+        masterStatusFilter === "Customer" ||
+        masterStatusFilter === "Vendor" ||
+        masterStatusFilter === "Both"
+      ) {
         matchesStatus = record.partyType === masterStatusFilter;
       } else if (masterStatusFilter === "Active" || masterStatusFilter === "Inactive") {
         matchesStatus = record.status === masterStatusFilter;
@@ -866,6 +877,7 @@ function ErpApplication() {
       record.code.toLowerCase().includes(search) ||
       record.name.toLowerCase().includes(search) ||
       (record.partyType?.toLowerCase().includes(search) ?? false) ||
+      (record.partyType === "Both" && ("customer".includes(search) || "vendor".includes(search))) ||
       (record.size?.toLowerCase().includes(search) ?? false) ||
       (record.itemCategory?.toLowerCase().includes(search) ?? false) ||
       (record.uom?.toLowerCase().includes(search) ?? false);
@@ -1074,7 +1086,7 @@ function ErpApplication() {
       : String(formData.get("name") ?? newMasterName);
 
     if (newMasterCategory === "Party" && !newPartyType) {
-      toast.error("Please select whether this Party is a Customer or a Vendor.");
+      toast.error("Please select whether this Party is a Customer, Vendor, or Both.");
       return;
     }
 
@@ -1808,7 +1820,9 @@ function ErpApplication() {
                           ? "Unit Converter"
                           : "Base Unit"
                         : editingRecord.category === "Party"
-                          ? `Party (${editPartyType})`
+                          ? editPartyType === "Both"
+                            ? "Party (Both · Customer & Vendor)"
+                            : `Party (${editPartyType})`
                           : editingRecord.category === "Category"
                             ? "Category"
                             : "Item"}
@@ -2068,6 +2082,7 @@ function ErpApplication() {
                             <SelectContent>
                               <SelectItem value="Customer">Customer</SelectItem>
                               <SelectItem value="Vendor">Vendor</SelectItem>
+                              <SelectItem value="Both">Both (Customer & Vendor)</SelectItem>
                             </SelectContent>
                           </Select>
                         </FormField>
@@ -2293,7 +2308,9 @@ function ErpApplication() {
                               <td className="px-4 py-4 font-medium sm:px-5">{record.name}</td>
                               <td className="px-4 py-4 text-muted-foreground sm:px-5">
                                 {record.category === "Party"
-                                  ? `Party · ${record.partyType ?? "Customer"}`
+                                  ? record.partyType === "Both"
+                                    ? "Party · Customer & Vendor"
+                                    : `Party · ${record.partyType ?? "Customer"}`
                                   : record.category}
                               </td>
                               <td className="whitespace-nowrap px-4 py-4 text-muted-foreground sm:px-5">
@@ -2332,7 +2349,9 @@ function ErpApplication() {
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
                             <span>
                               {record.category === "Party"
-                                ? `Party · ${record.partyType ?? "Customer"}`
+                                ? record.partyType === "Both"
+                                  ? "Party · Customer & Vendor"
+                                  : `Party · ${record.partyType ?? "Customer"}`
                                 : record.category}
                             </span>
                             <span>Updated {record.updatedAt}</span>
@@ -2376,7 +2395,9 @@ function ErpApplication() {
                           : "Unit Converter"
                         : masterDetailPage === "Party"
                           ? newPartyType
-                            ? `Party (${newPartyType})`
+                            ? newPartyType === "Both"
+                              ? "Party (Customer & Vendor)"
+                              : `Party (${newPartyType})`
                             : "Party"
                           : masterDetailPage === "Category"
                             ? "Category"
@@ -2606,15 +2627,15 @@ function ErpApplication() {
                           <div className="space-y-5">
                             <div className="space-y-1">
                               <h2 className="text-lg font-semibold text-foreground">
-                                Step 1: Are you creating a Customer or a Vendor?
+                                Step 1: Select Party Type
                               </h2>
                               <p className="text-sm text-muted-foreground">
-                                Click a card below or drag it into the selection box to continue to
-                                the Party details form.
+                                Click Customer, Vendor, or Both below (or drag a card into the box)
+                                to continue to the Party details form.
                               </p>
                             </div>
 
-                            <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-4 sm:grid-cols-3">
                               {(
                                 [
                                   {
@@ -2628,6 +2649,12 @@ function ErpApplication() {
                                     title: "Vendor",
                                     desc: "Supplier you send Indents and Purchase Orders to.",
                                     icon: Truck,
+                                  },
+                                  {
+                                    type: "Both" as PartyType,
+                                    title: "Both (Customer & Vendor)",
+                                    desc: "Acts as both a Customer and a Vendor across Sales and Procurement.",
+                                    icon: ArrowLeftRight,
                                   },
                                 ] as const
                               ).map((option) => {
@@ -2667,7 +2694,11 @@ function ErpApplication() {
                                 e.preventDefault();
                                 setPartyDragOver(false);
                                 const dropped = e.dataTransfer.getData("text/plain");
-                                if (dropped === "Customer" || dropped === "Vendor") {
+                                if (
+                                  dropped === "Customer" ||
+                                  dropped === "Vendor" ||
+                                  dropped === "Both"
+                                ) {
                                   setNewPartyType(dropped);
                                 }
                               }}
@@ -2677,9 +2708,10 @@ function ErpApplication() {
                                   : "border-border text-muted-foreground"
                               }`}
                             >
-                              Drag & drop <strong className="text-foreground">Customer</strong> or{" "}
-                              <strong className="text-foreground">Vendor</strong> here, or click
-                              either option above.
+                              Drag & drop <strong className="text-foreground">Customer</strong>,{" "}
+                              <strong className="text-foreground">Vendor</strong>, or{" "}
+                              <strong className="text-foreground">Both</strong> here, or click any
+                              option above.
                             </div>
                           </div>
                         ) : (
@@ -2688,7 +2720,9 @@ function ErpApplication() {
                               <div className="flex items-center gap-2.5 text-sm">
                                 <span className="text-muted-foreground">Creating Party as:</span>
                                 <span className="font-semibold text-foreground">
-                                  {newPartyType}
+                                  {newPartyType === "Both"
+                                    ? "Both (Customer & Vendor)"
+                                    : newPartyType}
                                 </span>
                               </div>
                               <Button
@@ -2698,7 +2732,7 @@ function ErpApplication() {
                                 onClick={() => setNewPartyType("")}
                                 className="h-8 px-3 text-xs cursor-pointer"
                               >
-                                Switch Customer / Vendor
+                                Switch Party Type
                               </Button>
                             </div>
 
@@ -2714,6 +2748,7 @@ function ErpApplication() {
                                   <SelectContent>
                                     <SelectItem value="Customer">Customer</SelectItem>
                                     <SelectItem value="Vendor">Vendor</SelectItem>
+                                    <SelectItem value="Both">Both (Customer & Vendor)</SelectItem>
                                   </SelectContent>
                                 </Select>
                               </FormField>
@@ -2722,7 +2757,11 @@ function ErpApplication() {
                                   id="create-master-code"
                                   name="code"
                                   placeholder={
-                                    newPartyType === "Customer" ? "e.g. CUST-101" : "e.g. VND-101"
+                                    newPartyType === "Customer"
+                                      ? "e.g. CUST-101"
+                                      : newPartyType === "Vendor"
+                                        ? "e.g. VND-101"
+                                        : "e.g. PTY-101"
                                   }
                                   value={newMasterCode}
                                   onChange={(e) => setNewMasterCode(e.target.value)}
@@ -2731,13 +2770,19 @@ function ErpApplication() {
                                 />
                               </FormField>
                               <FormField
-                                label={`${newPartyType} Name`}
+                                label={
+                                  newPartyType === "Both" ? "Party Name" : `${newPartyType} Name`
+                                }
                                 htmlFor="create-master-name"
                               >
                                 <Input
                                   id="create-master-name"
                                   name="name"
-                                  placeholder={`Enter ${newPartyType.toLowerCase()} name`}
+                                  placeholder={
+                                    newPartyType === "Both"
+                                      ? "Enter party name"
+                                      : `Enter ${newPartyType.toLowerCase()} name`
+                                  }
                                   value={newMasterName}
                                   onChange={(e) => setNewMasterName(e.target.value)}
                                   className="h-10 w-full"
@@ -2855,7 +2900,9 @@ function ErpApplication() {
                               {masterDetailPage === "Items"
                                 ? "Create Item"
                                 : masterDetailPage === "Party"
-                                  ? `Create ${newPartyType}`
+                                  ? newPartyType === "Both"
+                                    ? "Create Party"
+                                    : `Create ${newPartyType}`
                                   : masterDetailPage === "UoM"
                                     ? uomCreateMode === "base-unit"
                                       ? "Create Base Unit"
@@ -2967,6 +3014,9 @@ function ErpApplication() {
                     const vendorCount = isPartyPage
                       ? categoryRecords.filter((r) => r.partyType === "Vendor").length
                       : 0;
+                    const bothCount = isPartyPage
+                      ? categoryRecords.filter((r) => r.partyType === "Both").length
+                      : 0;
                     const activeCount = converterRecords.filter(
                       (r) => r.status === "Active",
                     ).length;
@@ -2983,6 +3033,7 @@ function ErpApplication() {
                             { label: `All (${categoryRecords.length})`, value: "All" },
                             { label: `Customer (${customerCount})`, value: "Customer" },
                             { label: `Vendor (${vendorCount})`, value: "Vendor" },
+                            { label: `Both (${bothCount})`, value: "Both" },
                             { label: `Active (${activeCount})`, value: "Active" },
                             { label: `Inactive (${inactiveCount})`, value: "Inactive" },
                           ] as const)
@@ -3033,7 +3084,7 @@ function ErpApplication() {
                                   masterDetailPage === "Items"
                                     ? "Search by code, name, size, category or UoM"
                                     : isPartyPage
-                                      ? "Search party by code, name, Customer or Vendor"
+                                      ? "Search party by code, name, Customer, Vendor, or Both"
                                       : isBaseUnitsTab
                                         ? "Search base units by code or name"
                                         : isUomPage
@@ -3120,7 +3171,9 @@ function ErpApplication() {
                                     ) : isPartyPage ? (
                                       <td className="px-4 py-2.5 sm:px-5">
                                         <span className="inline-flex items-center rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-foreground">
-                                          {record.partyType ?? "Customer"}
+                                          {record.partyType === "Both"
+                                            ? "Both (Customer & Vendor)"
+                                            : (record.partyType ?? "Customer")}
                                         </span>
                                       </td>
                                     ) : isUomPage && !isBaseUnitsTab ? (
@@ -3470,7 +3523,7 @@ function ErpApplication() {
               </Select>
             </FormField>
             {newMasterCategory === "Party" && (
-              <FormField label="Party Type (Customer / Vendor)" htmlFor="master-party-type">
+              <FormField label="Party Type (Customer / Vendor / Both)" htmlFor="master-party-type">
                 <Select
                   value={newPartyType || "Customer"}
                   onValueChange={(value) => setNewPartyType(value as PartyType)}
@@ -3481,6 +3534,7 @@ function ErpApplication() {
                   <SelectContent>
                     <SelectItem value="Customer">Customer</SelectItem>
                     <SelectItem value="Vendor">Vendor</SelectItem>
+                    <SelectItem value="Both">Both (Customer & Vendor)</SelectItem>
                   </SelectContent>
                 </Select>
               </FormField>

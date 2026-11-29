@@ -1,11 +1,14 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
+  ChevronsUpDown,
   ClipboardCheck,
   Copy,
   FileCheck2,
+  Minus,
   PackageCheck,
   Pencil,
   Plus,
@@ -18,6 +21,14 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -26,6 +37,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -288,13 +300,17 @@ export function ProcurementWorkflow({
   const [stepFilter, setStepFilter] = useState<StepFilter>("All");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Step 1: Create / Edit Indent dialog
-  const [indentDialogOpen, setIndentDialogOpen] = useState(false);
+  // Step 1: Create / Edit Indent full-page view
+  const [indentPageOpen, setIndentPageOpen] = useState(false);
   const [editingIndentOrder, setEditingIndentOrder] = useState<PurchaseOrder | null>(null);
   const [indentNumber, setIndentNumber] = useState("");
   const [indentSupplier, setIndentSupplier] = useState("");
   const [indentDate, setIndentDate] = useState(todayIso);
   const [indentRows, setIndentRows] = useState<IndentDraftRow[]>([]);
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
+  const [vendorSearch, setVendorSearch] = useState("");
+  const [itemPickerOpen, setItemPickerOpen] = useState(false);
+  const [itemPickerSearch, setItemPickerSearch] = useState("");
 
   // Step 2: Vendor Packing List dialog
   const [packingDialogOpen, setPackingDialogOpen] = useState(false);
@@ -357,29 +373,60 @@ export function ProcurementWorkflow({
   }, [purchaseOrders, stepFilter, searchQuery]);
 
   /* -------------------------- Step 1 Helpers -------------------------- */
-  function createEmptyIndentRow(): IndentDraftRow {
-    const firstItem = itemOptions[0];
+  function createBlankIndentRow(initialName = ""): IndentDraftRow {
     return {
       id: globalThis.crypto.randomUUID(),
-      masterId: firstItem?.id ?? "",
-      itemName: firstItem?.name ?? "",
-      code: firstItem?.code ?? "",
-      indentSize: firstItem?.size ?? "",
-      uom: firstItem?.uom ?? "",
-      indentQty: "10",
+      masterId: "",
+      itemName: initialName,
+      code: "",
+      indentSize: "",
+      uom: "",
+      indentQty: "1",
     };
   }
 
-  function openNewIndentDialog() {
-    setEditingIndentOrder(null);
-    setIndentNumber(getNextOrderNumber("IND", purchaseOrders));
-    setIndentSupplier(supplierOptions[0]?.name ?? "");
-    setIndentDate(todayIso());
-    setIndentRows([createEmptyIndentRow()]);
-    setIndentDialogOpen(true);
+  function addMasterItemToIndent(item: ItemMasterOption) {
+    const existingRow = indentRows.find(
+      (r) => r.masterId === item.id || (item.code && r.code === item.code),
+    );
+    if (existingRow) {
+      const nextQty = Math.max(1, (Number(existingRow.indentQty) || 0) + 1);
+      setIndentRows((rows) =>
+        rows.map((r) => (r.id === existingRow.id ? { ...r, indentQty: String(nextQty) } : r)),
+      );
+      toast.success(`Increased ${item.name} quantity to ${nextQty}.`);
+    } else {
+      setIndentRows((rows) => [
+        ...rows,
+        {
+          id: globalThis.crypto.randomUUID(),
+          masterId: item.id,
+          itemName: item.name,
+          code: item.code,
+          indentSize: item.size ?? item.uom ?? "",
+          uom: item.uom ?? "",
+          indentQty: "1",
+        },
+      ]);
+    }
+    setItemPickerSearch("");
+    setItemPickerOpen(false);
   }
 
-  function openEditIndentDialog(order: PurchaseOrder) {
+  function openNewIndentPage() {
+    setEditingIndentOrder(null);
+    setIndentNumber(getNextOrderNumber("IND", purchaseOrders));
+    setIndentSupplier("");
+    setIndentDate(todayIso());
+    setIndentRows(itemOptions.length === 0 ? [createBlankIndentRow()] : []);
+    setVendorSearch("");
+    setVendorPopoverOpen(false);
+    setItemPickerSearch("");
+    setItemPickerOpen(false);
+    setIndentPageOpen(true);
+  }
+
+  function openEditIndentPage(order: PurchaseOrder) {
     setEditingIndentOrder(order);
     setIndentNumber(order.poNumber);
     setIndentSupplier(order.supplierName);
@@ -400,25 +447,21 @@ export function ProcurementWorkflow({
         };
       }),
     );
-    setIndentDialogOpen(true);
+    setVendorSearch("");
+    setVendorPopoverOpen(false);
+    setItemPickerSearch("");
+    setItemPickerOpen(false);
+    setIndentPageOpen(true);
   }
 
-  function handleIndentItemMasterSelect(rowId: string, masterId: string) {
-    const found = itemOptions.find((m) => m.id === masterId);
-    if (!found) return;
+  function adjustRowQty(rowId: string, delta: number) {
     setIndentRows((rows) =>
-      rows.map((r) =>
-        r.id === rowId
-          ? {
-              ...r,
-              masterId,
-              itemName: found.name,
-              code: found.code,
-              indentSize: found.size ?? r.indentSize,
-              uom: found.uom ?? r.uom,
-            }
-          : r,
-      ),
+      rows.map((r) => {
+        if (r.id !== rowId) return r;
+        const current = Math.max(1, Number(r.indentQty) || 1);
+        const next = Math.max(1, current + delta);
+        return { ...r, indentQty: String(next) };
+      }),
     );
   }
 
@@ -427,7 +470,7 @@ export function ProcurementWorkflow({
     const cleanSupplier = indentSupplier.trim();
     const cleanNumber = indentNumber.trim();
     if (!cleanSupplier) {
-      toast.error("Please select or type a vendor name.");
+      toast.error("Please search and select a vendor.");
       return;
     }
 
@@ -460,24 +503,20 @@ export function ProcurementWorkflow({
         items: parsedItems,
       });
       if (ok) {
-        setIndentDialogOpen(false);
+        setIndentPageOpen(false);
       }
       return;
     }
 
-    if (!cleanNumber) {
-      toast.error("Please enter an Indent number.");
-      return;
-    }
-
+    const finalIndentNumber = cleanNumber || getNextOrderNumber("IND", purchaseOrders);
     const ok = await onCreateIndent({
-      indentNumber: cleanNumber,
+      indentNumber: finalIndentNumber,
       supplierName: cleanSupplier,
       date: displayDate,
       items: parsedItems,
     });
     if (ok) {
-      setIndentDialogOpen(false);
+      setIndentPageOpen(false);
       setStepFilter("All");
     }
   }
@@ -743,6 +782,514 @@ export function ProcurementWorkflow({
     }
   }
 
+  const filteredVendors = useMemo(() => {
+    const q = vendorSearch.trim().toLowerCase();
+    if (!q) return supplierOptions;
+    return supplierOptions.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q),
+    );
+  }, [supplierOptions, vendorSearch]);
+
+  const filteredMasterItems = useMemo(() => {
+    const q = itemPickerSearch.trim().toLowerCase();
+    if (!q) return itemOptions;
+    return itemOptions.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.code.toLowerCase().includes(q) ||
+        (item.size ?? "").toLowerCase().includes(q) ||
+        (item.uom ?? "").toLowerCase().includes(q),
+    );
+  }, [itemOptions, itemPickerSearch]);
+
+  const selectedVendorOption = supplierOptions.find((s) => s.name === indentSupplier);
+
+  if (indentPageOpen) {
+    const trimmedVendorSearch = vendorSearch.trim();
+    const hasExactVendorMatch = supplierOptions.some(
+      (s) => s.name.toLowerCase() === trimmedVendorSearch.toLowerCase(),
+    );
+    const trimmedItemSearch = itemPickerSearch.trim();
+    const hasExactItemMatch = itemOptions.some(
+      (i) => i.name.toLowerCase() === trimmedItemSearch.toLowerCase(),
+    );
+
+    return (
+      <div className="space-y-6">
+        {/* Full-Page Header */}
+        <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setIndentPageOpen(false)}
+              className="-ml-3 h-9 px-3 text-sm font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Back to Procurement
+            </Button>
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">
+                Workspace / Procurement / Step 1
+              </p>
+              <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
+                {editingIndentOrder
+                  ? `Adjust Indent · ${editingIndentOrder.poNumber}`
+                  : "Create New Indent"}
+              </h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                Send an initial, flexible requirement to your vendor. Items and quantities can be
+                updated later when the Packing List arrives.
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <form onSubmit={submitIndentForm} className="space-y-6">
+          {/* Card 1: Basic Indent Details */}
+          <section
+            aria-label="Indent details"
+            className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5"
+          >
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                1. Indent & Vendor Details
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Indent number is generated automatically. Search and select a vendor from your
+                contacts.
+              </p>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-12">
+              {/* Auto-generated Indent Number */}
+              <div className="space-y-1.5 md:col-span-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="indent-number" className="text-sm font-medium text-foreground">
+                    Indent Number
+                  </label>
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    {editingIndentOrder ? "Existing" : "Auto-generated"}
+                  </span>
+                </div>
+                <Input
+                  id="indent-number"
+                  value={indentNumber}
+                  readOnly
+                  aria-readonly="true"
+                  className="h-11 bg-muted/40 font-mono font-semibold text-foreground cursor-default"
+                />
+              </div>
+
+              {/* Searchable Vendor / Supplier Combobox */}
+              <div className="space-y-1.5 md:col-span-6">
+                <label htmlFor="indent-vendor" className="text-sm font-medium text-foreground">
+                  Vendor / Supplier
+                </label>
+                <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="indent-vendor"
+                      type="button"
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={vendorPopoverOpen}
+                      className="h-11 w-full justify-between bg-background px-3.5 font-normal cursor-pointer"
+                    >
+                      {indentSupplier ? (
+                        <span className="flex items-center gap-2 truncate text-foreground font-medium">
+                          <span className="truncate">{indentSupplier}</span>
+                          {selectedVendorOption && (
+                            <span className="font-mono text-xs text-muted-foreground">
+                              ({selectedVendorOption.code})
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">Search and select a vendor...</span>
+                      )}
+                      <ChevronsUpDown
+                        className="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="start"
+                    className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                  >
+                    <Command shouldFilter={false}>
+                      <CommandInput
+                        value={vendorSearch}
+                        onValueChange={setVendorSearch}
+                        placeholder="Search vendor by name or code..."
+                      />
+                      <CommandList>
+                        {filteredVendors.length === 0 && !trimmedVendorSearch && (
+                          <CommandEmpty>
+                            No vendors found. Type a name above or add Vendors in Party Masters.
+                          </CommandEmpty>
+                        )}
+                        {filteredVendors.length > 0 && (
+                          <CommandGroup heading="Vendors">
+                            {filteredVendors.map((sup) => {
+                              const isSelected = indentSupplier === sup.name;
+                              return (
+                                <CommandItem
+                                  key={sup.id}
+                                  value={sup.name}
+                                  onSelect={() => {
+                                    setIndentSupplier(sup.name);
+                                    setVendorSearch("");
+                                    setVendorPopoverOpen(false);
+                                  }}
+                                  className="flex items-center justify-between py-2.5 cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Check
+                                      className={`size-4 shrink-0 ${
+                                        isSelected ? "opacity-100 text-primary" : "opacity-0"
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate font-medium text-foreground">
+                                      {sup.name}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono text-xs text-muted-foreground shrink-0">
+                                    {sup.code}
+                                  </span>
+                                </CommandItem>
+                              );
+                            })}
+                          </CommandGroup>
+                        )}
+                        {trimmedVendorSearch && !hasExactVendorMatch && (
+                          <CommandGroup heading="Custom Vendor">
+                            <CommandItem
+                              value={`custom-${trimmedVendorSearch}`}
+                              onSelect={() => {
+                                setIndentSupplier(trimmedVendorSearch);
+                                setVendorSearch("");
+                                setVendorPopoverOpen(false);
+                              }}
+                              className="py-2.5 cursor-pointer"
+                            >
+                              <Plus className="size-4 text-primary" aria-hidden="true" />
+                              <span>Use &ldquo;{trimmedVendorSearch}&rdquo;</span>
+                            </CommandItem>
+                          </CommandGroup>
+                        )}
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              {/* Indent Date */}
+              <div className="space-y-1.5 md:col-span-3">
+                <label htmlFor="indent-date" className="text-sm font-medium text-foreground">
+                  Indent Date
+                </label>
+                <Input
+                  id="indent-date"
+                  type="date"
+                  value={indentDate}
+                  onChange={(e) => setIndentDate(e.target.value)}
+                  className="h-11 bg-background"
+                  required
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Card 2: Simplified Item Selection */}
+          <section
+            aria-label="Estimated items requested"
+            className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">2. Select Items</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Search and pick items from your Masters, or add a new item directly.
+                </p>
+              </div>
+              <span className="text-xs font-mono font-medium text-muted-foreground tabular-nums">
+                {indentRows.length} {indentRows.length === 1 ? "item" : "items"} in list
+              </span>
+            </div>
+
+            {/* Quick-Pick Searchable Master Selector + Add Custom Button */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Popover open={itemPickerOpen} onOpenChange={setItemPickerOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={itemPickerOpen}
+                    className="h-11 flex-1 justify-between bg-background px-3.5 font-normal cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 text-muted-foreground truncate">
+                      <Search className="size-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {itemOptions.length > 0
+                          ? "Pick an item from Masters..."
+                          : "Type an item name to add..."}
+                      </span>
+                    </span>
+                    <ChevronsUpDown
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className="w-(--radix-popover-trigger-width) min-w-[280px] p-0"
+                >
+                  <Command shouldFilter={false}>
+                    <CommandInput
+                      value={itemPickerSearch}
+                      onValueChange={setItemPickerSearch}
+                      placeholder="Search items by name, code, or size..."
+                    />
+                    <CommandList>
+                      {filteredMasterItems.length === 0 && !trimmedItemSearch && (
+                        <CommandEmpty>
+                          No items in Masters yet. Use &ldquo;Add Custom Item&rdquo; or type a name
+                          above.
+                        </CommandEmpty>
+                      )}
+                      {filteredMasterItems.length > 0 && (
+                        <CommandGroup heading="Item Masters">
+                          {filteredMasterItems.map((item) => {
+                            const alreadyAdded = indentRows.some(
+                              (r) => r.masterId === item.id || (item.code && r.code === item.code),
+                            );
+                            const sizeOrUom = item.size || item.uom;
+                            return (
+                              <CommandItem
+                                key={item.id}
+                                value={item.id}
+                                onSelect={() => addMasterItemToIndent(item)}
+                                className="flex items-center justify-between gap-3 py-2.5 cursor-pointer"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium text-foreground">
+                                    {item.name}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground font-mono">
+                                    {item.code}
+                                    {sizeOrUom ? ` · ${sizeOrUom}` : ""}
+                                  </p>
+                                </div>
+                                {alreadyAdded ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-success shrink-0">
+                                    <Check className="size-3.5" aria-hidden="true" />
+                                    Added (+1)
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-medium text-primary shrink-0">
+                                    + Add
+                                  </span>
+                                )}
+                              </CommandItem>
+                            );
+                          })}
+                        </CommandGroup>
+                      )}
+                      {trimmedItemSearch && !hasExactItemMatch && (
+                        <CommandGroup heading="Custom Item">
+                          <CommandItem
+                            value={`new-${trimmedItemSearch}`}
+                            onSelect={() => {
+                              setIndentRows((rows) => [
+                                ...rows,
+                                createBlankIndentRow(trimmedItemSearch),
+                              ]);
+                              setItemPickerSearch("");
+                              setItemPickerOpen(false);
+                            }}
+                            className="py-2.5 cursor-pointer"
+                          >
+                            <Plus className="size-4 text-primary" aria-hidden="true" />
+                            <span>Add &ldquo;{trimmedItemSearch}&rdquo; as new item</span>
+                          </CommandItem>
+                        </CommandGroup>
+                      )}
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIndentRows((rows) => [...rows, createBlankIndentRow()])}
+                className="h-11 px-4 text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Add Custom Item
+              </Button>
+            </div>
+
+            {/* Clean Added Items List */}
+            {indentRows.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border bg-muted/20 px-6 py-10 text-center space-y-2">
+                <p className="text-sm font-medium text-foreground">No items added yet</p>
+                <p className="text-xs text-muted-foreground">
+                  Use &ldquo;Pick an item from Masters...&rdquo; above or click &ldquo;Add Custom
+                  Item&rdquo; to enter an item manually.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-muted/40 border-b border-border text-xs text-muted-foreground">
+                    <tr>
+                      <th className="py-3 pl-4 pr-2 font-medium w-10">#</th>
+                      <th className="py-3 px-3 font-medium min-w-[220px]">Item Name</th>
+                      <th className="py-3 px-3 font-medium w-40">Size / Unit</th>
+                      <th className="py-3 px-3 font-medium w-44">Est. Quantity</th>
+                      <th className="py-3 pl-2 pr-4 font-medium w-14 text-right">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border bg-background">
+                    {indentRows.map((row, idx) => (
+                      <tr key={row.id}>
+                        <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="space-y-1">
+                            <Input
+                              aria-label={`Item ${idx + 1} name`}
+                              value={row.itemName}
+                              onChange={(e) =>
+                                setIndentRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id ? { ...r, itemName: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              placeholder="Enter item name"
+                              className="h-10 bg-background"
+                              required
+                            />
+                            {row.code && (
+                              <p className="font-mono text-[11px] text-muted-foreground px-1">
+                                Code: {row.code}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <Input
+                            aria-label={`Item ${idx + 1} size or unit`}
+                            value={row.indentSize}
+                            onChange={(e) =>
+                              setIndentRows((rows) =>
+                                rows.map((r) =>
+                                  r.id === row.id ? { ...r, indentSize: e.target.value } : r,
+                                ),
+                              )
+                            }
+                            placeholder="e.g., 10m, kg"
+                            className="h-10 bg-background"
+                          />
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              aria-label={`Decrease quantity for item ${idx + 1}`}
+                              onClick={() => adjustRowQty(row.id, -1)}
+                              className="size-10 shrink-0 cursor-pointer"
+                            >
+                              <Minus className="size-3.5" aria-hidden="true" />
+                            </Button>
+                            <Input
+                              aria-label={`Item ${idx + 1} estimated quantity`}
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={row.indentQty}
+                              onChange={(e) =>
+                                setIndentRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id ? { ...r, indentQty: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              className="h-10 w-20 text-center bg-background font-mono tabular-nums"
+                              required
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              aria-label={`Increase quantity for item ${idx + 1}`}
+                              onClick={() => adjustRowQty(row.id, 1)}
+                              className="size-10 shrink-0 cursor-pointer"
+                            >
+                              <Plus className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </td>
+                        <td className="py-3 pl-2 pr-4 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove item ${idx + 1}`}
+                            onClick={() =>
+                              setIndentRows((rows) => rows.filter((r) => r.id !== row.id))
+                            }
+                            className="size-10 text-muted-foreground hover:text-destructive cursor-pointer"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Sticky / Clean Bottom Form Actions */}
+          <div className="flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIndentPageOpen(false)}
+              className="h-11 px-6 text-sm font-medium cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSaving}
+              className="h-11 px-7 text-sm font-semibold cursor-pointer"
+            >
+              <Check className="size-4" aria-hidden="true" />
+              {isSaving
+                ? "Saving..."
+                : editingIndentOrder
+                  ? "Save Adjusted Indent"
+                  : "Save & Send Indent"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       {/* Top Header */}
@@ -759,7 +1306,7 @@ export function ProcurementWorkflow({
         </div>
         <Button
           type="button"
-          onClick={openNewIndentDialog}
+          onClick={openNewIndentPage}
           className="h-12 px-6 text-base font-semibold whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus aria-hidden="true" className="size-5" />
@@ -874,7 +1421,7 @@ export function ProcurementWorkflow({
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => openEditIndentDialog(order)}
+                        onClick={() => openEditIndentPage(order)}
                         className="h-11 px-4 text-sm font-medium cursor-pointer"
                       >
                         <Pencil className="size-4" aria-hidden="true" />
@@ -1081,7 +1628,7 @@ export function ProcurementWorkflow({
             </div>
             <Button
               type="button"
-              onClick={openNewIndentDialog}
+              onClick={openNewIndentPage}
               className="h-11 px-5 text-sm font-semibold cursor-pointer"
             >
               <Plus aria-hidden="true" className="size-4" />
@@ -1157,260 +1704,6 @@ export function ProcurementWorkflow({
           </div>
         </section>
       )}
-
-      {/* ================================================================== */}
-      {/* DIALOG 1: Step 1 - Create / Adjust Indent (Flexible Draft)         */}
-      {/* ================================================================== */}
-      <Dialog open={indentDialogOpen} onOpenChange={setIndentDialogOpen}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[680px]">
-          <DialogHeader>
-            <DialogTitle className="text-xl">
-              {editingIndentOrder
-                ? `Adjust Step 1 Indent (${editingIndentOrder.poNumber})`
-                : "Step 1: Create New Indent (Rough Request)"}
-            </DialogTitle>
-            <DialogDescription>
-              This is an initial, flexible requirement sent to your vendor. You can adjust items or
-              quantities later when the vendor sends their Packing List.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={submitIndentForm} className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <label htmlFor="indent-number" className="text-sm font-medium text-foreground">
-                  Indent Number
-                </label>
-                <Input
-                  id="indent-number"
-                  value={indentNumber}
-                  onChange={(e) => setIndentNumber(e.target.value)}
-                  disabled={Boolean(editingIndentOrder)}
-                  className="h-11 font-mono"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="indent-vendor" className="text-sm font-medium text-foreground">
-                  Vendor / Supplier
-                </label>
-                {supplierOptions.length > 0 ? (
-                  <div className="space-y-2">
-                    <Select
-                      value={
-                        supplierOptions.some((s) => s.name === indentSupplier)
-                          ? indentSupplier
-                          : "__custom__"
-                      }
-                      onValueChange={(val) => {
-                        if (val !== "__custom__") {
-                          setIndentSupplier(val);
-                        } else if (supplierOptions.some((s) => s.name === indentSupplier)) {
-                          setIndentSupplier("");
-                        }
-                      }}
-                    >
-                      <SelectTrigger id="indent-vendor" className="h-11">
-                        <SelectValue placeholder="Choose a supplier" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {supplierOptions.map((sup) => (
-                          <SelectItem key={sup.id} value={sup.name}>
-                            {sup.name} ({sup.code})
-                          </SelectItem>
-                        ))}
-                        <SelectItem value="__custom__">Type a different vendor name...</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    {!supplierOptions.some((s) => s.name === indentSupplier) && (
-                      <Input
-                        value={indentSupplier}
-                        onChange={(e) => setIndentSupplier(e.target.value)}
-                        placeholder="Enter vendor name"
-                        className="h-11"
-                        required
-                      />
-                    )}
-                  </div>
-                ) : (
-                  <Input
-                    id="indent-vendor"
-                    value={indentSupplier}
-                    onChange={(e) => setIndentSupplier(e.target.value)}
-                    placeholder="Enter vendor / supplier name"
-                    className="h-11"
-                    required
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="max-w-xs space-y-1.5">
-              <label htmlFor="indent-date" className="text-sm font-medium text-foreground">
-                Indent Date
-              </label>
-              <Input
-                id="indent-date"
-                type="date"
-                value={indentDate}
-                onChange={(e) => setIndentDate(e.target.value)}
-                className="h-11"
-                required
-              />
-            </div>
-
-            <div className="space-y-3 border-t border-border pt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-base font-semibold text-foreground">
-                    Estimated Items Requested
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Pick items from your Masters or type item details below.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIndentRows((rows) => [...rows, createEmptyIndentRow()])}
-                  className="h-10 px-4 text-sm font-medium cursor-pointer"
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                  Add Another Item
-                </Button>
-              </div>
-
-              <div className="space-y-3">
-                {indentRows.map((row, idx) => (
-                  <div
-                    key={row.id}
-                    className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-muted-foreground">
-                        Item #{idx + 1}
-                      </span>
-                      {indentRows.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setIndentRows((rows) => rows.filter((r) => r.id !== row.id))
-                          }
-                          className="h-8 px-2 text-xs text-destructive hover:text-destructive cursor-pointer"
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                          Remove
-                        </Button>
-                      )}
-                    </div>
-
-                    {itemOptions.length > 0 && (
-                      <Select
-                        value={row.masterId || "__manual__"}
-                        onValueChange={(val) => {
-                          if (val === "__manual__") {
-                            setIndentRows((rows) =>
-                              rows.map((r) => (r.id === row.id ? { ...r, masterId: "" } : r)),
-                            );
-                          } else {
-                            handleIndentItemMasterSelect(row.id, val);
-                          }
-                        }}
-                      >
-                        <SelectTrigger className="h-11 bg-background">
-                          <SelectValue placeholder="Choose an item from Masters" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {itemOptions.map((item) => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {item.name} ({item.code})
-                            </SelectItem>
-                          ))}
-                          <SelectItem value="__manual__">Type item manually...</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    )}
-
-                    <div className="grid gap-3 sm:grid-cols-4">
-                      <div className="sm:col-span-2 space-y-1">
-                        <span className="text-xs text-muted-foreground">Item Name</span>
-                        <Input
-                          value={row.itemName}
-                          onChange={(e) =>
-                            setIndentRows((rows) =>
-                              rows.map((r) =>
-                                r.id === row.id ? { ...r, itemName: e.target.value } : r,
-                              ),
-                            )
-                          }
-                          placeholder="e.g., Copper Wire Roll"
-                          className="h-10 bg-background"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <span className="text-xs text-muted-foreground">Size / Unit</span>
-                        <Input
-                          value={row.indentSize}
-                          onChange={(e) =>
-                            setIndentRows((rows) =>
-                              rows.map((r) =>
-                                r.id === row.id ? { ...r, indentSize: e.target.value } : r,
-                              ),
-                            )
-                          }
-                          placeholder="e.g., 10m"
-                          className="h-10 bg-background"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <span className="text-xs text-muted-foreground">Est. Qty</span>
-                        <Input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={row.indentQty}
-                          onChange={(e) =>
-                            setIndentRows((rows) =>
-                              rows.map((r) =>
-                                r.id === row.id ? { ...r, indentQty: e.target.value } : r,
-                              ),
-                            )
-                          }
-                          className="h-10 bg-background font-mono"
-                          required
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIndentDialogOpen(false)}
-                className="h-11 px-5"
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSaving} className="h-11 px-6 text-sm font-semibold">
-                <Check className="size-4" aria-hidden="true" />
-                {isSaving
-                  ? "Saving..."
-                  : editingIndentOrder
-                    ? "Save Adjusted Indent"
-                    : "Save & Send Indent"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       {/* ================================================================== */}
       {/* DIALOG 2: Step 2 - Vendor Packing List (Actual Dispatch Details)   */}
