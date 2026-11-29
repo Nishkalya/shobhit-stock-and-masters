@@ -15,6 +15,7 @@ export type Database = {
           name: string;
           size: string | null;
           category: string;
+          party_type?: string | null;
           item_category: string | null;
           uom: string | null;
           updated_at: string;
@@ -26,6 +27,7 @@ export type Database = {
           name: string;
           size?: string | null;
           category: string;
+          party_type?: string | null;
           item_category?: string | null;
           uom?: string | null;
           updated_at: string;
@@ -37,6 +39,7 @@ export type Database = {
           name?: string;
           size?: string | null;
           category?: string;
+          party_type?: string | null;
           item_category?: string | null;
           uom?: string | null;
           updated_at?: string;

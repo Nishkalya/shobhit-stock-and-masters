@@ -12,17 +12,25 @@ import {
   RefreshCw,
   Search,
   Users,
-  Truck,
   Scale,
   Layers,
   ChevronRight,
   Pencil,
   Menu,
+  Truck,
 } from "lucide-react";
 import { useState, useEffect, useCallback, type FormEvent } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
+import {
+  ProcurementWorkflow,
+  type GoodsReceipt,
+  type POItem,
+  type ProcurementStatus,
+  type PurchaseOrder,
+  type ReceivedItemDetail,
+} from "@/components/ProcurementWorkflow";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -43,7 +51,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-type MasterCategory = "Items" | "Customers" | "Suppliers" | "UoM" | "Category";
+type MasterCategory = "Items" | "Party" | "UoM" | "Category";
+type PartyType = "Customer" | "Vendor";
 type RecordStatus = "Active" | "Inactive";
 type Module = "masters" | "inventory" | "receiving";
 type MovementDirection = "Receive" | "Issue";
@@ -54,6 +63,7 @@ type MasterRecord = {
   name: string;
   size?: string | undefined;
   category: MasterCategory;
+  partyType?: PartyType | undefined;
   itemCategory?: string | undefined;
   uom?: string | undefined;
   updatedAt: string;
@@ -79,46 +89,13 @@ type StockMovement = {
   date: string;
 };
 
-type POItem = {
-  id: string;
-  itemName: string;
-  code: string;
-  expectedQty: number;
-};
-
-type PurchaseOrder = {
-  id: string;
-  poNumber: string;
-  supplierName: string;
-  date: string;
-  status: "Pending" | "Received" | "Partial";
-  items: POItem[];
-};
-
-type ReceivedItemDetail = {
-  itemName: string;
-  code: string;
-  expectedQty: number;
-  receivedQty: number;
-  isExtra: boolean;
-};
-
-type GoodsReceipt = {
-  id: string;
-  poNumber: string;
-  supplierName: string;
-  date: string;
-  items: ReceivedItemDetail[];
-  notes: string;
-};
-
 const navigation = [
   { id: "masters", label: "Master Creation", icon: Database },
   { id: "inventory", label: "Inventory", icon: Boxes },
-  { id: "receiving", label: "Purchase Receiving", icon: ClipboardCheck },
+  { id: "receiving", label: "Procurement", icon: ClipboardCheck },
 ] as const;
 
-const masterCategories: MasterCategory[] = ["Items", "Customers", "Suppliers", "UoM", "Category"];
+const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
 
 const connectedSupabaseUrl = String(import.meta.env["VITE_SUPABASE_URL"] ?? "")
   .trim()
@@ -144,6 +121,7 @@ create table if not exists public.masters (
   name text not null,
   size text,
   category text not null,
+  party_type text,
   item_category text,
   uom text,
   updated_at text not null,
@@ -151,6 +129,7 @@ create table if not exists public.masters (
 );
 
 alter table public.masters add column if not exists size text;
+alter table public.masters add column if not exists party_type text;
 alter table public.masters add column if not exists item_category text;
 alter table public.masters add column if not exists uom text;
 
@@ -261,26 +240,19 @@ function ErpApplication() {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
-  const [masterStatusFilter, setMasterStatusFilter] = useState<"All" | RecordStatus | "Base Units">(
-    "All",
-  );
+  const [masterStatusFilter, setMasterStatusFilter] = useState<
+    "All" | RecordStatus | "Base Units" | PartyType
+  >("All");
   const [uomCreateMode, setUomCreateMode] = useState<"converter" | "base-unit">("converter");
   const [masterSearch, setMasterSearch] = useState("");
   const [inventorySearch, setInventorySearch] = useState("");
   const [inventoryFilter, setInventoryFilter] = useState<"All" | "Low stock">("All");
   const [masterDialogOpen, setMasterDialogOpen] = useState(false);
   const [movementDialogOpen, setMovementDialogOpen] = useState(false);
-  const [receivingDialogOpen, setReceivingDialogOpen] = useState(false);
-  const [selectedPoId, setSelectedPoId] = useState<string>("");
-  const [receivingQuantities, setReceivingQuantities] = useState<Record<string, number>>({});
-  const [extraItems, setExtraItems] = useState<Array<{ name: string; code: string; qty: number }>>(
-    [],
-  );
-  const [newExtraName, setNewExtraName] = useState("");
-  const [newExtraCode, setNewExtraCode] = useState("");
-  const [newExtraQty, setNewExtraQty] = useState(1);
   const [newMasterCategory, setNewMasterCategory] = useState<MasterCategory>("Items");
   const [newMasterStatus, setNewMasterStatus] = useState<RecordStatus>("Active");
+  const [newPartyType, setNewPartyType] = useState<PartyType | "">("");
+  const [partyDragOver, setPartyDragOver] = useState(false);
   const [newMasterCode, setNewMasterCode] = useState("");
   const [newMasterName, setNewMasterName] = useState("");
   const [newMasterSize, setNewMasterSize] = useState("");
@@ -299,12 +271,13 @@ function ErpApplication() {
   const [editMasterCode, setEditMasterCode] = useState("");
   const [editMasterName, setEditMasterName] = useState("");
   const [editMasterStatus, setEditMasterStatus] = useState<RecordStatus>("Active");
+  const [editPartyType, setEditPartyType] = useState<PartyType>("Customer");
   const [editMasterSize, setEditMasterSize] = useState("");
   const [editMasterItemCategory, setEditMasterItemCategory] = useState("");
   const [editMasterUom, setEditMasterUom] = useState("");
   const [isUpdatingMaster, setIsUpdatingMaster] = useState(false);
   const [isSavingMovement, setIsSavingMovement] = useState(false);
-  const [isSavingReceipt, setIsSavingReceipt] = useState(false);
+  const [isSavingProcurement, setIsSavingProcurement] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
   const [missingTables, setMissingTables] = useState<string[]>([]);
@@ -342,10 +315,24 @@ function ErpApplication() {
   const uomBaseUnitOptions =
     activeUomBaseUnits.length > 0 ? activeUomBaseUnits : uomBaseUnitRecords;
 
+  const vendorPartyRecords = masterRecords.filter(
+    (r) => r.category === "Party" && r.partyType === "Vendor",
+  );
+  const activeVendorParties = vendorPartyRecords.filter((r) => r.status === "Active");
+  const vendorProcurementOptions =
+    activeVendorParties.length > 0 ? activeVendorParties : vendorPartyRecords;
+
+  const itemMasterRecords = masterRecords.filter((r) => r.category === "Items");
+  const activeItemMasterRecords = itemMasterRecords.filter((r) => r.status === "Active");
+  const itemProcurementOptions =
+    activeItemMasterRecords.length > 0 ? activeItemMasterRecords : itemMasterRecords;
+
   function resetCreateMasterForm(targetCategory?: MasterCategory) {
     if (targetCategory) {
       setNewMasterCategory(targetCategory);
     }
+    setNewPartyType("");
+    setPartyDragOver(false);
     setNewMasterCode("");
     setNewMasterName("");
     setNewMasterSize("");
@@ -361,6 +348,7 @@ function ErpApplication() {
     setEditMasterCode(record.code);
     setEditMasterName(record.name);
     setEditMasterStatus(record.status);
+    setEditPartyType(record.partyType ?? "Customer");
     setEditMasterSize(record.size ?? "");
     setEditMasterItemCategory(record.itemCategory ?? "");
     setEditMasterUom(record.uom ?? "");
@@ -387,20 +375,53 @@ function ErpApplication() {
   }
 
   function mapMasterRow(rec: Record<string, unknown>): MasterRecord {
+    const rawCategory = String(rec["category"] ?? "Items");
     const itemCategoryRaw = rec["item_category"] ?? rec["itemCategory"];
+    const partyTypeRaw = rec["party_type"] ?? rec["partyType"] ?? itemCategoryRaw;
     const uomRaw = rec["uom"];
     const sizeRaw = rec["size"];
+
+    let category: MasterCategory = "Items";
+    let partyType: PartyType | undefined = undefined;
+    if (rawCategory === "Customers") {
+      category = "Party";
+      partyType = "Customer";
+    } else if (rawCategory === "Suppliers") {
+      category = "Party";
+      partyType = "Vendor";
+    } else if (rawCategory === "Party") {
+      category = "Party";
+      partyType = String(partyTypeRaw ?? "") === "Vendor" ? "Vendor" : "Customer";
+    } else if (rawCategory === "UoM" || rawCategory === "Category" || rawCategory === "Items") {
+      category = rawCategory;
+    }
+
     return {
       id: String(rec["id"] ?? ""),
       code: String(rec["code"] ?? ""),
       name: String(rec["name"] ?? ""),
       size: sizeRaw ? String(sizeRaw) : undefined,
-      category: (rec["category"] as MasterCategory) || "Items",
-      itemCategory: itemCategoryRaw ? String(itemCategoryRaw) : undefined,
+      category,
+      partyType,
+      itemCategory:
+        category === "Party" ? undefined : itemCategoryRaw ? String(itemCategoryRaw) : undefined,
       uom: uomRaw ? String(uomRaw) : undefined,
       updatedAt: String(rec["updated_at"] || rec["updatedAt"] || "Today"),
       status: (rec["status"] as RecordStatus) || "Active",
     };
+  }
+
+  function normalizeProcurementStatus(rawStatus: string | null | undefined): ProcurementStatus {
+    if (
+      rawStatus === "Indent Sent" ||
+      rawStatus === "Packing List Received" ||
+      rawStatus === "Final PO" ||
+      rawStatus === "GRN & Billed"
+    ) {
+      return rawStatus;
+    }
+    if (rawStatus === "Received") return "GRN & Billed";
+    return "Final PO";
   }
 
   function isMissingOptionalColumnError(
@@ -412,7 +433,10 @@ function ErpApplication() {
       error.code === "PGRST204" ||
       msg.includes("could not find the") ||
       (msg.includes("column") &&
-        (msg.includes("size") || msg.includes("item_category") || msg.includes("uom")))
+        (msg.includes("size") ||
+          msg.includes("item_category") ||
+          msg.includes("party_type") ||
+          msg.includes("uom")))
     );
   }
 
@@ -546,18 +570,46 @@ function ErpApplication() {
           loadErrors.push(`purchase_orders (${poRes.error.message})`);
         }
       } else {
-        const mappedOrders: PurchaseOrder[] = (poRes.data ?? []).map((p) => ({
-          id: p.id,
-          poNumber: p.po_number,
-          supplierName: p.supplier_name,
-          date: p.date || "Today",
-          status: (p.status as "Pending" | "Received" | "Partial") || "Pending",
-          items: Array.isArray(p.items) ? (p.items as unknown as POItem[]) : [],
-        }));
+        const mappedOrders: PurchaseOrder[] = (poRes.data ?? []).map((p) => {
+          const normalizedStatus = normalizeProcurementStatus(p.status);
+          const rawItems = Array.isArray(p.items)
+            ? (p.items as unknown as Array<Record<string, unknown>>)
+            : [];
+          const items: POItem[] = rawItems.map((it) => {
+            const expectedQty = Number(
+              it["expectedQty"] ?? it["packedQty"] ?? it["indentQty"] ?? 0,
+            );
+            const indentQty = it["indentQty"] !== undefined ? Number(it["indentQty"]) : expectedQty;
+            const packedQty =
+              it["packedQty"] !== undefined
+                ? Number(it["packedQty"])
+                : normalizedStatus === "Indent Sent"
+                  ? undefined
+                  : expectedQty;
+            return {
+              id: String(it["id"] ?? globalThis.crypto.randomUUID()),
+              itemName: String(it["itemName"] ?? ""),
+              code: String(it["code"] ?? ""),
+              expectedQty,
+              indentQty,
+              indentSize: it["indentSize"] ? String(it["indentSize"]) : undefined,
+              packedQty,
+              packedSize: it["packedSize"] ? String(it["packedSize"]) : undefined,
+              uom: it["uom"] ? String(it["uom"]) : undefined,
+              unitRate: it["unitRate"] !== undefined ? Number(it["unitRate"]) : undefined,
+              isVendorAdded: Boolean(it["isVendorAdded"]),
+            };
+          });
+          return {
+            id: p.id,
+            poNumber: p.po_number,
+            supplierName: p.supplier_name,
+            date: p.date || "Today",
+            status: normalizedStatus,
+            items,
+          };
+        });
         setPurchaseOrders(mappedOrders);
-        setSelectedPoId((prev) =>
-          mappedOrders.some((po) => po.id === prev) ? prev : (mappedOrders[0]?.id ?? ""),
-        );
       }
 
       if (grRes.error) {
@@ -679,13 +731,17 @@ function ErpApplication() {
             itemCategory: editMasterItemCategory.trim() || undefined,
             uom: finalUom || undefined,
           }
-        : editingRecord.category === "UoM"
+        : editingRecord.category === "Party"
           ? {
-              size: undefined,
-              itemCategory: undefined,
-              uom: undefined,
+              partyType: editPartyType,
             }
-          : {}),
+          : editingRecord.category === "UoM"
+            ? {
+                size: undefined,
+                itemCategory: undefined,
+                uom: undefined,
+              }
+            : {}),
       updatedAt,
     };
 
@@ -693,9 +749,17 @@ function ErpApplication() {
       const baseUpdate = {
         code: updated.code,
         name: updated.name,
+        category: updated.category,
         status: updated.status,
         updated_at: updated.updatedAt,
       };
+      const fallbackPartyUpdate =
+        updated.category === "Party"
+          ? {
+              ...baseUpdate,
+              item_category: updated.partyType ?? "Customer",
+            }
+          : baseUpdate;
       const extendedUpdate =
         updated.category === "Items" || updated.category === "UoM"
           ? {
@@ -704,7 +768,12 @@ function ErpApplication() {
               item_category: updated.itemCategory ?? null,
               uom: updated.uom ?? null,
             }
-          : baseUpdate;
+          : updated.category === "Party"
+            ? {
+                ...fallbackPartyUpdate,
+                party_type: updated.partyType ?? "Customer",
+              }
+            : baseUpdate;
 
       let { data: savedRow, error } = await supabase
         .from("masters")
@@ -715,12 +784,14 @@ function ErpApplication() {
 
       if (
         error &&
-        (updated.category === "Items" || updated.category === "UoM") &&
+        (updated.category === "Items" ||
+          updated.category === "UoM" ||
+          updated.category === "Party") &&
         isMissingOptionalColumnError(error)
       ) {
         const fallback = await supabase
           .from("masters")
-          .update(baseUpdate)
+          .update(updated.category === "Party" ? fallbackPartyUpdate : baseUpdate)
           .eq("id", updated.id)
           .select()
           .single();
@@ -780,6 +851,12 @@ function ErpApplication() {
           isUomConverter(record) &&
           (masterStatusFilter === "All" || record.status === masterStatusFilter);
       }
+    } else if (masterDetailPage === "Party") {
+      if (masterStatusFilter === "Customer" || masterStatusFilter === "Vendor") {
+        matchesStatus = record.partyType === masterStatusFilter;
+      } else if (masterStatusFilter === "Active" || masterStatusFilter === "Inactive") {
+        matchesStatus = record.status === masterStatusFilter;
+      }
     } else if (masterDetailPage !== null && masterStatusFilter !== "All") {
       matchesStatus = record.status === masterStatusFilter;
     }
@@ -788,6 +865,7 @@ function ErpApplication() {
       search.length === 0 ||
       record.code.toLowerCase().includes(search) ||
       record.name.toLowerCase().includes(search) ||
+      (record.partyType?.toLowerCase().includes(search) ?? false) ||
       (record.size?.toLowerCase().includes(search) ?? false) ||
       (record.itemCategory?.toLowerCase().includes(search) ?? false) ||
       (record.uom?.toLowerCase().includes(search) ?? false);
@@ -810,6 +888,7 @@ function ErpApplication() {
     name: string;
     size?: string | undefined;
     category: MasterCategory;
+    partyType?: PartyType | undefined;
     status: RecordStatus;
     itemCategory?: string | undefined;
     uom?: string | undefined;
@@ -828,6 +907,7 @@ function ErpApplication() {
       code,
       name,
       category: options.category,
+      ...(options.category === "Party" ? { partyType: options.partyType ?? "Customer" } : {}),
       ...(options.category === "Items" || options.category === "UoM"
         ? {
             size: options.size?.trim() || undefined,
@@ -852,6 +932,13 @@ function ErpApplication() {
         updated_at: newRecord.updatedAt,
         status: newRecord.status,
       };
+      const fallbackPartyPayload =
+        newRecord.category === "Party"
+          ? {
+              ...basePayload,
+              item_category: newRecord.partyType ?? "Customer",
+            }
+          : basePayload;
       const extendedPayload =
         newRecord.category === "Items" || newRecord.category === "UoM"
           ? {
@@ -860,7 +947,12 @@ function ErpApplication() {
               item_category: newRecord.itemCategory ?? null,
               uom: newRecord.uom ?? null,
             }
-          : basePayload;
+          : newRecord.category === "Party"
+            ? {
+                ...fallbackPartyPayload,
+                party_type: newRecord.partyType ?? "Customer",
+              }
+            : basePayload;
 
       let { data: savedMaster, error: masterErr } = await supabase
         .from("masters")
@@ -870,12 +962,16 @@ function ErpApplication() {
 
       if (
         masterErr &&
-        (newRecord.category === "Items" || newRecord.category === "UoM") &&
+        (newRecord.category === "Items" ||
+          newRecord.category === "UoM" ||
+          newRecord.category === "Party") &&
         isMissingOptionalColumnError(masterErr)
       ) {
         const fallback = await supabase
           .from("masters")
-          .upsert(basePayload, { onConflict: "id" })
+          .upsert(newRecord.category === "Party" ? fallbackPartyPayload : basePayload, {
+            onConflict: "id",
+          })
           .select()
           .single();
         savedMaster = fallback.data;
@@ -977,6 +1073,11 @@ function ErpApplication() {
       ? newMasterName
       : String(formData.get("name") ?? newMasterName);
 
+    if (newMasterCategory === "Party" && !newPartyType) {
+      toast.error("Please select whether this Party is a Customer or a Vendor.");
+      return;
+    }
+
     const isCreatingUomConverter = newMasterCategory === "UoM" && uomCreateMode === "converter";
     if (isCreatingUomConverter && (!newMasterSize.trim() || !newMasterItemCategory.trim())) {
       toast.error("Please select both Base Unit and Converter Unit.");
@@ -993,6 +1094,7 @@ function ErpApplication() {
       name,
       size: newMasterCategory === "Items" || isCreatingUomConverter ? newMasterSize : undefined,
       category: newMasterCategory,
+      partyType: newMasterCategory === "Party" ? (newPartyType as PartyType) : undefined,
       status: newMasterStatus,
       itemCategory:
         newMasterCategory === "Items" || isCreatingUomConverter ? newMasterItemCategory : undefined,
@@ -1101,45 +1203,203 @@ function ErpApplication() {
     }
   }
 
-  async function handleReceivePO(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ensureDatabaseConfigured()) return;
-    const po = purchaseOrders.find((p) => p.id === selectedPoId);
-    if (!po) return;
+  async function handleCreateIndent(payload: {
+    indentNumber: string;
+    supplierName: string;
+    date: string;
+    items: POItem[];
+  }): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+    setIsSavingProcurement(true);
+    const newOrder: PurchaseOrder = {
+      id: globalThis.crypto.randomUUID(),
+      poNumber: payload.indentNumber,
+      supplierName: payload.supplierName,
+      date: payload.date,
+      status: "Indent Sent",
+      items: payload.items,
+    };
 
-    setIsSavingReceipt(true);
+    try {
+      const { error } = await supabase
+        .from("purchase_orders")
+        .insert({
+          id: newOrder.id,
+          po_number: newOrder.poNumber,
+          supplier_name: newOrder.supplierName,
+          date: newOrder.date,
+          status: newOrder.status,
+          items: newOrder.items as unknown as Json,
+        })
+        .select()
+        .single();
 
-    const receiptItems: ReceivedItemDetail[] = po.items.map((item) => ({
-      itemName: item.itemName,
-      code: item.code,
-      expectedQty: item.expectedQty,
-      receivedQty: receivingQuantities[item.id] ?? item.expectedQty,
-      isExtra: false,
-    }));
-
-    extraItems.forEach((extra) => {
-      if (extra.name.trim() && extra.qty > 0) {
-        receiptItems.push({
-          itemName: extra.name.trim(),
-          code: extra.code.trim() || "EXT-001",
-          expectedQty: 0,
-          receivedQty: extra.qty,
-          isExtra: true,
-        });
+      if (error) {
+        console.warn("[Supabase] Indent insert failed:", error);
+        toast.error(formatWriteError("purchase_orders", error));
+        return false;
       }
-    });
+
+      setPurchaseOrders((prev) => [newOrder, ...prev]);
+      toast.success(`Step 1 saved: Indent ${newOrder.poNumber} sent to ${newOrder.supplierName}.`);
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to save Indent: ${message}`);
+      return false;
+    } finally {
+      setIsSavingProcurement(false);
+    }
+  }
+
+  async function handleUpdateIndent(
+    orderId: string,
+    payload: { supplierName: string; date: string; items: POItem[] },
+  ): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+    setIsSavingProcurement(true);
+    try {
+      const { error } = await supabase
+        .from("purchase_orders")
+        .update({
+          supplier_name: payload.supplierName,
+          date: payload.date,
+          items: payload.items as unknown as Json,
+        })
+        .eq("id", orderId)
+        .select()
+        .single();
+
+      if (error) {
+        console.warn("[Supabase] Indent update failed:", error);
+        toast.error(formatWriteError("purchase_orders", error));
+        return false;
+      }
+
+      setPurchaseOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, supplierName: payload.supplierName, date: payload.date, items: payload.items }
+            : o,
+        ),
+      );
+      toast.success("Indent updated.");
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to update Indent: ${message}`);
+      return false;
+    } finally {
+      setIsSavingProcurement(false);
+    }
+  }
+
+  async function handleSavePackingList(orderId: string, items: POItem[]): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+    setIsSavingProcurement(true);
+    try {
+      const { error } = await supabase
+        .from("purchase_orders")
+        .update({
+          status: "Packing List Received",
+          items: items as unknown as Json,
+        })
+        .eq("id", orderId)
+        .select()
+        .single();
+
+      if (error) {
+        console.warn("[Supabase] Packing list update failed:", error);
+        toast.error(formatWriteError("purchase_orders", error));
+        return false;
+      }
+
+      setPurchaseOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: "Packing List Received", items } : o)),
+      );
+      toast.success("Step 2 saved: Vendor Packing List recorded.");
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to save Packing List: ${message}`);
+      return false;
+    } finally {
+      setIsSavingProcurement(false);
+    }
+  }
+
+  async function handleGenerateFinalPo(
+    orderId: string,
+    payload: { poNumber: string; date: string; items: POItem[] },
+  ): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+    setIsSavingProcurement(true);
+    try {
+      const { error } = await supabase
+        .from("purchase_orders")
+        .update({
+          po_number: payload.poNumber,
+          date: payload.date,
+          status: "Final PO",
+          items: payload.items as unknown as Json,
+        })
+        .eq("id", orderId)
+        .select()
+        .single();
+
+      if (error) {
+        console.warn("[Supabase] Final PO update failed:", error);
+        toast.error(formatWriteError("purchase_orders", error));
+        return false;
+      }
+
+      setPurchaseOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                poNumber: payload.poNumber,
+                date: payload.date,
+                status: "Final PO",
+                items: payload.items,
+              }
+            : o,
+        ),
+      );
+      toast.success(`Step 3 complete: Final PO ${payload.poNumber} generated from Packing List.`);
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to generate Final PO: ${message}`);
+      return false;
+    } finally {
+      setIsSavingProcurement(false);
+    }
+  }
+
+  async function handleRecordGrnAndBill(payload: {
+    order: PurchaseOrder;
+    billNumber: string;
+    receiptDate: string;
+    items: ReceivedItemDetail[];
+  }): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+    setIsSavingProcurement(true);
+
+    const { order, billNumber, receiptDate, items: receiptItems } = payload;
+    const totalReceivedQty = receiptItems.reduce((sum, i) => sum + i.receivedQty, 0);
+    const totalBillAmount = receiptItems.reduce(
+      (sum, i) => sum + (i.lineTotal ?? i.receivedQty * (i.unitRate ?? 0)),
+      0,
+    );
 
     const newReceipt: GoodsReceipt = {
       id: globalThis.crypto.randomUUID(),
-      poNumber: po.poNumber,
-      supplierName: po.supplierName,
-      date: new Date().toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
+      poNumber: order.poNumber,
+      supplierName: order.supplierName,
+      date: receiptDate,
       items: receiptItems,
-      notes: "Received via ERP Purchase Receiving module",
+      notes: `Bill No: ${billNumber} · Verified GRN Qty: ${totalReceivedQty} · Total: ₹${totalBillAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     };
 
     try {
@@ -1159,25 +1419,29 @@ function ErpApplication() {
       if (grErr) {
         console.warn("[Supabase] Goods receipt insert failed:", grErr);
         toast.error(formatWriteError("goods_receipts", grErr));
-        return;
+        return false;
       }
 
       const { error: poErr } = await supabase
         .from("purchase_orders")
-        .update({ status: "Received" })
-        .eq("id", po.id)
+        .update({ status: "GRN & Billed" })
+        .eq("id", order.id)
         .select()
         .single();
 
       if (poErr) {
-        console.warn("[Supabase] Purchase order update failed:", poErr);
+        console.warn("[Supabase] Purchase order status update failed:", poErr);
         await supabase.from("goods_receipts").delete().eq("id", newReceipt.id);
         toast.error(formatWriteError("purchase_orders", poErr));
-        return;
+        return false;
       }
 
       let updatedInventory = [...inventoryRecords];
+      const newMovements: StockMovement[] = [];
+
       for (const ri of receiptItems) {
+        if (ri.receivedQty <= 0) continue;
+
         const existingIdx = updatedInventory.findIndex(
           (i) => i.code === ri.code || i.name.toLowerCase() === ri.itemName.toLowerCase(),
         );
@@ -1189,7 +1453,7 @@ function ErpApplication() {
             .update({ on_hand: nextOnHand })
             .eq("id", existing.id);
           if (invUpdateErr) {
-            console.error("[Supabase] Inventory update failed during receiving:", invUpdateErr);
+            console.error("[Supabase] Inventory update failed during GRN:", invUpdateErr);
             toast.error(`Inventory sync warning for ${ri.itemName}: ${invUpdateErr.message}`);
           } else {
             updatedInventory = updatedInventory.map((item) =>
@@ -1214,11 +1478,35 @@ function ErpApplication() {
             location: newInv.location,
           });
           if (invInsertErr) {
-            console.error("[Supabase] Inventory insert failed during receiving:", invInsertErr);
+            console.error("[Supabase] Inventory insert failed during GRN:", invInsertErr);
             toast.error(`Inventory sync warning for ${ri.itemName}: ${invInsertErr.message}`);
           } else {
             updatedInventory = [newInv, ...updatedInventory];
           }
+        }
+
+        const mov: StockMovement = {
+          id: globalThis.crypto.randomUUID(),
+          itemName: ri.itemName,
+          code: ri.code,
+          direction: "Receive",
+          quantity: ri.receivedQty,
+          reference: `GRN · ${order.poNumber} · ${billNumber}`,
+          date: receiptDate,
+        };
+        const { error: movErr } = await supabase.from("stock_movements").insert({
+          id: mov.id,
+          item_name: mov.itemName,
+          code: mov.code,
+          direction: mov.direction,
+          quantity: mov.quantity,
+          reference: mov.reference,
+          date: mov.date,
+        });
+        if (movErr) {
+          console.error("[Supabase] Stock movement insert failed during GRN:", movErr);
+        } else {
+          newMovements.push(mov);
         }
       }
 
@@ -1236,19 +1524,22 @@ function ErpApplication() {
         : newReceipt;
 
       setInventoryRecords(updatedInventory);
+      if (newMovements.length > 0) {
+        setStockMovements((prev) => [...newMovements, ...prev]);
+      }
       setGoodsReceipts((prev) => [confirmedReceipt, ...prev]);
       setPurchaseOrders((prev) =>
-        prev.map((p) => (p.id === po.id ? { ...p, status: "Received" } : p)),
+        prev.map((p) => (p.id === order.id ? { ...p, status: "GRN & Billed" } : p)),
       );
-      setExtraItems([]);
-      toast.success(`Shipment for ${po.poNumber} saved.`);
-      setReceivingDialogOpen(false);
+      toast.success(`Step 4 complete: GRN recorded, stock updated, and ${billNumber} generated.`);
+      return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      console.error("[Supabase] Goods receipt exception:", e);
-      toast.error(`Failed to save goods receipt: ${message}`);
+      console.error("[Supabase] GRN exception:", e);
+      toast.error(`Failed to save GRN & Bill: ${message}`);
+      return false;
     } finally {
-      setIsSavingReceipt(false);
+      setIsSavingProcurement(false);
     }
   }
 
@@ -1516,9 +1807,11 @@ function ErpApplication() {
                         ? isUomConverter(editingRecord)
                           ? "Unit Converter"
                           : "Base Unit"
-                        : editingRecord.category === "Category"
-                          ? "Category"
-                          : editingRecord.category.slice(0, -1)}
+                        : editingRecord.category === "Party"
+                          ? `Party (${editPartyType})`
+                          : editingRecord.category === "Category"
+                            ? "Category"
+                            : "Item"}
                     </h1>
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -1762,6 +2055,63 @@ function ErpApplication() {
                           </FormField>
                         </div>
                       </div>
+                    ) : editingRecord.category === "Party" ? (
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                        <FormField label="Party Type" htmlFor="edit-party-type">
+                          <Select
+                            value={editPartyType}
+                            onValueChange={(value) => setEditPartyType(value as PartyType)}
+                          >
+                            <SelectTrigger id="edit-party-type" className="h-10 w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Customer">Customer</SelectItem>
+                              <SelectItem value="Vendor">Vendor</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                        <FormField label="Party Code" htmlFor="edit-master-code">
+                          <Input
+                            id="edit-master-code"
+                            name="code"
+                            placeholder="e.g. PTY-101"
+                            value={editMasterCode}
+                            onChange={(e) => setEditMasterCode(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Party Name" htmlFor="edit-master-name">
+                          <Input
+                            id="edit-master-name"
+                            name="name"
+                            placeholder="Enter customer or vendor name"
+                            value={editMasterName}
+                            onChange={(e) => setEditMasterName(e.target.value)}
+                            className="h-10 w-full"
+                            required
+                          />
+                        </FormField>
+                        <FormField label="Status" htmlFor="edit-master-status">
+                          <Select
+                            value={editMasterStatus}
+                            onValueChange={(value) => setEditMasterStatus(value as RecordStatus)}
+                          >
+                            <SelectTrigger
+                              id="edit-master-status"
+                              aria-label="Record status"
+                              className="h-10 w-full"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Active">Active</SelectItem>
+                              <SelectItem value="Inactive">Inactive</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormField>
+                      </div>
                     ) : (
                       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                         <FormField label="Code" htmlFor="edit-master-code">
@@ -1856,9 +2206,7 @@ function ErpApplication() {
                     </div>
                   </div>
                   <div className="flex w-full flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth snap-x snap-mandatory touch-pan-x pt-1 pb-1 [scrollbar-width:thin]">
-                    {(
-                      ["Items", "Customers", "Suppliers", "UoM", "Category"] as MasterCategory[]
-                    ).map((category) => {
+                    {(["Items", "Party", "UoM", "Category"] as MasterCategory[]).map((category) => {
                       const catRecords = masterRecords.filter((r) => r.category === category);
                       const count = catRecords.length;
                       return (
@@ -1877,10 +2225,8 @@ function ErpApplication() {
                             <div className="grid size-6 shrink-0 place-items-center rounded bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
                               {category === "Items" ? (
                                 <Boxes className="size-3.5" />
-                              ) : category === "Customers" ? (
+                              ) : category === "Party" ? (
                                 <Users className="size-3.5" />
-                              ) : category === "Suppliers" ? (
-                                <Truck className="size-3.5" />
                               ) : category === "UoM" ? (
                                 <Scale className="size-3.5" />
                               ) : (
@@ -1889,7 +2235,7 @@ function ErpApplication() {
                             </div>
                             <div className="flex items-baseline gap-1.5 min-w-0">
                               <span className="text-xs font-semibold text-foreground truncate">
-                                {category === "UoM" ? "UoM" : category}
+                                {category}
                               </span>
                               <span className="text-xs font-bold text-muted-foreground tabular-nums">
                                 ({count})
@@ -1946,7 +2292,9 @@ function ErpApplication() {
                               </td>
                               <td className="px-4 py-4 font-medium sm:px-5">{record.name}</td>
                               <td className="px-4 py-4 text-muted-foreground sm:px-5">
-                                {record.category}
+                                {record.category === "Party"
+                                  ? `Party · ${record.partyType ?? "Customer"}`
+                                  : record.category}
                               </td>
                               <td className="whitespace-nowrap px-4 py-4 text-muted-foreground sm:px-5">
                                 {record.updatedAt}
@@ -1982,7 +2330,11 @@ function ErpApplication() {
                             <StatusPill status={record.status} />
                           </div>
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                            <span>{record.category}</span>
+                            <span>
+                              {record.category === "Party"
+                                ? `Party · ${record.partyType ?? "Customer"}`
+                                : record.category}
+                            </span>
                             <span>Updated {record.updatedAt}</span>
                           </div>
                         </div>
@@ -2022,9 +2374,13 @@ function ErpApplication() {
                         ? uomCreateMode === "base-unit"
                           ? "Base Unit"
                           : "Unit Converter"
-                        : masterDetailPage === "Category"
-                          ? "Category"
-                          : masterDetailPage?.slice(0, -1)}
+                        : masterDetailPage === "Party"
+                          ? newPartyType
+                            ? `Party (${newPartyType})`
+                            : "Party"
+                          : masterDetailPage === "Category"
+                            ? "Category"
+                            : "Item"}
                     </h1>
                   </div>
                 </header>
@@ -2244,6 +2600,170 @@ function ErpApplication() {
                           </FormField>
                         </div>
                       </div>
+                    ) : masterDetailPage === "Party" ? (
+                      <div className="space-y-6">
+                        {!newPartyType ? (
+                          <div className="space-y-5">
+                            <div className="space-y-1">
+                              <h2 className="text-lg font-semibold text-foreground">
+                                Step 1: Are you creating a Customer or a Vendor?
+                              </h2>
+                              <p className="text-sm text-muted-foreground">
+                                Click a card below or drag it into the selection box to continue to
+                                the Party details form.
+                              </p>
+                            </div>
+
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              {(
+                                [
+                                  {
+                                    type: "Customer" as PartyType,
+                                    title: "Customer",
+                                    desc: "Buyer or client you sell products and services to.",
+                                    icon: Users,
+                                  },
+                                  {
+                                    type: "Vendor" as PartyType,
+                                    title: "Vendor",
+                                    desc: "Supplier you send Indents and Purchase Orders to.",
+                                    icon: Truck,
+                                  },
+                                ] as const
+                              ).map((option) => {
+                                const Icon = option.icon;
+                                return (
+                                  <button
+                                    key={option.type}
+                                    type="button"
+                                    draggable
+                                    onDragStart={(e) => {
+                                      e.dataTransfer.setData("text/plain", option.type);
+                                    }}
+                                    onClick={() => setNewPartyType(option.type)}
+                                    className="flex items-start gap-4 rounded-lg border border-border bg-background p-5 text-left transition-colors hover:border-primary hover:bg-primary/5 cursor-pointer"
+                                  >
+                                    <div className="grid size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+                                      <Icon className="size-5" aria-hidden="true" />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <p className="text-base font-semibold text-foreground">
+                                        {option.title}
+                                      </p>
+                                      <p className="text-xs text-muted-foreground">{option.desc}</p>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                setPartyDragOver(true);
+                              }}
+                              onDragLeave={() => setPartyDragOver(false)}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                setPartyDragOver(false);
+                                const dropped = e.dataTransfer.getData("text/plain");
+                                if (dropped === "Customer" || dropped === "Vendor") {
+                                  setNewPartyType(dropped);
+                                }
+                              }}
+                              className={`rounded-lg border-2 border-dashed px-4 py-6 text-center text-sm transition-colors ${
+                                partyDragOver
+                                  ? "border-primary bg-primary/5 text-foreground"
+                                  : "border-border text-muted-foreground"
+                              }`}
+                            >
+                              Drag & drop <strong className="text-foreground">Customer</strong> or{" "}
+                              <strong className="text-foreground">Vendor</strong> here, or click
+                              either option above.
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3">
+                              <div className="flex items-center gap-2.5 text-sm">
+                                <span className="text-muted-foreground">Creating Party as:</span>
+                                <span className="font-semibold text-foreground">
+                                  {newPartyType}
+                                </span>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setNewPartyType("")}
+                                className="h-8 px-3 text-xs cursor-pointer"
+                              >
+                                Switch Customer / Vendor
+                              </Button>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                              <FormField label="Party Type" htmlFor="create-party-type">
+                                <Select
+                                  value={newPartyType}
+                                  onValueChange={(value) => setNewPartyType(value as PartyType)}
+                                >
+                                  <SelectTrigger id="create-party-type" className="h-10 w-full">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="Customer">Customer</SelectItem>
+                                    <SelectItem value="Vendor">Vendor</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </FormField>
+                              <FormField label="Party Code" htmlFor="create-master-code">
+                                <Input
+                                  id="create-master-code"
+                                  name="code"
+                                  placeholder={
+                                    newPartyType === "Customer" ? "e.g. CUST-101" : "e.g. VND-101"
+                                  }
+                                  value={newMasterCode}
+                                  onChange={(e) => setNewMasterCode(e.target.value)}
+                                  className="h-10 w-full"
+                                  required
+                                />
+                              </FormField>
+                              <FormField
+                                label={`${newPartyType} Name`}
+                                htmlFor="create-master-name"
+                              >
+                                <Input
+                                  id="create-master-name"
+                                  name="name"
+                                  placeholder={`Enter ${newPartyType.toLowerCase()} name`}
+                                  value={newMasterName}
+                                  onChange={(e) => setNewMasterName(e.target.value)}
+                                  className="h-10 w-full"
+                                  required
+                                />
+                              </FormField>
+                              <FormField label="Status" htmlFor="create-master-status">
+                                <Select
+                                  value={newMasterStatus}
+                                  onValueChange={(value) =>
+                                    setNewMasterStatus(value as RecordStatus)
+                                  }
+                                >
+                                  <SelectTrigger id="create-master-status" className="h-10 w-full">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="Active">Active</SelectItem>
+                                    <SelectItem value="Inactive">Inactive</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </FormField>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     ) : (
                       <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                         <FormField label="Code" htmlFor="create-master-code">
@@ -2313,33 +2833,37 @@ function ErpApplication() {
                         >
                           Cancel
                         </Button>
-                        <Button
-                          type="submit"
-                          variant="secondary"
-                          size="sm"
-                          data-action="save-and-add"
-                          disabled={isSavingMaster}
-                          className="cursor-pointer"
-                        >
-                          <Plus aria-hidden="true" /> Save & Add Another
-                        </Button>
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={isSavingMaster}
-                          className="cursor-pointer"
-                        >
-                          <Check aria-hidden="true" />{" "}
-                          {masterDetailPage === "Items"
-                            ? "Create Item"
-                            : masterDetailPage === "UoM"
-                              ? uomCreateMode === "base-unit"
-                                ? "Create Base Unit"
-                                : "Create Converter"
-                              : masterDetailPage === "Category"
-                                ? "Create Category"
-                                : `Create ${masterDetailPage?.slice(0, -1)}`}
-                        </Button>
+                        {!(masterDetailPage === "Party" && !newPartyType) && (
+                          <>
+                            <Button
+                              type="submit"
+                              variant="secondary"
+                              size="sm"
+                              data-action="save-and-add"
+                              disabled={isSavingMaster}
+                              className="cursor-pointer"
+                            >
+                              <Plus aria-hidden="true" /> Save & Add Another
+                            </Button>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={isSavingMaster}
+                              className="cursor-pointer"
+                            >
+                              <Check aria-hidden="true" />{" "}
+                              {masterDetailPage === "Items"
+                                ? "Create Item"
+                                : masterDetailPage === "Party"
+                                  ? `Create ${newPartyType}`
+                                  : masterDetailPage === "UoM"
+                                    ? uomCreateMode === "base-unit"
+                                      ? "Create Base Unit"
+                                      : "Create Converter"
+                                    : "Create Category"}
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </form>
@@ -2367,8 +2891,9 @@ function ErpApplication() {
                       {masterDetailPage} Management
                     </h1>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Full directory, status management, and edit options for{" "}
-                      {masterDetailPage.toLowerCase()}
+                      {masterDetailPage === "Party"
+                        ? "Unified directory for Customers and Vendors with type filtering and status controls"
+                        : `Full directory, status management, and edit options for ${masterDetailPage.toLowerCase()}`}
                     </p>
                   </div>
                   {masterDetailPage === "UoM" ? (
@@ -2413,8 +2938,11 @@ function ErpApplication() {
                       className="h-10 w-full sm:w-auto cursor-pointer"
                     >
                       <Plus aria-hidden="true" />
-                      Add{" "}
-                      {masterDetailPage === "Category" ? "Category" : masterDetailPage.slice(0, -1)}
+                      {masterDetailPage === "Party"
+                        ? "Create Party"
+                        : masterDetailPage === "Category"
+                          ? "Add Category"
+                          : "Add Item"}
                     </Button>
                   )}
                 </header>
@@ -2425,6 +2953,7 @@ function ErpApplication() {
                       (r) => r.category === masterDetailPage,
                     );
                     const isUomPage = masterDetailPage === "UoM";
+                    const isPartyPage = masterDetailPage === "Party";
                     const isBaseUnitsTab = isUomPage && masterStatusFilter === "Base Units";
                     const converterRecords = isUomPage
                       ? categoryRecords.filter((r) => isUomConverter(r))
@@ -2432,6 +2961,12 @@ function ErpApplication() {
                     const baseUnitRecords = isUomPage
                       ? categoryRecords.filter((r) => !isUomConverter(r))
                       : [];
+                    const customerCount = isPartyPage
+                      ? categoryRecords.filter((r) => r.partyType === "Customer").length
+                      : 0;
+                    const vendorCount = isPartyPage
+                      ? categoryRecords.filter((r) => r.partyType === "Vendor").length
+                      : 0;
                     const activeCount = converterRecords.filter(
                       (r) => r.status === "Active",
                     ).length;
@@ -2443,13 +2978,29 @@ function ErpApplication() {
                           { label: `Inactive (${inactiveCount})`, value: "Inactive" },
                           { label: `Base Units (${baseUnitRecords.length})`, value: "Base Units" },
                         ] as const)
-                      : ([
-                          { label: `All (${categoryRecords.length})`, value: "All" },
-                          { label: `Active (${activeCount})`, value: "Active" },
-                          { label: `Inactive (${inactiveCount})`, value: "Inactive" },
-                        ] as const);
+                      : isPartyPage
+                        ? ([
+                            { label: `All (${categoryRecords.length})`, value: "All" },
+                            { label: `Customer (${customerCount})`, value: "Customer" },
+                            { label: `Vendor (${vendorCount})`, value: "Vendor" },
+                            { label: `Active (${activeCount})`, value: "Active" },
+                            { label: `Inactive (${inactiveCount})`, value: "Inactive" },
+                          ] as const)
+                        : ([
+                            { label: `All (${categoryRecords.length})`, value: "All" },
+                            { label: `Active (${activeCount})`, value: "Active" },
+                            { label: `Inactive (${inactiveCount})`, value: "Inactive" },
+                          ] as const);
                     const colSpanCount =
-                      masterDetailPage === "Items" ? 8 : isUomPage ? (isBaseUnitsTab ? 4 : 8) : 5;
+                      masterDetailPage === "Items"
+                        ? 8
+                        : isPartyPage
+                          ? 6
+                          : isUomPage
+                            ? isBaseUnitsTab
+                              ? 4
+                              : 8
+                            : 5;
                     return (
                       <>
                         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -2481,11 +3032,13 @@ function ErpApplication() {
                                 placeholder={
                                   masterDetailPage === "Items"
                                     ? "Search by code, name, size, category or UoM"
-                                    : isBaseUnitsTab
-                                      ? "Search base units by code or name"
-                                      : isUomPage
-                                        ? "Search converters by code, name or unit"
-                                        : `Search ${masterDetailPage.toLowerCase()} by code or name`
+                                    : isPartyPage
+                                      ? "Search party by code, name, Customer or Vendor"
+                                      : isBaseUnitsTab
+                                        ? "Search base units by code or name"
+                                        : isUomPage
+                                          ? "Search converters by code, name or unit"
+                                          : `Search ${masterDetailPage.toLowerCase()} by code or name`
                                 }
                                 value={masterSearch}
                                 onChange={(event) => setMasterSearch(event.target.value)}
@@ -2524,6 +3077,8 @@ function ErpApplication() {
                                       <th className="px-4 py-3 sm:px-5">Category</th>
                                       <th className="px-4 py-3 sm:px-5">UoM</th>
                                     </>
+                                  ) : isPartyPage ? (
+                                    <th className="px-4 py-3 sm:px-5">Party Type</th>
                                   ) : isUomPage && !isBaseUnitsTab ? (
                                     <>
                                       <th className="px-4 py-3 sm:px-5">Base Unit</th>
@@ -2562,6 +3117,12 @@ function ErpApplication() {
                                           {record.uom || "—"}
                                         </td>
                                       </>
+                                    ) : isPartyPage ? (
+                                      <td className="px-4 py-2.5 sm:px-5">
+                                        <span className="inline-flex items-center rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-foreground">
+                                          {record.partyType ?? "Customer"}
+                                        </span>
+                                      </td>
                                     ) : isUomPage && !isBaseUnitsTab ? (
                                       <>
                                         <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
@@ -2845,218 +3406,28 @@ function ErpApplication() {
               </section>
             </>
           ) : (
-            <>
-              <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">
-                    Workspace / Purchase Receiving
-                  </p>
-                  <h1 className="mt-2 text-3xl font-semibold leading-tight">
-                    Purchase Receiving & Inspection
-                  </h1>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    Inspect incoming goods against POs, record actuals, and log discrepancies
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPoId(purchaseOrders[0]?.id ?? "");
-                    setReceivingQuantities({});
-                    setExtraItems([]);
-                    setReceivingDialogOpen(true);
-                  }}
-                  disabled={purchaseOrders.length === 0}
-                  className="h-11 w-full sm:w-auto"
-                >
-                  <ClipboardCheck aria-hidden="true" />
-                  Receive shipment
-                </Button>
-              </header>
-
-              <section
-                aria-label="Receiving metrics"
-                className="grid gap-3 border-b border-border py-5 sm:grid-cols-3 sm:gap-8"
-              >
-                <Metric
-                  label="Pending POs"
-                  value={purchaseOrders.filter((p) => p.status === "Pending").length}
-                />
-                <Metric label="Received shipments" value={goodsReceipts.length} />
-                <Metric
-                  label="Discrepancies flagged"
-                  value={goodsReceipts.reduce(
-                    (acc, g) =>
-                      acc +
-                      g.items.filter((i) => i.receivedQty !== i.expectedQty || i.isExtra).length,
-                    0,
-                  )}
-                  warning
-                />
-              </section>
-
-              <div className="mt-8 space-y-10">
-                <section>
-                  <h2 className="text-lg font-semibold">Active Purchase Orders</h2>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Review expected items and suppliers prior to dock receiving
-                  </p>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    {purchaseOrders.map((po) => (
-                      <div key={po.id} className="rounded-lg border border-border bg-card p-5">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <span className="font-mono text-xs font-semibold text-primary">
-                              {po.poNumber}
-                            </span>
-                            <h3 className="text-base font-semibold mt-1">{po.supplierName}</h3>
-                          </div>
-                          <span
-                            className={`inline-flex items-center rounded px-2.5 py-1 text-xs font-medium ${po.status === "Received" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}
-                          >
-                            {po.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-2">Ordered on {po.date}</p>
-                        <div className="mt-4 border-t border-border pt-3">
-                          <p className="text-xs font-medium text-muted-foreground mb-2">
-                            Expected Items:
-                          </p>
-                          <ul className="space-y-1.5 text-xs">
-                            {po.items.map((item) => (
-                              <li
-                                key={item.id}
-                                className="flex justify-between items-center text-xs"
-                              >
-                                <span className="font-medium">
-                                  {item.itemName} ({item.code})
-                                </span>
-                                <span className="font-mono bg-muted px-2 py-0.5 rounded">
-                                  {item.expectedQty} units
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    ))}
-                    {purchaseOrders.length === 0 && (
-                      <div className="md:col-span-2 rounded-lg border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
-                        No active purchase orders found.
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                <section>
-                  <div className="flex items-center justify-between border-b border-border pb-3">
-                    <div>
-                      <h2 className="text-lg font-semibold">
-                        Received Shipments & Discrepancy Report
-                      </h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Itemized comparison of expected vs actual quantities, plus unexpected items
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 space-y-6">
-                    {goodsReceipts.map((gr) => {
-                      const discrepancies = gr.items.filter(
-                        (i) => i.receivedQty !== i.expectedQty || i.isExtra,
-                      );
-                      return (
-                        <div
-                          key={gr.id}
-                          className="rounded-lg border border-border bg-card p-6 shadow-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-                            <div>
-                              <div className="flex items-center gap-3">
-                                <span className="font-mono text-sm font-semibold">
-                                  {gr.poNumber}
-                                </span>
-                                <span className="text-sm font-medium">· {gr.supplierName}</span>
-                              </div>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                Received on {gr.date} — {gr.notes}
-                              </p>
-                            </div>
-                            <span
-                              className={`px-2.5 py-1 rounded text-xs font-medium ${discrepancies.length > 0 ? "bg-warning/10 text-warning" : "bg-success/10 text-success"}`}
-                            >
-                              {discrepancies.length > 0
-                                ? `${discrepancies.length} Discrepancy/ies logged`
-                                : "Fully Matched"}
-                            </span>
-                          </div>
-
-                          <div className="mt-4 overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                              <thead className="bg-muted/60 text-muted-foreground">
-                                <tr>
-                                  <th className="px-3 py-2.5">Item Name / Code</th>
-                                  <th className="px-3 py-2.5">Expected Qty</th>
-                                  <th className="px-3 py-2.5">Received Qty</th>
-                                  <th className="px-3 py-2.5">Inspection Status</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-border">
-                                {gr.items.map((item, idx) => {
-                                  const diff = item.receivedQty - item.expectedQty;
-                                  let statusBadge = (
-                                    <span className="text-success font-medium">Matched</span>
-                                  );
-                                  if (item.isExtra) {
-                                    statusBadge = (
-                                      <span className="text-warning font-medium">
-                                        Unexpected Item (Not on PO)
-                                      </span>
-                                    );
-                                  } else if (diff < 0) {
-                                    statusBadge = (
-                                      <span className="text-destructive font-medium">
-                                        Shortage ({diff})
-                                      </span>
-                                    );
-                                  } else if (diff > 0) {
-                                    statusBadge = (
-                                      <span className="text-warning font-medium">
-                                        Excess (+{diff})
-                                      </span>
-                                    );
-                                  }
-                                  return (
-                                    <tr key={idx} className="hover:bg-muted/30">
-                                      <td className="px-3 py-3 font-medium">
-                                        {item.itemName}{" "}
-                                        <span className="font-mono text-muted-foreground">
-                                          ({item.code})
-                                        </span>
-                                      </td>
-                                      <td className="px-3 py-3 font-mono">{item.expectedQty}</td>
-                                      <td className="px-3 py-3 font-mono font-semibold">
-                                        {item.receivedQty}
-                                      </td>
-                                      <td className="px-3 py-3">{statusBadge}</td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {goodsReceipts.length === 0 && (
-                      <div className="rounded-lg border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
-                        No received shipments recorded yet.
-                      </div>
-                    )}
-                  </div>
-                </section>
-              </div>
-            </>
+            <ProcurementWorkflow
+              purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              supplierOptions={vendorProcurementOptions.map((v) => ({
+                id: v.id,
+                code: v.code,
+                name: v.name,
+              }))}
+              itemOptions={itemProcurementOptions.map((i) => ({
+                id: i.id,
+                code: i.code,
+                name: i.name,
+                size: i.size,
+                uom: i.uom,
+              }))}
+              isSaving={isSavingProcurement}
+              onCreateIndent={handleCreateIndent}
+              onUpdateIndent={handleUpdateIndent}
+              onSavePackingList={handleSavePackingList}
+              onGenerateFinalPo={handleGenerateFinalPo}
+              onRecordGrnAndBill={handleRecordGrnAndBill}
+            />
           )}
         </div>
       </main>
@@ -3078,7 +3449,13 @@ function ErpApplication() {
             <FormField label="Type / Category" htmlFor="master-category">
               <Select
                 value={newMasterCategory}
-                onValueChange={(value) => setNewMasterCategory(value as MasterCategory)}
+                onValueChange={(value) => {
+                  const cat = value as MasterCategory;
+                  setNewMasterCategory(cat);
+                  if (cat === "Party" && !newPartyType) {
+                    setNewPartyType("Customer");
+                  }
+                }}
               >
                 <SelectTrigger id="master-category" aria-label="Record type">
                   <SelectValue />
@@ -3092,6 +3469,22 @@ function ErpApplication() {
                 </SelectContent>
               </Select>
             </FormField>
+            {newMasterCategory === "Party" && (
+              <FormField label="Party Type (Customer / Vendor)" htmlFor="master-party-type">
+                <Select
+                  value={newPartyType || "Customer"}
+                  onValueChange={(value) => setNewPartyType(value as PartyType)}
+                >
+                  <SelectTrigger id="master-party-type" aria-label="Party type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Customer">Customer</SelectItem>
+                    <SelectItem value="Vendor">Vendor</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FormField>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Code / SKU" htmlFor="master-code">
                 <Input id="master-code" name="code" placeholder="ITM-1043" required />
@@ -3201,149 +3594,6 @@ function ErpApplication() {
               <Button type="submit" disabled={isSavingMovement}>
                 <Check aria-hidden="true" />
                 {isSavingMovement ? "Saving..." : "Save movement"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={receivingDialogOpen} onOpenChange={setReceivingDialogOpen}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[600px]">
-          <DialogHeader>
-            <DialogTitle>Receive Purchase Order Shipment</DialogTitle>
-            <DialogDescription>
-              Select a PO, enter actual received quantities, and record any unexpected items.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleReceivePO} className="space-y-5">
-            <FormField label="Select Purchase Order" htmlFor="po-select">
-              <Select value={selectedPoId} onValueChange={setSelectedPoId}>
-                <SelectTrigger id="po-select">
-                  <SelectValue placeholder="Select PO" />
-                </SelectTrigger>
-                <SelectContent>
-                  {purchaseOrders.map((po) => (
-                    <SelectItem key={po.id} value={po.id}>
-                      {po.poNumber} — {po.supplierName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-
-            {selectedPoId && (
-              <div className="space-y-3 border-t border-border pt-4">
-                <h4 className="text-sm font-semibold">PO Line Items</h4>
-                <div className="space-y-3">
-                  {purchaseOrders
-                    .find((p) => p.id === selectedPoId)
-                    ?.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-4 rounded bg-muted/50 p-3"
-                      >
-                        <div>
-                          <p className="text-sm font-medium">{item.itemName}</p>
-                          <p className="text-xs font-mono text-muted-foreground">
-                            Expected: {item.expectedQty} units · {item.code}
-                          </p>
-                        </div>
-                        <div className="w-32">
-                          <Input
-                            type="number"
-                            min="0"
-                            defaultValue={item.expectedQty}
-                            onChange={(e) =>
-                              setReceivingQuantities((q) => ({
-                                ...q,
-                                [item.id]: Number(e.target.value),
-                              }))
-                            }
-                            aria-label={`Received quantity for ${item.itemName}`}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-3 border-t border-border pt-4">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-semibold">Extra / Unexpected Items (Not on PO)</h4>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (newExtraName.trim()) {
-                      setExtraItems((prev) => [
-                        ...prev,
-                        {
-                          name: newExtraName,
-                          code: newExtraCode || "EXT-001",
-                          qty: newExtraQty,
-                        },
-                      ]);
-                      setNewExtraName("");
-                      setNewExtraCode("");
-                      setNewExtraQty(1);
-                    }
-                  }}
-                >
-                  <Plus aria-hidden="true" /> Add unlisted item
-                </Button>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <Input
-                  placeholder="Item name"
-                  value={newExtraName}
-                  onChange={(e) => setNewExtraName(e.target.value)}
-                />
-                <Input
-                  placeholder="Code (e.g. ITM-99)"
-                  value={newExtraCode}
-                  onChange={(e) => setNewExtraCode(e.target.value)}
-                />
-                <Input
-                  type="number"
-                  min="1"
-                  placeholder="Qty"
-                  value={newExtraQty}
-                  onChange={(e) => setNewExtraQty(Number(e.target.value))}
-                />
-              </div>
-              {extraItems.length > 0 && (
-                <ul className="space-y-1 pt-2">
-                  {extraItems.map((ex, idx) => (
-                    <li
-                      key={idx}
-                      className="flex justify-between items-center text-xs bg-warning/10 p-2 rounded"
-                    >
-                      <span>
-                        {ex.name} ({ex.code}) — {ex.qty} units
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setExtraItems(extraItems.filter((_, i) => i !== idx))}
-                      >
-                        Remove
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setReceivingDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSavingReceipt}>
-                <Check aria-hidden="true" />
-                {isSavingReceipt ? "Saving..." : "Save Goods Receipt"}
               </Button>
             </DialogFooter>
           </form>
