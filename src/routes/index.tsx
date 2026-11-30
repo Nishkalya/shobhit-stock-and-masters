@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Pencil,
   Menu,
+  Receipt,
   Truck,
 } from "lucide-react";
 import { useState, useEffect, useCallback, type FormEvent } from "react";
@@ -36,7 +37,32 @@ import {
   type GoodsReceipt,
   type GoodsReceiptItem,
 } from "@/components/PurchaseReceivingModule";
-import { getPendingItemsForPI } from "@/utils/receiving-balance";
+import { SalesOrderModule } from "@/components/SalesOrderModule";
+import {
+  validatePurchaseRequestEditMutation,
+  validatePurchaseRequestReopen,
+} from "@/utils/procurement-lock";
+import {
+  calculateEditableBoundsForReceiptItem,
+  getPendingItemsForPI,
+} from "@/utils/receiving-balance";
+import {
+  buildLinkedSaleOrderFromDirectShipment,
+  canEditGoodsReceiptQuantities,
+  getNextCreditNoteNumber,
+  getNextSaleOrderNumber,
+  mergeSaleOrdersWithReceipts,
+  parseReceiptNotes,
+  serializeReceiptNotes,
+  syncLinkedSaleOrderWithAdjustedReceipt,
+  validateDirectShipmentReceipt,
+  validateSaleOrderDraft,
+  type ReceivingMode,
+  type SaleOrder,
+  type SaleOrderItem,
+  type SaleOrderStatus,
+  type ShortageCreditNote,
+} from "@/utils/sale-orders";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -60,7 +86,7 @@ import {
 type MasterCategory = "Items" | "Party" | "UoM" | "Category";
 type PartyType = "Customer" | "Vendor" | "Both";
 type RecordStatus = "Active" | "Inactive";
-type Module = "masters" | "inventory" | "procurement" | "receiving";
+type Module = "masters" | "inventory" | "procurement" | "receiving" | "sales";
 type MovementDirection = "Receive" | "Issue";
 
 type MasterRecord = {
@@ -101,6 +127,7 @@ const navigation = [
   { id: "inventory", label: "Inventory", icon: Boxes },
   { id: "procurement", label: "Purchase Requests (PI)", icon: ClipboardCheck },
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
+  { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -280,6 +307,29 @@ export const Route = createFileRoute("/")({
   component: ErpApplication,
 });
 
+const SALE_ORDERS_STORAGE_KEY = "ssa_erp_sale_orders_v1";
+
+function loadStoredSaleOrders(): SaleOrder[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SALE_ORDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SaleOrder[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistSaleOrders(orders: SaleOrder[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SALE_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function ErpApplication() {
   const [activeModule, setActiveModule] = useState<Module>("masters");
   const [masterRecords, setMasterRecords] = useState<MasterRecord[]>(INITIAL_MASTER_RECORDS);
@@ -288,6 +338,8 @@ function ErpApplication() {
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
+  const [saleOrders, setSaleOrders] = useState<SaleOrder[]>(() => loadStoredSaleOrders());
+  const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
   const [masterStatusFilter, setMasterStatusFilter] = useState<
@@ -378,6 +430,17 @@ function ErpApplication() {
   const activeItemMasterRecords = itemMasterRecords.filter((r) => r.status === "Active");
   const itemProcurementOptions =
     activeItemMasterRecords.length > 0 ? activeItemMasterRecords : itemMasterRecords;
+
+  const allPartyMasterRecords = masterRecords.filter((r) => r.category === "Party");
+  const activePartyMasterRecords = allPartyMasterRecords.filter((r) => r.status === "Active");
+  const partySaleOptions = (
+    activePartyMasterRecords.length > 0 ? activePartyMasterRecords : allPartyMasterRecords
+  ).map((p) => ({
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    partyType: p.partyType,
+  }));
 
   function resetCreateMasterForm(targetCategory?: MasterCategory) {
     if (targetCategory) {
@@ -596,7 +659,7 @@ function ErpApplication() {
     }
   }
 
-  const fetchAllSupabaseData = useCallback(async (showErrorToast = true) => {
+  const fetchAllSupabaseData = useCallback(async (showErrorToast = true): Promise<boolean> => {
     setIsLoadingData(true);
     setDbError(null);
     setMissingTables([]);
@@ -608,7 +671,7 @@ function ErpApplication() {
       setPurchaseOrders([]);
       setGoodsReceipts([]);
       setIsLoadingData(false);
-      return;
+      return true;
     }
 
     try {
@@ -788,23 +851,43 @@ function ErpApplication() {
                 .filter(Boolean)
             : Array.from(new Set(items.map((i) => i.supplierName)));
 
-          const grnMatch = (r.notes || "").match(/GRN:\s*(RCV-\d+|GRN-\d+)/i);
-          const grnNumber = grnMatch ? grnMatch[1] : `RCV-${r.id.slice(0, 6).toUpperCase()}`;
-          const displayNotes = (r.notes || "")
-            .replace(/^GRN:\s*[^·]+·\s*/, "")
-            .replace(/^GRN:\s*[^·]+$/, "");
+          const parsedMeta = parseReceiptNotes(r.notes, r.id);
 
           return {
             id: r.id,
-            grnNumber,
+            grnNumber: parsedMeta.grnNumber,
             poNumbers,
             supplierNames,
             date: r.date || "Today",
-            notes: displayNotes,
+            notes: parsedMeta.displayNotes,
+            receivingMode: parsedMeta.receivingMode,
+            approvalStatus: parsedMeta.approvalStatus,
+            creditNotes: parsedMeta.creditNotes,
+            targetPartyId: parsedMeta.targetPartyId,
+            targetPartyName: parsedMeta.targetPartyName,
+            partyConfirmationNote: parsedMeta.partyConfirmationNote,
+            linkedSaleOrderId: parsedMeta.linkedSaleOrderId,
+            linkedSaleOrderNumber: parsedMeta.linkedSaleOrderNumber,
             items,
           };
         });
         setGoodsReceipts(mappedReceipts);
+
+        const rateMap = new Map<string, number>();
+        const rateSource =
+          !mastersRes.error && Array.isArray(mastersRes.data) && mastersRes.data.length > 0
+            ? mastersRes.data.map((m) => mapMasterRow(m as Record<string, unknown>))
+            : INITIAL_MASTER_RECORDS;
+        for (const rec of rateSource) {
+          if (rec.category === "Items" && rec.rate !== undefined) {
+            rateMap.set(rec.code.trim().toLowerCase(), rec.rate);
+          }
+        }
+        setSaleOrders((prev) => {
+          const merged = mergeSaleOrdersWithReceipts(prev, mappedReceipts, rateMap);
+          persistSaleOrders(merged);
+          return merged;
+        });
       }
 
       if (missing.length > 0) {
@@ -820,7 +903,9 @@ function ErpApplication() {
         if (showErrorToast) {
           toast.error(summary);
         }
+        return false;
       }
+      return missing.length === 0;
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to connect to Supabase.";
       console.error("[Supabase] Unexpected load failure:", err);
@@ -828,6 +913,7 @@ function ErpApplication() {
       if (showErrorToast) {
         toast.error(`Database connection failed: ${message}`);
       }
+      return false;
     } finally {
       setIsLoadingData(false);
     }
@@ -1434,6 +1520,159 @@ function ErpApplication() {
     }
   }
 
+  async function handleUpdateIndent(
+    orderId: string,
+    payload: {
+      supplierName: string;
+      date: string;
+      items: POItem[];
+    },
+  ): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingOrder = purchaseOrders.find((o) => o.id === orderId);
+    if (!existingOrder) {
+      toast.error("Purchase Request not found.");
+      return false;
+    }
+
+    const localLockCheck = validatePurchaseRequestEditMutation({
+      order: existingOrder,
+      goodsReceipts,
+      saleOrders,
+    });
+    if (!localLockCheck.allowed) {
+      toast.error(localLockCheck.error);
+      return false;
+    }
+
+    setIsSavingProcurement(true);
+    try {
+      // Backend / database lock verification before applying mutation
+      const { data: dbOrder, error: fetchErr } = await supabase
+        .from("purchase_orders")
+        .select("id, po_number, status")
+        .eq("id", orderId)
+        .single();
+
+      if (fetchErr || !dbOrder) {
+        toast.error("Could not verify Purchase Request status in database.");
+        return false;
+      }
+
+      if (dbOrder.status !== "Purchase Request Created") {
+        toast.error(
+          `Edit rejected: ${dbOrder.po_number} is already ${dbOrder.status} and locked in the database.`,
+        );
+        await loadData(false);
+        return false;
+      }
+
+      const { data: updatedRow, error: updateErr } = await supabase
+        .from("purchase_orders")
+        .update({
+          supplier_name: payload.supplierName,
+          date: payload.date,
+          items: payload.items as unknown as Json,
+        })
+        .eq("id", orderId)
+        .eq("status", "Purchase Request Created")
+        .select()
+        .single();
+
+      if (updateErr || !updatedRow) {
+        console.warn("[Supabase] Purchase Request update rejected:", updateErr);
+        toast.error(
+          updateErr
+            ? formatWriteError("purchase_orders", updateErr)
+            : "Edit rejected: Purchase Request status changed and is now locked.",
+        );
+        await loadData(false);
+        return false;
+      }
+
+      setPurchaseOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                supplierName: payload.supplierName,
+                date: payload.date,
+                items: payload.items,
+              }
+            : o,
+        ),
+      );
+      toast.success(`Purchase Request ${existingOrder.poNumber} updated.`);
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to update Purchase Request: ${message}`);
+      return false;
+    } finally {
+      setIsSavingProcurement(false);
+    }
+  }
+
+  async function handleReopenPurchaseRequest(
+    orderId: string,
+    authorizedByRole: boolean,
+  ): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingOrder = purchaseOrders.find((o) => o.id === orderId);
+    if (!existingOrder) {
+      toast.error("Purchase Request not found.");
+      return false;
+    }
+
+    const reopenCheck = validatePurchaseRequestReopen({
+      order: existingOrder,
+      goodsReceipts,
+      saleOrders,
+      authorizedByRole,
+    });
+    if (!reopenCheck.allowed) {
+      toast.error(reopenCheck.error);
+      return false;
+    }
+
+    setIsSavingProcurement(true);
+    try {
+      const { data: updatedRow, error } = await supabase
+        .from("purchase_orders")
+        .update({ status: "Purchase Request Created" })
+        .eq("id", orderId)
+        .in("status", ["Approved", "Sent to Vendor"])
+        .select()
+        .single();
+
+      if (error || !updatedRow) {
+        console.warn("[Supabase] Reopen PR failed:", error);
+        toast.error(
+          error
+            ? formatWriteError("purchase_orders", error)
+            : "Cannot reopen Purchase Request because its status changed.",
+        );
+        return false;
+      }
+
+      setPurchaseOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: "Purchase Request Created" } : o)),
+      );
+      toast.success(
+        `${existingOrder.poNumber} reopened to Pending Approval and unlocked for editing.`,
+      );
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to reopen Purchase Request: ${message}`);
+      return false;
+    } finally {
+      setIsSavingProcurement(false);
+    }
+  }
+
   async function handleApprovePurchaseRequest(orderId: string): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
     setIsSavingProcurement(true);
@@ -1502,13 +1741,44 @@ function ErpApplication() {
     supplierNames: string[];
     date: string;
     notes: string;
+    receivingMode: ReceivingMode;
+    targetPartyId?: string | undefined;
+    targetPartyName?: string | undefined;
+    partyConfirmationNote?: string | undefined;
     items: GoodsReceiptItem[];
   }): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
+    const isDirectShipment = receipt.receivingMode === "Direct Shipment";
+
+    if (isDirectShipment) {
+      const dsCheck = validateDirectShipmentReceipt({
+        targetPartyName: receipt.targetPartyName,
+        items: receipt.items,
+        purchaseOrders,
+        goodsReceipts,
+      });
+      if (!dsCheck.valid) {
+        toast.error(dsCheck.error);
+        return false;
+      }
+    }
+
     setIsSavingReceiving(true);
 
     const newReceiptId = globalThis.crypto.randomUUID();
-    const fullNotes = `GRN: ${receipt.grnNumber}${receipt.notes ? ` · ${receipt.notes}` : ""}`;
+    const linkedSaleOrderId = isDirectShipment ? globalThis.crypto.randomUUID() : undefined;
+    const linkedSaleOrderNumber = isDirectShipment ? getNextSaleOrderNumber(saleOrders) : undefined;
+
+    const fullNotes = serializeReceiptNotes(receipt.grnNumber, receipt.notes, {
+      mode: receipt.receivingMode,
+      approvalStatus: "Pending Approval",
+      creditNotes: [],
+      targetPartyId: receipt.targetPartyId,
+      targetPartyName: receipt.targetPartyName,
+      partyConfirmationNote: receipt.partyConfirmationNote,
+      linkedSaleOrderId,
+      linkedSaleOrderNumber,
+    });
     const poNumbersStr = receipt.poNumbers.join(", ");
     const supplierNamesStr = receipt.supplierNames.join(", ");
 
@@ -1519,6 +1789,14 @@ function ErpApplication() {
       supplierNames: receipt.supplierNames,
       date: receipt.date,
       notes: receipt.notes,
+      receivingMode: receipt.receivingMode,
+      approvalStatus: "Pending Approval",
+      creditNotes: [],
+      targetPartyId: receipt.targetPartyId,
+      targetPartyName: receipt.targetPartyName,
+      partyConfirmationNote: receipt.partyConfirmationNote,
+      linkedSaleOrderId,
+      linkedSaleOrderNumber,
       items: receipt.items,
     };
 
@@ -1538,76 +1816,79 @@ function ErpApplication() {
         return false;
       }
 
-      // Update inventory on_hand and stock_movements for received items
+      // Only update warehouse inventory & stock movements for standard Warehouse Receiving.
+      // Direct Shipments go straight from vendor to target party without touching godown stock.
       const movementsToAdd: StockMovement[] = [];
       let updatedInventory = [...inventoryRecords];
 
-      for (const it of receipt.items) {
-        if (it.receivedQty <= 0) continue;
+      if (!isDirectShipment) {
+        for (const it of receipt.items) {
+          if (it.receivedQty <= 0) continue;
 
-        const movementId = globalThis.crypto.randomUUID();
-        const movement: StockMovement = {
-          id: movementId,
-          itemName: it.itemName,
-          code: it.code,
-          direction: "Receive",
-          quantity: it.receivedQty,
-          reference: `${receipt.grnNumber} (${it.piNumber})`,
-          date: receipt.date,
-        };
-        movementsToAdd.push(movement);
+          const movementId = globalThis.crypto.randomUUID();
+          const movement: StockMovement = {
+            id: movementId,
+            itemName: it.itemName,
+            code: it.code,
+            direction: "Receive",
+            quantity: it.receivedQty,
+            reference: `${receipt.grnNumber} (${it.piNumber})`,
+            date: receipt.date,
+          };
+          movementsToAdd.push(movement);
 
-        try {
-          await supabase.from("stock_movements").insert({
-            id: movement.id,
-            item_name: movement.itemName,
-            code: movement.code,
-            direction: movement.direction,
-            quantity: movement.quantity,
-            reference: movement.reference,
-            date: movement.date,
-          });
-        } catch (movErr) {
-          console.warn("[Supabase] Failed to log stock movement for receiving:", movErr);
-        }
+          try {
+            await supabase.from("stock_movements").insert({
+              id: movement.id,
+              item_name: movement.itemName,
+              code: movement.code,
+              direction: movement.direction,
+              quantity: movement.quantity,
+              reference: movement.reference,
+              date: movement.date,
+            });
+          } catch (movErr) {
+            console.warn("[Supabase] Failed to log stock movement for receiving:", movErr);
+          }
 
-        const existingInv = updatedInventory.find(
-          (inv) => inv.code.toLowerCase() === it.code.toLowerCase(),
-        );
-
-        if (existingInv) {
-          const newQty = existingInv.onHand + it.receivedQty;
-          updatedInventory = updatedInventory.map((inv) =>
-            inv.id === existingInv.id ? { ...inv, onHand: newQty } : inv,
+          const existingInv = updatedInventory.find(
+            (inv) => inv.code.toLowerCase() === it.code.toLowerCase(),
           );
 
-          try {
-            await supabase.from("inventory").update({ on_hand: newQty }).eq("id", existingInv.id);
-          } catch (invUpErr) {
-            console.warn("[Supabase] Failed to update inventory stock:", invUpErr);
-          }
-        } else {
-          const newInv: InventoryItem = {
-            id: globalThis.crypto.randomUUID(),
-            code: it.code,
-            name: it.itemName,
-            onHand: it.receivedQty,
-            reorderAt: 10,
-            location: "Godown A",
-          };
-          updatedInventory.push(newInv);
+          if (existingInv) {
+            const newQty = existingInv.onHand + it.receivedQty;
+            updatedInventory = updatedInventory.map((inv) =>
+              inv.id === existingInv.id ? { ...inv, onHand: newQty } : inv,
+            );
 
-          try {
-            await supabase.from("inventory").insert({
-              id: newInv.id,
-              code: newInv.code,
-              name: newInv.name,
-              on_hand: newInv.onHand,
-              reorder_at: newInv.reorderAt,
-              location: newInv.location,
-            });
-          } catch (invInErr) {
-            console.warn("[Supabase] Failed to insert new inventory item:", invInErr);
+            try {
+              await supabase.from("inventory").update({ on_hand: newQty }).eq("id", existingInv.id);
+            } catch (invUpErr) {
+              console.warn("[Supabase] Failed to update inventory stock:", invUpErr);
+            }
+          } else {
+            const newInv: InventoryItem = {
+              id: globalThis.crypto.randomUUID(),
+              code: it.code,
+              name: it.itemName,
+              onHand: it.receivedQty,
+              reorderAt: 10,
+              location: "Godown A",
+            };
+            updatedInventory.push(newInv);
+
+            try {
+              await supabase.from("inventory").insert({
+                id: newInv.id,
+                code: newInv.code,
+                name: newInv.name,
+                on_hand: newInv.onHand,
+                reorder_at: newInv.reorderAt,
+                location: newInv.location,
+              });
+            } catch (invInErr) {
+              console.warn("[Supabase] Failed to insert new inventory item:", invInErr);
+            }
           }
         }
       }
@@ -1645,13 +1926,48 @@ function ErpApplication() {
           ),
         );
       }
-      setInventoryRecords(updatedInventory);
-      setStockMovements((prev) => [...movementsToAdd, ...prev]);
-      toast.success(
-        completedOrderIds.size > 0
-          ? `Goods Receipt ${receipt.grnNumber} saved, inventory updated, and ${completedOrderIds.size} PI marked Completed / Fully Received!`
-          : `Goods Receipt ${receipt.grnNumber} saved successfully. Warehouse inventory updated!`,
-      );
+
+      if (!isDirectShipment) {
+        setInventoryRecords(updatedInventory);
+        setStockMovements((prev) => [...movementsToAdd, ...prev]);
+        toast.success(
+          completedOrderIds.size > 0
+            ? `Goods Receipt ${receipt.grnNumber} saved, inventory updated, and ${completedOrderIds.size} PI marked Completed / Fully Received!`
+            : `Goods Receipt ${receipt.grnNumber} saved successfully. Warehouse inventory updated!`,
+        );
+      } else if (receipt.targetPartyName && linkedSaleOrderId && linkedSaleOrderNumber) {
+        const rateMap = new Map<string, number>();
+        for (const rec of masterRecords) {
+          if (rec.category === "Items" && rec.rate !== undefined) {
+            rateMap.set(rec.code.trim().toLowerCase(), rec.rate);
+          }
+        }
+        const linkedOrder = buildLinkedSaleOrderFromDirectShipment(
+          {
+            grnId: newReceipt.id,
+            grnNumber: newReceipt.grnNumber,
+            poNumbers: newReceipt.poNumbers,
+            date: newReceipt.date,
+            targetPartyId: receipt.targetPartyId,
+            targetPartyName: receipt.targetPartyName,
+            partyConfirmationNote: receipt.partyConfirmationNote,
+            items: newReceipt.items,
+          },
+          linkedSaleOrderId,
+          linkedSaleOrderNumber,
+          rateMap,
+        );
+        setSaleOrders((prev) => {
+          const next = [linkedOrder, ...prev];
+          persistSaleOrders(next);
+          return next;
+        });
+        setFocusedSaleOrderId(linkedOrder.id);
+        toast.success(
+          `Direct Shipment ${receipt.grnNumber} recorded & Sale Order ${linkedSaleOrderNumber} created for ${receipt.targetPartyName} (warehouse stock unchanged).`,
+        );
+      }
+
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
@@ -1660,6 +1976,596 @@ function ErpApplication() {
     } finally {
       setIsSavingReceiving(false);
     }
+  }
+
+  async function handleUpdateReceivingQuantities(payload: {
+    receiptId: string;
+    updatedItems: GoodsReceiptItem[];
+    adjustmentNote?: string | undefined;
+  }): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingReceipt = goodsReceipts.find((r) => r.id === payload.receiptId);
+    if (!existingReceipt) {
+      toast.error("Could not find the selected goods receipt.");
+      return false;
+    }
+
+    const lockCheck = canEditGoodsReceiptQuantities(existingReceipt.approvalStatus);
+    if (!lockCheck.allowed) {
+      toast.error(lockCheck.error);
+      return false;
+    }
+
+    // Validate all adjusted quantities against PI ordered balance minus other receipts
+    for (const newItem of payload.updatedItems) {
+      const origItem = existingReceipt.items.find((it) => it.id === newItem.id) ?? newItem;
+      const bounds = calculateEditableBoundsForReceiptItem(
+        existingReceipt.id,
+        origItem,
+        goodsReceipts,
+        purchaseOrders,
+      );
+      if (
+        !Number.isFinite(newItem.receivedQty) ||
+        newItem.receivedQty < 0 ||
+        newItem.receivedQty > bounds.maxAllowedQty
+      ) {
+        toast.error(
+          `Adjusted quantity for ${newItem.itemName} must be between 0 and ${bounds.maxAllowedQty}.`,
+        );
+        return false;
+      }
+    }
+
+    const isDirectShipment = existingReceipt.receivingMode === "Direct Shipment";
+
+    // Pre-check warehouse stock availability when reducing quantities on a Warehouse receipt
+    const itemDeltas = payload.updatedItems.map((newItem) => {
+      const origItem = existingReceipt.items.find((it) => it.id === newItem.id);
+      const oldQty = origItem ? origItem.receivedQty : 0;
+      return {
+        newItem,
+        oldQty,
+        delta: newItem.receivedQty - oldQty,
+      };
+    });
+
+    if (!isDirectShipment) {
+      const netDeltaByCode = new Map<string, { delta: number; itemName: string }>();
+      for (const entry of itemDeltas) {
+        if (entry.delta === 0) continue;
+        const normCode = entry.newItem.code.trim().toLowerCase();
+        const current = netDeltaByCode.get(normCode);
+        netDeltaByCode.set(normCode, {
+          delta: (current?.delta ?? 0) + entry.delta,
+          itemName: entry.newItem.itemName,
+        });
+      }
+
+      for (const [normCode, info] of netDeltaByCode.entries()) {
+        if (info.delta < 0) {
+          const existingInv = inventoryRecords.find(
+            (inv) => inv.code.trim().toLowerCase() === normCode,
+          );
+          const currentOnHand = existingInv?.onHand ?? 0;
+          if (currentOnHand + info.delta < 0) {
+            toast.error(
+              `Cannot reduce ${info.itemName} by ${Math.abs(info.delta)}: only ${currentOnHand} units remain on hand in warehouse inventory.`,
+            );
+            return false;
+          }
+        }
+      }
+    }
+
+    setIsSavingReceiving(true);
+
+    const trimmedAdjNote = payload.adjustmentNote?.trim() ?? "";
+    const existingDisplayNotes = (existingReceipt.notes ?? "").trim();
+    const adjEntry = trimmedAdjNote ? `Shortage/Adj: ${trimmedAdjNote}` : "";
+    const nextDisplayNotes = [existingDisplayNotes, adjEntry].filter(Boolean).join(" | ");
+
+    const fullNotes = serializeReceiptNotes(existingReceipt.grnNumber, nextDisplayNotes, {
+      mode: existingReceipt.receivingMode ?? "Warehouse",
+      approvalStatus: existingReceipt.approvalStatus ?? "Pending Approval",
+      creditNotes: existingReceipt.creditNotes,
+      targetPartyId: existingReceipt.targetPartyId,
+      targetPartyName: existingReceipt.targetPartyName,
+      partyConfirmationNote: existingReceipt.partyConfirmationNote,
+      linkedSaleOrderId: existingReceipt.linkedSaleOrderId,
+      linkedSaleOrderNumber: existingReceipt.linkedSaleOrderNumber,
+    });
+
+    const updatedReceipt: GoodsReceipt = {
+      ...existingReceipt,
+      notes: nextDisplayNotes,
+      items: payload.updatedItems,
+    };
+
+    try {
+      // Verify current approval status in database before persisting adjustment
+      const { data: currentDbGrn, error: fetchGrnErr } = await supabase
+        .from("goods_receipts")
+        .select("notes")
+        .eq("id", existingReceipt.id)
+        .single();
+
+      if (fetchGrnErr || !currentDbGrn) {
+        toast.error("Could not verify Goods Receipt lock state in database.");
+        return false;
+      }
+
+      const dbParsed = parseReceiptNotes(currentDbGrn.notes, existingReceipt.id);
+      const dbLockCheck = canEditGoodsReceiptQuantities(dbParsed.approvalStatus);
+      if (!dbLockCheck.allowed) {
+        toast.error(dbLockCheck.error);
+        await loadData(false);
+        return false;
+      }
+
+      const { error: grnUpdateErr } = await supabase
+        .from("goods_receipts")
+        .update({
+          items: payload.updatedItems as unknown as Json,
+          notes: fullNotes,
+        })
+        .eq("id", existingReceipt.id);
+
+      if (grnUpdateErr) {
+        console.warn("[Supabase] Goods receipt quantity update failed:", grnUpdateErr);
+        toast.error(formatWriteError("goods_receipts", grnUpdateErr));
+        return false;
+      }
+
+      const movementsToAdd: StockMovement[] = [];
+      let updatedInventory = [...inventoryRecords];
+      const adjustmentDate = new Date().toISOString().slice(0, 10);
+
+      if (!isDirectShipment) {
+        for (const { newItem, delta } of itemDeltas) {
+          if (delta === 0) continue;
+
+          const movement: StockMovement = {
+            id: globalThis.crypto.randomUUID(),
+            itemName: newItem.itemName,
+            code: newItem.code,
+            direction: delta > 0 ? "Receive" : "Issue",
+            quantity: Math.abs(delta),
+            reference: `${existingReceipt.grnNumber} Qty Adj (${newItem.piNumber})`,
+            date: adjustmentDate,
+          };
+          movementsToAdd.push(movement);
+
+          try {
+            await supabase.from("stock_movements").insert({
+              id: movement.id,
+              item_name: movement.itemName,
+              code: movement.code,
+              direction: movement.direction,
+              quantity: movement.quantity,
+              reference: movement.reference,
+              date: movement.date,
+            });
+          } catch (movErr) {
+            console.warn("[Supabase] Failed to log stock adjustment movement:", movErr);
+          }
+
+          const existingInv = updatedInventory.find(
+            (inv) => inv.code.trim().toLowerCase() === newItem.code.trim().toLowerCase(),
+          );
+
+          if (existingInv) {
+            const nextOnHand = Math.max(0, existingInv.onHand + delta);
+            updatedInventory = updatedInventory.map((inv) =>
+              inv.id === existingInv.id ? { ...inv, onHand: nextOnHand } : inv,
+            );
+            try {
+              await supabase
+                .from("inventory")
+                .update({ on_hand: nextOnHand })
+                .eq("id", existingInv.id);
+            } catch (invUpErr) {
+              console.warn("[Supabase] Failed to update inventory on qty adjustment:", invUpErr);
+            }
+          } else if (delta > 0) {
+            const newInv: InventoryItem = {
+              id: globalThis.crypto.randomUUID(),
+              code: newItem.code,
+              name: newItem.itemName,
+              onHand: delta,
+              reorderAt: 10,
+              location: "Godown A",
+            };
+            updatedInventory.push(newInv);
+            try {
+              await supabase.from("inventory").insert({
+                id: newInv.id,
+                code: newInv.code,
+                name: newInv.name,
+                on_hand: newInv.onHand,
+                reorder_at: newInv.reorderAt,
+                location: newInv.location,
+              });
+            } catch (invInErr) {
+              console.warn("[Supabase] Failed to insert inventory on qty adjustment:", invInErr);
+            }
+          }
+        }
+      }
+
+      const updatedReceipts = goodsReceipts.map((r) =>
+        r.id === existingReceipt.id ? updatedReceipt : r,
+      );
+
+      // Re-evaluate all linked PIs: mark completed if pending == 0, or reopen if a shortage created pending qty
+      const poStatusUpdates = new Map<string, ProcurementStatus>();
+      let completedCount = 0;
+      let reopenedCount = 0;
+
+      for (const poNumber of existingReceipt.poNumbers) {
+        const matchingPO = purchaseOrders.find(
+          (po) => po.poNumber.trim().toLowerCase() === poNumber.trim().toLowerCase(),
+        );
+        if (!matchingPO) continue;
+        const remainingPending = getPendingItemsForPI(matchingPO, updatedReceipts);
+
+        if (remainingPending.length === 0 && matchingPO.status !== "Completed / Fully Received") {
+          poStatusUpdates.set(matchingPO.id, "Completed / Fully Received");
+          completedCount += 1;
+          try {
+            await supabase
+              .from("purchase_orders")
+              .update({ status: "Completed / Fully Received" })
+              .eq("id", matchingPO.id);
+          } catch (poErr) {
+            console.warn("[Supabase] Failed to update PO status after adjustment:", poErr);
+          }
+        } else if (
+          remainingPending.length > 0 &&
+          matchingPO.status === "Completed / Fully Received"
+        ) {
+          poStatusUpdates.set(matchingPO.id, "Sent to Vendor");
+          reopenedCount += 1;
+          try {
+            await supabase
+              .from("purchase_orders")
+              .update({ status: "Sent to Vendor" })
+              .eq("id", matchingPO.id);
+          } catch (poErr) {
+            console.warn("[Supabase] Failed to reopen PO status after shortage adjustment:", poErr);
+          }
+        }
+      }
+
+      setGoodsReceipts(updatedReceipts);
+
+      if (poStatusUpdates.size > 0) {
+        setPurchaseOrders((prev) =>
+          prev.map((po) => {
+            const nextStatus = poStatusUpdates.get(po.id);
+            return nextStatus ? { ...po, status: nextStatus } : po;
+          }),
+        );
+      }
+
+      if (!isDirectShipment) {
+        if (movementsToAdd.length > 0) {
+          setInventoryRecords(updatedInventory);
+          setStockMovements((prev) => [...movementsToAdd, ...prev]);
+        }
+      } else {
+        const rateMap = new Map<string, number>();
+        for (const rec of masterRecords) {
+          if (rec.category === "Items" && rec.rate !== undefined) {
+            rateMap.set(rec.code.trim().toLowerCase(), rec.rate);
+          }
+        }
+        setSaleOrders((prev) => {
+          const next = syncLinkedSaleOrderWithAdjustedReceipt(prev, updatedReceipt, rateMap);
+          persistSaleOrders(next);
+          return next;
+        });
+      }
+
+      const statusFragments: string[] = [];
+      if (isDirectShipment && existingReceipt.linkedSaleOrderNumber) {
+        statusFragments.push(`Sale Order ${existingReceipt.linkedSaleOrderNumber} synced`);
+      } else if (!isDirectShipment && movementsToAdd.length > 0) {
+        statusFragments.push("warehouse inventory adjusted");
+      }
+      if (reopenedCount > 0) {
+        statusFragments.push(`${reopenedCount} PI reopened for pending balance`);
+      }
+      if (completedCount > 0) {
+        statusFragments.push(`${completedCount} PI marked Completed`);
+      }
+
+      toast.success(
+        statusFragments.length > 0
+          ? `Updated ${existingReceipt.grnNumber} (${statusFragments.join(", ")}).`
+          : `Updated quantities on ${existingReceipt.grnNumber}.`,
+      );
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to adjust receipt quantities: ${message}`);
+      return false;
+    } finally {
+      setIsSavingReceiving(false);
+    }
+  }
+
+  async function handleApproveReceipt(receiptId: string): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingReceipt = goodsReceipts.find((r) => r.id === receiptId);
+    if (!existingReceipt) {
+      toast.error("Goods Receipt not found.");
+      return false;
+    }
+
+    if (existingReceipt.approvalStatus === "Approved") {
+      toast.info(`${existingReceipt.grnNumber} is already Approved / Locked.`);
+      return true;
+    }
+
+    setIsSavingReceiving(true);
+    try {
+      const fullNotes = serializeReceiptNotes(
+        existingReceipt.grnNumber,
+        existingReceipt.notes ?? "",
+        {
+          mode: existingReceipt.receivingMode ?? "Warehouse",
+          approvalStatus: "Approved",
+          creditNotes: existingReceipt.creditNotes,
+          targetPartyId: existingReceipt.targetPartyId,
+          targetPartyName: existingReceipt.targetPartyName,
+          partyConfirmationNote: existingReceipt.partyConfirmationNote,
+          linkedSaleOrderId: existingReceipt.linkedSaleOrderId,
+          linkedSaleOrderNumber: existingReceipt.linkedSaleOrderNumber,
+        },
+      );
+
+      const { error } = await supabase
+        .from("goods_receipts")
+        .update({ notes: fullNotes })
+        .eq("id", existingReceipt.id);
+
+      if (error) {
+        console.warn("[Supabase] Approve receipt failed:", error);
+        toast.error(formatWriteError("goods_receipts", error));
+        return false;
+      }
+
+      setGoodsReceipts((prev) =>
+        prev.map((r) => (r.id === receiptId ? { ...r, approvalStatus: "Approved" } : r)),
+      );
+      toast.success(`${existingReceipt.grnNumber} approved and locked against quantity edits.`);
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to approve Goods Receipt: ${message}`);
+      return false;
+    } finally {
+      setIsSavingReceiving(false);
+    }
+  }
+
+  async function handleAddShortageCreditNote(payload: {
+    receiptId: string;
+    itemId: string;
+    shortageQty: number;
+    reason: string;
+  }): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingReceipt = goodsReceipts.find((r) => r.id === payload.receiptId);
+    if (!existingReceipt) {
+      toast.error("Goods Receipt not found.");
+      return false;
+    }
+
+    const targetItem = existingReceipt.items.find((it) => it.id === payload.itemId);
+    if (!targetItem) {
+      toast.error("Selected item not found on this Goods Receipt.");
+      return false;
+    }
+
+    if (
+      !Number.isFinite(payload.shortageQty) ||
+      payload.shortageQty <= 0 ||
+      payload.shortageQty > targetItem.receivedQty
+    ) {
+      toast.error(
+        `Shortage quantity must be between 1 and ${targetItem.receivedQty} for ${targetItem.itemName}.`,
+      );
+      return false;
+    }
+
+    const cleanReason = payload.reason.trim();
+    if (!cleanReason) {
+      toast.error("Please enter a shortage reason or credit note reference.");
+      return false;
+    }
+
+    setIsSavingReceiving(true);
+    try {
+      const allExistingNotes = goodsReceipts.flatMap((r) => r.creditNotes ?? []);
+      const nextCnNumber = getNextCreditNoteNumber(allExistingNotes);
+      const newCreditNote: ShortageCreditNote = {
+        id: globalThis.crypto.randomUUID(),
+        creditNoteNumber: nextCnNumber,
+        date: new Date().toISOString().slice(0, 10),
+        itemId: targetItem.id,
+        itemName: targetItem.itemName,
+        code: targetItem.code,
+        piNumber: targetItem.piNumber,
+        shortageQty: payload.shortageQty,
+        reason: cleanReason,
+      };
+      const nextCreditNotes = [...(existingReceipt.creditNotes ?? []), newCreditNote];
+
+      const fullNotes = serializeReceiptNotes(
+        existingReceipt.grnNumber,
+        existingReceipt.notes ?? "",
+        {
+          mode: existingReceipt.receivingMode ?? "Warehouse",
+          approvalStatus: existingReceipt.approvalStatus ?? "Approved",
+          creditNotes: nextCreditNotes,
+          targetPartyId: existingReceipt.targetPartyId,
+          targetPartyName: existingReceipt.targetPartyName,
+          partyConfirmationNote: existingReceipt.partyConfirmationNote,
+          linkedSaleOrderId: existingReceipt.linkedSaleOrderId,
+          linkedSaleOrderNumber: existingReceipt.linkedSaleOrderNumber,
+        },
+      );
+
+      const { error } = await supabase
+        .from("goods_receipts")
+        .update({ notes: fullNotes })
+        .eq("id", existingReceipt.id);
+
+      if (error) {
+        console.warn("[Supabase] Credit/Shortage Note save failed:", error);
+        toast.error(formatWriteError("goods_receipts", error));
+        return false;
+      }
+
+      setGoodsReceipts((prev) =>
+        prev.map((r) => (r.id === existingReceipt.id ? { ...r, creditNotes: nextCreditNotes } : r)),
+      );
+      toast.success(
+        `Recorded ${nextCnNumber} (Short: ${payload.shortageQty} ${targetItem.itemName}) on ${existingReceipt.grnNumber}.`,
+      );
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to record Credit / Shortage Note: ${message}`);
+      return false;
+    } finally {
+      setIsSavingReceiving(false);
+    }
+  }
+
+  function handleCreateSaleOrder(payload: {
+    soNumber: string;
+    partyId?: string | undefined;
+    partyName: string;
+    date: string;
+    backingSource: "PI" | "Stock";
+    notes?: string | undefined;
+    sourcePiNumbers?: string[] | undefined;
+    items: SaleOrderItem[];
+  }): boolean {
+    const validation = validateSaleOrderDraft({
+      backingSource: payload.backingSource,
+      items: payload.items,
+      purchaseOrders,
+      goodsReceipts,
+      inventoryItems: inventoryRecords,
+      existingSaleOrders: saleOrders,
+    });
+
+    if (!validation.valid) {
+      toast.error(validation.error);
+      return false;
+    }
+
+    const newOrder: SaleOrder = {
+      id: globalThis.crypto.randomUUID(),
+      soNumber: payload.soNumber,
+      partyId: payload.partyId,
+      partyName: payload.partyName,
+      date: payload.date,
+      status: "Confirmed",
+      backingSource: payload.backingSource,
+      notes: payload.notes,
+      sourcePiNumbers: payload.sourcePiNumbers,
+      items: payload.items,
+    };
+    setSaleOrders((prev) => {
+      const next = [newOrder, ...prev];
+      persistSaleOrders(next);
+      return next;
+    });
+    setFocusedSaleOrderId(newOrder.id);
+    toast.success(`Sale Order ${newOrder.soNumber} created for ${newOrder.partyName}.`);
+    return true;
+  }
+
+  async function handleUpdateSaleOrderStatus(saleOrderId: string, status: SaleOrderStatus) {
+    const targetOrder = saleOrders.find((so) => so.id === saleOrderId);
+    if (!targetOrder) return;
+
+    const isDispatchingStockOrder =
+      status === "Dispatched" &&
+      targetOrder.status !== "Dispatched" &&
+      (targetOrder.backingSource === "Stock" ||
+        (!targetOrder.backingSource &&
+          !targetOrder.sourceGrnId &&
+          !targetOrder.sourcePiNumbers?.length));
+
+    if (isDispatchingStockOrder) {
+      // Verify warehouse stock is still sufficient before deducting
+      let updatedInv = [...inventoryRecords];
+      const movementsToAdd: StockMovement[] = [];
+
+      for (const item of targetOrder.items) {
+        const idx = updatedInv.findIndex(
+          (inv) => inv.code.trim().toLowerCase() === item.code.trim().toLowerCase(),
+        );
+        const invRecord = idx >= 0 ? updatedInv[idx] : undefined;
+        if (!invRecord || invRecord.onHand < item.qty) {
+          toast.error(
+            `Insufficient warehouse stock for ${item.itemName} (available: ${invRecord?.onHand ?? 0}, required: ${item.qty}).`,
+          );
+          return;
+        }
+        const nextOnHand = invRecord.onHand - item.qty;
+        updatedInv = updatedInv.map((inv) =>
+          inv.id === invRecord.id ? { ...inv, onHand: nextOnHand } : inv,
+        );
+
+        const movement: StockMovement = {
+          id: globalThis.crypto.randomUUID(),
+          itemName: item.itemName,
+          code: item.code,
+          direction: "Issue",
+          quantity: item.qty,
+          reference: `Sale Order ${targetOrder.soNumber}`,
+          date: targetOrder.date,
+        };
+        movementsToAdd.push(movement);
+
+        if (isSupabaseConfigured) {
+          void supabase.from("inventory").update({ on_hand: nextOnHand }).eq("id", invRecord.id);
+          void supabase.from("stock_movements").insert({
+            id: movement.id,
+            item_name: movement.itemName,
+            code: movement.code,
+            direction: movement.direction,
+            quantity: movement.quantity,
+            reference: movement.reference,
+            date: movement.date,
+          });
+        }
+      }
+
+      setInventoryRecords(updatedInv);
+      setStockMovements((prev) => [...movementsToAdd, ...prev]);
+    }
+
+    setSaleOrders((prev) => {
+      const next = prev.map((so) => (so.id === saleOrderId ? { ...so, status } : so));
+      persistSaleOrders(next);
+      return next;
+    });
+    toast.success(
+      isDispatchingStockOrder
+        ? `Sale Order ${targetOrder.soNumber} dispatched and warehouse stock updated.`
+        : `Sale Order status updated to ${status}.`,
+    );
   }
 
   const totalUnits = inventoryRecords.reduce((total, item) => total + item.onHand, 0);
@@ -3568,6 +4474,8 @@ function ErpApplication() {
           ) : activeModule === "procurement" ? (
             <ProcurementWorkflow
               purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              saleOrders={saleOrders}
               supplierOptions={vendorProcurementOptions.map((v) => ({
                 id: v.id,
                 code: v.code,
@@ -3582,16 +4490,56 @@ function ErpApplication() {
               }))}
               isSaving={isSavingProcurement}
               onCreateIndent={handleCreateIndent}
+              onUpdateIndent={handleUpdateIndent}
               onApproveOrder={handleApprovePurchaseRequest}
+              onReopenOrder={handleReopenPurchaseRequest}
               onSendToVendor={handleSendToVendor}
               onSwitchToReceiving={() => setActiveModule("receiving")}
             />
-          ) : (
+          ) : activeModule === "receiving" ? (
             <PurchaseReceivingModule
               purchaseOrders={purchaseOrders}
               goodsReceipts={goodsReceipts}
+              partyOptions={partySaleOptions}
               isSaving={isSavingReceiving}
+              isRefreshing={isLoadingData}
+              onRefresh={async () => {
+                const ok = await fetchAllSupabaseData(true);
+                if (ok) {
+                  toast.success("Purchase Receiving data refreshed.");
+                }
+              }}
               onSaveReceiving={handleSaveReceiving}
+              onUpdateReceivingQuantities={handleUpdateReceivingQuantities}
+              onApproveReceipt={handleApproveReceipt}
+              onAddShortageCreditNote={handleAddShortageCreditNote}
+              onSwitchToPI={() => setActiveModule("procurement")}
+              onOpenSaleOrder={(soId) => {
+                setFocusedSaleOrderId(soId);
+                setActiveModule("sales");
+              }}
+              onSwitchToSaleOrders={() => setActiveModule("sales")}
+            />
+          ) : (
+            <SalesOrderModule
+              saleOrders={saleOrders}
+              partyOptions={partySaleOptions}
+              itemOptions={itemProcurementOptions.map((i) => ({
+                id: i.id,
+                code: i.code,
+                name: i.name,
+                size: i.size,
+                uom: i.uom,
+                rate: i.rate,
+              }))}
+              purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              inventoryItems={inventoryRecords}
+              focusedSaleOrderId={focusedSaleOrderId}
+              onClearFocusedSaleOrder={() => setFocusedSaleOrderId(null)}
+              onCreateSaleOrder={handleCreateSaleOrder}
+              onUpdateSaleOrderStatus={handleUpdateSaleOrderStatus}
+              onSwitchToReceiving={() => setActiveModule("receiving")}
               onSwitchToPI={() => setActiveModule("procurement")}
             />
           )}

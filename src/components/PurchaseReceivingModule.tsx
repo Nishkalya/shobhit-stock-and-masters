@@ -6,27 +6,56 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ChevronsUpDown,
   ClipboardCheck,
   FileText,
+  Lock,
+  LockOpen,
   Minus,
   PackageCheck,
+  Pencil,
   Plus,
+  Receipt,
+  RefreshCw,
   Search,
   Trash2,
   Truck,
+  Warehouse,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import type { PurchaseOrder } from "./ProcurementWorkflow";
 import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { PurchaseOrder } from "./ProcurementWorkflow";
+import type { PartyMasterOption } from "./SalesOrderModule";
+import {
+  calculateEditableBoundsForReceiptItem,
   calculateHistoryItemPendingBalance,
   calculatePendingBalanceAfterCurrent,
+  calculateReceivingDashboardKPIs,
   clampReceivedQty,
   getPendingItemsForPI,
+  getPendingPIRows,
+  getPendingReceivingMaterialRows,
+  getReceivedItemBreakdownRows,
   isPIPendingReceiving,
 } from "@/utils/receiving-balance";
+import {
+  canEditGoodsReceiptQuantities,
+  validateDirectShipmentReceipt,
+  type ReceiptApprovalStatus,
+  type ReceivingMode,
+  type ShortageCreditNote,
+} from "@/utils/sale-orders";
 
 export type GoodsReceiptItem = {
   id: string;
@@ -48,6 +77,14 @@ export type GoodsReceipt = {
   supplierNames: string[];
   date: string;
   notes?: string | undefined;
+  receivingMode?: ReceivingMode | undefined;
+  approvalStatus?: ReceiptApprovalStatus | undefined;
+  creditNotes?: ShortageCreditNote[] | undefined;
+  targetPartyId?: string | undefined;
+  targetPartyName?: string | undefined;
+  partyConfirmationNote?: string | undefined;
+  linkedSaleOrderId?: string | undefined;
+  linkedSaleOrderNumber?: string | undefined;
   items: GoodsReceiptItem[];
 };
 
@@ -86,25 +123,63 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+type ReceivingKpiFilter =
+  | "all"
+  | "total-grns"
+  | "available-pis"
+  | "received-items"
+  | "pending-material"
+  | "pending-pis"
+  | "pending-approvals";
+
 export function PurchaseReceivingModule({
   purchaseOrders,
   goodsReceipts,
+  partyOptions,
   isSaving,
+  isRefreshing,
+  onRefresh,
   onSaveReceiving,
+  onUpdateReceivingQuantities,
+  onApproveReceipt,
+  onAddShortageCreditNote,
   onSwitchToPI,
+  onOpenSaleOrder,
+  onSwitchToSaleOrders,
 }: {
   purchaseOrders: PurchaseOrder[];
   goodsReceipts: GoodsReceipt[];
+  partyOptions: PartyMasterOption[];
   isSaving: boolean;
+  isRefreshing?: boolean;
+  onRefresh?: () => Promise<void> | void;
   onSaveReceiving: (receipt: {
     grnNumber: string;
     poNumbers: string[];
     supplierNames: string[];
     date: string;
     notes: string;
+    receivingMode: ReceivingMode;
+    targetPartyId?: string | undefined;
+    targetPartyName?: string | undefined;
+    partyConfirmationNote?: string | undefined;
     items: GoodsReceiptItem[];
   }) => Promise<boolean>;
+  onUpdateReceivingQuantities?: (payload: {
+    receiptId: string;
+    updatedItems: GoodsReceiptItem[];
+    adjustmentNote?: string | undefined;
+  }) => Promise<boolean>;
+  onApproveReceipt?: (receiptId: string) => Promise<boolean>;
+  onAddShortageCreditNote?: (payload: {
+    receiptId: string;
+    itemId: string;
+    shortageQty: number;
+    reason: string;
+  }) => Promise<boolean>;
   onSwitchToPI?: () => void;
+  onOpenSaleOrder?: (saleOrderId: string) => void;
+  onSwitchToSaleOrders?: () => void;
 }) {
   // State: whether creation view is open
   const [createViewOpen, setCreateViewOpen] = useState(false);
@@ -114,6 +189,12 @@ export function PurchaseReceivingModule({
   const [receivingDate, setReceivingDate] = useState(todayIso);
   const [vehicleChallanNo, setVehicleChallanNo] = useState("");
   const [receivingNotes, setReceivingNotes] = useState("");
+  const [receivingMode, setReceivingMode] = useState<ReceivingMode>("Warehouse");
+  const [targetPartyId, setTargetPartyId] = useState<string | undefined>(undefined);
+  const [targetPartyName, setTargetPartyName] = useState("");
+  const [partyConfirmationNote, setPartyConfirmationNote] = useState("");
+  const [partyPopoverOpen, setPartyPopoverOpen] = useState(false);
+  const [partySearch, setPartySearch] = useState("");
 
   // Multi-PI Search & Stacked items
   const [piSearchQuery, setPiSearchQuery] = useState("");
@@ -121,9 +202,24 @@ export function PurchaseReceivingModule({
   const [selectedPIs, setSelectedPIs] = useState<StackedPI[]>([]);
   const piPickerContainerRef = useRef<HTMLDivElement>(null);
 
-  // Filter & Search in Receiving Overview
+  // Filter, Search & KPI Drill-down in Receiving Overview
   const [overviewSearch, setOverviewSearch] = useState("");
+  const [activeKpiFilter, setActiveKpiFilter] = useState<ReceivingKpiFilter>("all");
+  const [isLocalRefreshing, setIsLocalRefreshing] = useState(false);
   const [expandedReceiptIds, setExpandedReceiptIds] = useState<Set<string>>(new Set());
+
+  // Inline quantity editing state in Receiving History (Draft / Pending GRNs only)
+  const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
+  const [editedQtyMap, setEditedQtyMap] = useState<Record<string, string>>({});
+  const [adjustmentNote, setAdjustmentNote] = useState("");
+
+  // Dedicated Shortage / Credit Note panel state for Approved / Locked GRNs
+  const [creditNoteReceiptId, setCreditNoteReceiptId] = useState<string | null>(null);
+  const [creditNoteItemId, setCreditNoteItemId] = useState("");
+  const [creditNoteQty, setCreditNoteQty] = useState("1");
+  const [creditNoteReason, setCreditNoteReason] = useState("");
+
+  const refreshing = Boolean(isRefreshing || isLocalRefreshing);
 
   // Close PI picker on outside click
   useEffect(() => {
@@ -146,6 +242,10 @@ export function PurchaseReceivingModule({
     return purchaseOrders.filter((po) => isPIPendingReceiving(po, goodsReceipts));
   }, [purchaseOrders, goodsReceipts]);
 
+  const kpis = useMemo(() => {
+    return calculateReceivingDashboardKPIs(purchaseOrders, goodsReceipts);
+  }, [purchaseOrders, goodsReceipts]);
+
   // Available PIs for selection (filtering pending PIs by search query)
   const availablePIs = useMemo(() => {
     const q = piSearchQuery.trim().toLowerCase();
@@ -166,6 +266,23 @@ export function PurchaseReceivingModule({
     });
   }, [pendingPIs, goodsReceipts, selectedPIs, piSearchQuery]);
 
+  const sortedParties = useMemo(() => {
+    return [...partyOptions].sort((a, b) => {
+      const aCust = a.partyType === "Customer" || a.partyType === "Both" ? 0 : 1;
+      const bCust = b.partyType === "Customer" || b.partyType === "Both" ? 0 : 1;
+      if (aCust !== bCust) return aCust - bCust;
+      return a.name.localeCompare(b.name);
+    });
+  }, [partyOptions]);
+
+  const filteredParties = useMemo(() => {
+    const q = partySearch.trim().toLowerCase();
+    if (!q) return sortedParties;
+    return sortedParties.filter(
+      (p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q),
+    );
+  }, [sortedParties, partySearch]);
+
   // Overview list filtering
   const filteredReceipts = useMemo(() => {
     const q = overviewSearch.trim().toLowerCase();
@@ -175,20 +292,144 @@ export function PurchaseReceivingModule({
         r.grnNumber.toLowerCase().includes(q) ||
         r.poNumbers.some((p) => p.toLowerCase().includes(q)) ||
         r.supplierNames.some((s) => s.toLowerCase().includes(q)) ||
+        (r.targetPartyName ?? "").toLowerCase().includes(q) ||
+        (r.linkedSaleOrderNumber ?? "").toLowerCase().includes(q) ||
         r.items.some(
           (i) => i.itemName.toLowerCase().includes(q) || i.code.toLowerCase().includes(q),
         ),
     );
   }, [goodsReceipts, overviewSearch]);
 
-  function openCreateReceiving() {
+  const pendingMaterialRows = useMemo(() => {
+    const rows = getPendingReceivingMaterialRows(purchaseOrders, goodsReceipts);
+    const q = overviewSearch.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (row) =>
+        row.piNumber.toLowerCase().includes(q) ||
+        row.supplierName.toLowerCase().includes(q) ||
+        row.itemName.toLowerCase().includes(q) ||
+        row.code.toLowerCase().includes(q),
+    );
+  }, [purchaseOrders, goodsReceipts, overviewSearch]);
+
+  const pendingPIRows = useMemo(() => {
+    const rows = getPendingPIRows(purchaseOrders, goodsReceipts);
+    const q = overviewSearch.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (row) =>
+        row.piNumber.toLowerCase().includes(q) ||
+        row.supplierName.toLowerCase().includes(q) ||
+        row.piStatus.toLowerCase().includes(q) ||
+        row.pendingItems.some(
+          (it) => it.itemName.toLowerCase().includes(q) || it.code.toLowerCase().includes(q),
+        ),
+    );
+  }, [purchaseOrders, goodsReceipts, overviewSearch]);
+
+  const receivedItemRows = useMemo(() => {
+    const rows = getReceivedItemBreakdownRows(goodsReceipts, purchaseOrders);
+    const q = overviewSearch.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (row) =>
+        row.grnNumber.toLowerCase().includes(q) ||
+        row.piNumber.toLowerCase().includes(q) ||
+        row.supplierName.toLowerCase().includes(q) ||
+        (row.targetPartyName ?? "").toLowerCase().includes(q) ||
+        row.itemName.toLowerCase().includes(q) ||
+        row.code.toLowerCase().includes(q),
+    );
+  }, [goodsReceipts, purchaseOrders, overviewSearch]);
+
+  const pendingApprovalReceipts = useMemo(() => {
+    return filteredReceipts.filter((r) => r.approvalStatus !== "Approved");
+  }, [filteredReceipts]);
+
+  const pendingApprovalPRs = useMemo(() => {
+    const q = overviewSearch.trim().toLowerCase();
+    const pending = purchaseOrders.filter((po) => po.status === "Purchase Request Created");
+    if (!q) return pending;
+    return pending.filter(
+      (po) =>
+        po.poNumber.toLowerCase().includes(q) ||
+        po.supplierName.toLowerCase().includes(q) ||
+        po.items.some(
+          (it) => it.itemName.toLowerCase().includes(q) || it.code.toLowerCase().includes(q),
+        ),
+    );
+  }, [purchaseOrders, overviewSearch]);
+
+  const displayedReceipts = useMemo(() => {
+    if (activeKpiFilter === "pending-approvals") {
+      return pendingApprovalReceipts;
+    }
+    return filteredReceipts;
+  }, [activeKpiFilter, pendingApprovalReceipts, filteredReceipts]);
+
+  function toggleKpiFilter(filterKey: Exclude<ReceivingKpiFilter, "all">) {
+    setActiveKpiFilter((prev) => (prev === filterKey ? "all" : filterKey));
+  }
+
+  function clearAllFilters() {
+    setActiveKpiFilter("all");
+    setOverviewSearch("");
+  }
+
+  async function handleRefreshClick() {
+    if (!onRefresh) return;
+    setIsLocalRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setIsLocalRefreshing(false);
+    }
+  }
+
+  function openCreateReceiving(preselectPO?: PurchaseOrder) {
     setReceivingNumber(getNextReceivingNumber(goodsReceipts));
     setReceivingDate(todayIso());
     setVehicleChallanNo("");
     setReceivingNotes("");
-    setSelectedPIs([]);
+    setReceivingMode("Warehouse");
+    setTargetPartyId(undefined);
+    setTargetPartyName("");
+    setPartyConfirmationNote("");
+    setPartySearch("");
+    setPartyPopoverOpen(false);
     setPiSearchQuery("");
     setPiPickerOpen(false);
+
+    if (preselectPO) {
+      const pendingItems = getPendingItemsForPI(preselectPO, goodsReceipts);
+      if (pendingItems.length > 0) {
+        setSelectedPIs([
+          {
+            piNumber: preselectPO.poNumber,
+            supplierName: preselectPO.supplierName,
+            date: preselectPO.date,
+            items: pendingItems.map((it) => ({
+              id: globalThis.crypto.randomUUID(),
+              piItemId: it.piItemId,
+              itemName: it.itemName,
+              code: it.code,
+              size: it.size,
+              uom: it.uom,
+              orderedQty: it.orderedQty,
+              previouslyReceivedQty: it.previouslyReceivedQty,
+              pendingQty: it.pendingQty,
+              receivedQty: it.pendingQty,
+            })),
+          },
+        ]);
+      } else {
+        setSelectedPIs([]);
+      }
+    } else {
+      setSelectedPIs([]);
+    }
+
     setCreateViewOpen(true);
   }
 
@@ -300,6 +541,133 @@ export function PurchaseReceivingModule({
     });
   }
 
+  function startEditingReceipt(rcv: GoodsReceipt) {
+    const lockCheck = canEditGoodsReceiptQuantities(rcv.approvalStatus);
+    if (!lockCheck.allowed) {
+      toast.error(lockCheck.error);
+      return;
+    }
+    const initialMap: Record<string, string> = {};
+    for (const item of rcv.items) {
+      initialMap[item.id] = String(item.receivedQty);
+    }
+    setEditedQtyMap(initialMap);
+    setAdjustmentNote("");
+    setCreditNoteReceiptId(null);
+    setEditingReceiptId(rcv.id);
+    setExpandedReceiptIds((prev) => {
+      const next = new Set(prev);
+      next.add(rcv.id);
+      return next;
+    });
+  }
+
+  function cancelEditingReceipt() {
+    setEditingReceiptId(null);
+    setEditedQtyMap({});
+    setAdjustmentNote("");
+  }
+
+  function openCreditNotePanel(rcv: GoodsReceipt) {
+    const firstReceivableItem = rcv.items.find((it) => it.receivedQty > 0) ?? rcv.items[0];
+    setEditingReceiptId(null);
+    setCreditNoteReceiptId(rcv.id);
+    setCreditNoteItemId(firstReceivableItem?.id ?? "");
+    setCreditNoteQty("1");
+    setCreditNoteReason("");
+    setExpandedReceiptIds((prev) => {
+      const next = new Set(prev);
+      next.add(rcv.id);
+      return next;
+    });
+  }
+
+  function cancelCreditNotePanel() {
+    setCreditNoteReceiptId(null);
+    setCreditNoteItemId("");
+    setCreditNoteQty("1");
+    setCreditNoteReason("");
+  }
+
+  async function submitCreditNote(rcv: GoodsReceipt) {
+    if (!onAddShortageCreditNote) return;
+    const targetItem = rcv.items.find((it) => it.id === creditNoteItemId);
+    if (!targetItem) {
+      toast.error("Please select an item for the Shortage / Credit Note.");
+      return;
+    }
+    const qty = Number(creditNoteQty);
+    if (!Number.isFinite(qty) || qty <= 0 || qty > targetItem.receivedQty) {
+      toast.error(
+        `Shortage quantity must be between 1 and ${targetItem.receivedQty} for ${targetItem.itemName}.`,
+      );
+      return;
+    }
+    if (!creditNoteReason.trim()) {
+      toast.error("Please enter a shortage reason or credit note reference.");
+      return;
+    }
+
+    const ok = await onAddShortageCreditNote({
+      receiptId: rcv.id,
+      itemId: targetItem.id,
+      shortageQty: qty,
+      reason: creditNoteReason.trim(),
+    });
+    if (ok) {
+      cancelCreditNotePanel();
+    }
+  }
+
+  async function saveEditedReceipt(rcv: GoodsReceipt) {
+    if (!onUpdateReceivingQuantities) return;
+
+    const lockCheck = canEditGoodsReceiptQuantities(rcv.approvalStatus);
+    if (!lockCheck.allowed) {
+      toast.error(lockCheck.error);
+      cancelEditingReceipt();
+      return;
+    }
+
+    const updatedItems: GoodsReceiptItem[] = [];
+    for (const item of rcv.items) {
+      const raw = editedQtyMap[item.id] ?? String(item.receivedQty);
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        toast.error(`Enter a valid non-negative quantity for ${item.itemName}.`);
+        return;
+      }
+
+      const bounds = calculateEditableBoundsForReceiptItem(
+        rcv.id,
+        item,
+        goodsReceipts,
+        purchaseOrders,
+      );
+      if (parsed > bounds.maxAllowedQty) {
+        toast.error(
+          `Adjusted quantity (${parsed}) for ${item.itemName} exceeds allowed PI limit (${bounds.maxAllowedQty}).`,
+        );
+        return;
+      }
+
+      updatedItems.push({
+        ...item,
+        receivedQty: parsed,
+      });
+    }
+
+    const ok = await onUpdateReceivingQuantities({
+      receiptId: rcv.id,
+      updatedItems,
+      adjustmentNote: adjustmentNote.trim() || undefined,
+    });
+
+    if (ok) {
+      cancelEditingReceipt();
+    }
+  }
+
   // Summary calculations
   const totalItemsCount = selectedPIs.reduce((sum, pi) => sum + pi.items.length, 0);
   const totalPendingUnits = selectedPIs.reduce(
@@ -352,6 +720,19 @@ export function PurchaseReceivingModule({
       return;
     }
 
+    if (receivingMode === "Direct Shipment") {
+      const dsCheck = validateDirectShipmentReceipt({
+        targetPartyName,
+        items: finalItems,
+        purchaseOrders,
+        goodsReceipts,
+      });
+      if (!dsCheck.valid) {
+        toast.error(dsCheck.error);
+        return;
+      }
+    }
+
     const poNumbers = selectedPIs.map((p) => p.piNumber);
     const supplierNames = Array.from(new Set(selectedPIs.map((p) => p.supplierName)));
     const fullNotes = [
@@ -367,6 +748,11 @@ export function PurchaseReceivingModule({
       supplierNames,
       date: receivingDate,
       notes: fullNotes,
+      receivingMode,
+      targetPartyId: receivingMode === "Direct Shipment" ? targetPartyId : undefined,
+      targetPartyName: receivingMode === "Direct Shipment" ? targetPartyName.trim() : undefined,
+      partyConfirmationNote:
+        receivingMode === "Direct Shipment" ? partyConfirmationNote.trim() || undefined : undefined,
       items: finalItems,
     });
 
@@ -379,6 +765,10 @@ export function PurchaseReceivingModule({
   // VIEW 1: CREATE RECEIVING FORM (Full-page clean workflow)
   // -------------------------------------------------------------
   if (createViewOpen) {
+    const trimmedPartySearch = partySearch.trim();
+    const hasExactPartyMatch = partyOptions.some(
+      (p) => p.name.toLowerCase() === trimmedPartySearch.toLowerCase(),
+    );
     return (
       <div className="space-y-6">
         {/* Header */}
@@ -401,25 +791,222 @@ export function PurchaseReceivingModule({
                 Create Goods Receiving (GRN)
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Select one or multiple Purchase Requests (PI) to receive incoming goods, verify
-                quantities, and update stock.
+                Select one or multiple Purchase Requests (PI) for standard warehouse receiving or
+                Party-to-Party Direct Shipment.
               </p>
             </div>
           </div>
         </header>
 
         <form onSubmit={handleSubmitReceiving} className="space-y-6">
-          {/* Section 1: Receiving Details */}
+          {/* Section 1: Receiving Details & Mode */}
           <section
             aria-label="Receiving Details"
-            className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-2xs"
+            className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5 shadow-2xs"
           >
             <div>
-              <h2 className="text-base font-semibold text-foreground">1. Receiving Details</h2>
+              <h2 className="text-base font-semibold text-foreground">
+                1. Receiving Type &amp; Details
+              </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Receiving / GRN number and date for this goods receipt.
+                Choose whether goods enter your warehouse or ship directly from vendor to a party.
               </p>
             </div>
+
+            {/* Receiving Type / Mode Selector */}
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-foreground">Receiving Type / Mode</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setReceivingMode("Warehouse")}
+                  aria-pressed={receivingMode === "Warehouse"}
+                  className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition-all cursor-pointer ${
+                    receivingMode === "Warehouse"
+                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                      : "border-border bg-background hover:bg-muted/30"
+                  }`}
+                >
+                  <div
+                    className={`grid size-9 shrink-0 place-items-center rounded-md ${
+                      receivingMode === "Warehouse"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    <Warehouse className="size-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">
+                      Warehouse Receiving (Standard)
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Goods arrive at your warehouse/godown and add to on-hand inventory stock.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setReceivingMode("Direct Shipment")}
+                  aria-pressed={receivingMode === "Direct Shipment"}
+                  className={`flex items-start gap-3 rounded-lg border p-3.5 text-left transition-all cursor-pointer ${
+                    receivingMode === "Direct Shipment"
+                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                      : "border-border bg-background hover:bg-muted/30"
+                  }`}
+                >
+                  <div
+                    className={`grid size-9 shrink-0 place-items-center rounded-md ${
+                      receivingMode === "Direct Shipment"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    <Truck className="size-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">
+                      Direct Shipment (Party-to-Party)
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Vendor ships directly to target party. Auto-creates a linked Sale Order (SO)
+                      without changing warehouse stock.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {receivingMode === "Direct Shipment" && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-4 space-y-4">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                      <Truck className="size-4 text-primary" aria-hidden="true" />
+                      Party-to-Party Direct Shipment Details
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Select the destination party/customer. Saving will automatically generate a
+                      confirmed Sale Order (SO) and keep warehouse stock unchanged.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-foreground">
+                      Target Party / Customer *
+                    </label>
+                    <Popover open={partyPopoverOpen} onOpenChange={setPartyPopoverOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={partyPopoverOpen}
+                          className="h-10 w-full justify-between px-3 font-normal text-left bg-background cursor-pointer"
+                        >
+                          {targetPartyName ? (
+                            <span className="truncate font-medium text-foreground">
+                              {targetPartyName}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Select or enter target party...
+                            </span>
+                          )}
+                          <ChevronsUpDown
+                            className="size-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="start"
+                        className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                      >
+                        <Command shouldFilter={false}>
+                          <CommandInput
+                            value={partySearch}
+                            onValueChange={setPartySearch}
+                            placeholder="Search party or type custom name..."
+                          />
+                          <CommandList>
+                            {filteredParties.length === 0 && !trimmedPartySearch && (
+                              <CommandEmpty>No parties found in Masters.</CommandEmpty>
+                            )}
+                            {filteredParties.length > 0 && (
+                              <CommandGroup heading="Parties (Masters)">
+                                {filteredParties.map((pty) => (
+                                  <CommandItem
+                                    key={pty.id}
+                                    value={pty.name}
+                                    onSelect={() => {
+                                      setTargetPartyId(pty.id);
+                                      setTargetPartyName(pty.name);
+                                      setPartySearch("");
+                                      setPartyPopoverOpen(false);
+                                    }}
+                                    className="flex items-center justify-between py-2 cursor-pointer"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="font-medium text-foreground truncate">
+                                        {pty.name}
+                                      </p>
+                                      <p className="text-[11px] text-muted-foreground font-mono">
+                                        {pty.code}
+                                        {pty.partyType ? ` · ${pty.partyType}` : ""}
+                                      </p>
+                                    </div>
+                                    {targetPartyName === pty.name && (
+                                      <Check className="size-4 text-primary shrink-0" />
+                                    )}
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            )}
+                            {trimmedPartySearch && !hasExactPartyMatch && (
+                              <CommandGroup heading="Custom Party">
+                                <CommandItem
+                                  value={trimmedPartySearch}
+                                  onSelect={() => {
+                                    setTargetPartyId(undefined);
+                                    setTargetPartyName(trimmedPartySearch);
+                                    setPartySearch("");
+                                    setPartyPopoverOpen(false);
+                                  }}
+                                  className="cursor-pointer py-2"
+                                >
+                                  <Plus className="size-4 mr-1.5 text-primary" />
+                                  Use &ldquo;{trimmedPartySearch}&rdquo;
+                                </CommandItem>
+                              </CommandGroup>
+                            )}
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="party-conf-note"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      Party Confirmation / Reference Note (Optional)
+                    </label>
+                    <Input
+                      id="party-conf-note"
+                      placeholder="e.g. Party confirmed delivery via LR-8821"
+                      value={partyConfirmationNote}
+                      onChange={(e) => setPartyConfirmationNote(e.target.value)}
+                      className="h-10 bg-background"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
@@ -468,7 +1055,11 @@ export function PurchaseReceivingModule({
                 </label>
                 <Input
                   id="rcv-notes"
-                  placeholder="e.g. Received in Godown A in good condition"
+                  placeholder={
+                    receivingMode === "Direct Shipment"
+                      ? "e.g. Direct dispatch from vendor mill"
+                      : "e.g. Received in Godown A in good condition"
+                  }
                   value={receivingNotes}
                   onChange={(e) => setReceivingNotes(e.target.value)}
                   className="h-10 bg-background"
@@ -881,13 +1472,19 @@ export function PurchaseReceivingModule({
           <div className="sticky bottom-0 z-10 -mx-6 -mb-6 bg-background/95 backdrop-blur-sm p-4 sm:p-5 border-t border-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-b-xl shadow-lg">
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <span className="text-muted-foreground">
+                Mode:{" "}
+                <strong className="text-foreground">
+                  {receivingMode === "Direct Shipment" ? "Direct Shipment" : "Warehouse"}
+                </strong>
+              </span>
+              <span className="text-muted-foreground">
                 Stacked PIs: <strong className="text-foreground">{selectedPIs.length}</strong>
               </span>
               <span className="text-muted-foreground">
                 Total Items: <strong className="text-foreground">{totalItemsCount}</strong>
               </span>
               <span className="text-muted-foreground">
-                Total Units Received:{" "}
+                {receivingMode === "Direct Shipment" ? "Units Shipped:" : "Total Units Received:"}{" "}
                 <strong className="text-success text-base">{totalReceivedUnits}</strong>
               </span>
               <span className="text-muted-foreground">
@@ -907,11 +1504,24 @@ export function PurchaseReceivingModule({
               </Button>
               <Button
                 type="submit"
-                disabled={isSaving || selectedPIs.length === 0 || totalReceivedUnits === 0}
+                disabled={
+                  isSaving ||
+                  selectedPIs.length === 0 ||
+                  totalReceivedUnits === 0 ||
+                  (receivingMode === "Direct Shipment" && !targetPartyName.trim())
+                }
                 className="h-11 px-6 font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
               >
-                <PackageCheck className="size-4" aria-hidden="true" />
-                {isSaving ? "Saving Receiving..." : "Confirm & Save Receiving"}
+                {receivingMode === "Direct Shipment" ? (
+                  <Truck className="size-4" aria-hidden="true" />
+                ) : (
+                  <PackageCheck className="size-4" aria-hidden="true" />
+                )}
+                {isSaving
+                  ? "Saving Receiving..."
+                  : receivingMode === "Direct Shipment"
+                    ? "Confirm Direct Shipment & Create SO"
+                    : "Confirm & Save Receiving"}
               </Button>
             </div>
           </div>
@@ -923,263 +1533,1204 @@ export function PurchaseReceivingModule({
   // -------------------------------------------------------------
   // VIEW 2: RECEIVING OVERVIEW & HISTORY (Default List)
   // -------------------------------------------------------------
+  const kpiCards: Array<{
+    key: Exclude<ReceivingKpiFilter, "all">;
+    label: string;
+    value: number;
+    subtitle: string;
+    valueColorClass: string;
+    idleBorderClass: string;
+  }> = [
+    {
+      key: "available-pis",
+      label: "Available PIs to Receive",
+      value: kpis.availablePIsCount,
+      subtitle: "Open for receiving",
+      valueColorClass: "text-foreground",
+      idleBorderClass: "border-border",
+    },
+    {
+      key: "pending-pis",
+      label: "Pending Purchase Indents (PIs)",
+      value: kpis.pendingPIsCount,
+      subtitle: "Pending balance",
+      valueColorClass: "text-amber-700",
+      idleBorderClass: "border-amber-200/90",
+    },
+    {
+      key: "pending-approvals",
+      label: "Pending Approvals",
+      value: kpis.pendingReceiptApprovalsCount,
+      subtitle: `${kpis.pendingReceiptApprovalsCount === 1 ? "GRN" : "GRNs"} awaiting lock${
+        kpis.pendingPRApprovalsCount > 0 ? ` · ${kpis.pendingPRApprovalsCount} PR` : ""
+      }`,
+      valueColorClass: "text-blue-700",
+      idleBorderClass: "border-blue-200/90",
+    },
+    {
+      key: "pending-material",
+      label: "Pending Receiving Material",
+      value: kpis.pendingMaterialUnits,
+      subtitle: `${kpis.pendingMaterialLines} ${
+        kpis.pendingMaterialLines === 1 ? "line" : "lines"
+      } waiting`,
+      valueColorClass: "text-amber-700",
+      idleBorderClass: "border-amber-200/90",
+    },
+    {
+      key: "total-grns",
+      label: "Total Goods Receipts (GRN)",
+      value: kpis.totalReceiptsCount,
+      subtitle: "Recorded receipts",
+      valueColorClass: "text-foreground",
+      idleBorderClass: "border-border",
+    },
+    {
+      key: "received-items",
+      label: "Total Items Received (All-Time)",
+      value: kpis.totalReceivedUnits,
+      subtitle: "Cumulative units",
+      valueColorClass: "text-success",
+      idleBorderClass: "border-border",
+    },
+  ];
+
+  const activeFilterSummary =
+    activeKpiFilter === "total-grns"
+      ? `All Goods Receipts (${displayedReceipts.length})`
+      : activeKpiFilter === "available-pis"
+        ? `Available PIs to Receive (${pendingPIRows.length})`
+        : activeKpiFilter === "received-items"
+          ? `All-Time Received Items (${receivedItemRows.length} lines · ${receivedItemRows.reduce((s, r) => s + r.receivedQty, 0)} units)`
+          : activeKpiFilter === "pending-material"
+            ? `Pending Receiving Material (${pendingMaterialRows.length} ${pendingMaterialRows.length === 1 ? "line" : "lines"} · ${pendingMaterialRows.reduce((s, r) => s + r.pendingQty, 0)} units)`
+            : activeKpiFilter === "pending-pis"
+              ? `Pending Purchase Indents (${pendingPIRows.length})`
+              : activeKpiFilter === "pending-approvals"
+                ? `Pending Approvals (${pendingApprovalReceipts.length} GRNs${pendingApprovalPRs.length > 0 ? ` · ${pendingApprovalPRs.length} PRs` : ""})`
+                : null;
+
+  const isTableDrilldown =
+    activeKpiFilter === "available-pis" ||
+    activeKpiFilter === "pending-pis" ||
+    activeKpiFilter === "pending-material" ||
+    activeKpiFilter === "received-items";
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Top Header */}
-      <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
+      <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
           <p className="text-sm font-medium text-muted-foreground">Workspace / Procurement</p>
-          <h1 className="mt-2 text-3xl font-semibold leading-tight text-foreground">
+          <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
             Purchase Receiving
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Receive and verify incoming items against multiple Purchase Requests (PI), log Goods
-            Receipt Notes (GRN), and update warehouse inventory stock.
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Receive incoming items into warehouse stock or record Party-to-Party Direct Shipments
+            with automatic Sale Order creation.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onRefresh && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleRefreshClick()}
+              disabled={refreshing || isSaving}
+              aria-label="Refresh Purchase Receiving data"
+              className="h-10 px-3.5 text-sm font-medium whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw
+                className={`size-4 ${refreshing ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+            </Button>
+          )}
           {onSwitchToPI && (
             <Button
               type="button"
               variant="outline"
               onClick={onSwitchToPI}
-              className="h-11 px-4 text-sm font-medium cursor-pointer"
+              className="h-10 px-3.5 text-sm font-medium whitespace-nowrap cursor-pointer"
             >
               <FileText className="size-4" aria-hidden="true" />
               View Purchase Requests (PI)
             </Button>
           )}
+          {onSwitchToSaleOrders && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onSwitchToSaleOrders}
+              className="h-10 px-3.5 text-sm font-medium whitespace-nowrap cursor-pointer"
+            >
+              <Receipt className="size-4" aria-hidden="true" />
+              View Sale Orders (SO)
+            </Button>
+          )}
           <Button
             type="button"
-            onClick={openCreateReceiving}
-            className="h-11 px-6 text-sm font-semibold whitespace-nowrap cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
+            onClick={() => openCreateReceiving()}
+            className="h-10 px-5 text-sm font-semibold whitespace-nowrap cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
           >
-            <Plus aria-hidden="true" className="size-5" />
+            <Plus aria-hidden="true" className="size-4" />
             Create Receiving
           </Button>
         </div>
       </header>
 
-      {/* Summary Metrics Bar */}
-      <section
-        aria-label="Receiving statistics"
-        className="grid gap-3 border-b border-border pb-6 sm:grid-cols-3 sm:gap-6"
-      >
-        <div className="rounded-lg border border-border bg-card p-4 space-y-1 shadow-2xs">
-          <p className="text-xs font-medium text-muted-foreground">Total Goods Receipts (GRN)</p>
-          <p className="font-mono text-2xl font-bold text-foreground">{goodsReceipts.length}</p>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-4 space-y-1 shadow-2xs">
-          <p className="text-xs font-medium text-muted-foreground">Available PIs to Receive</p>
-          <p className="font-mono text-2xl font-bold text-foreground">{pendingPIs.length}</p>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-4 space-y-1 shadow-2xs">
-          <p className="text-xs font-medium text-muted-foreground">
-            Total Items Received (All-Time)
-          </p>
-          <p className="font-mono text-2xl font-bold text-success">
-            {goodsReceipts.reduce(
-              (sum, grn) => sum + grn.items.reduce((iSum, it) => iSum + it.receivedQty, 0),
-              0,
-            )}
-          </p>
-        </div>
-      </section>
-
-      {/* Search Bar */}
-      <section
-        aria-label="Search receivings"
-        className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <p className="text-sm font-semibold text-foreground">
-          Receiving History ({filteredReceipts.length})
-        </p>
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            value={overviewSearch}
-            onChange={(e) => setOverviewSearch(e.target.value)}
-            placeholder="Search by RCV no, PI no, vendor, or item..."
-            className="h-10 pl-10 text-sm bg-background"
-          />
-        </div>
-      </section>
-
-      {/* List of Goods Receipts */}
-      <section aria-label="Goods receipts list" className="space-y-3">
-        {filteredReceipts.map((rcv) => {
-          const isExpanded = expandedReceiptIds.has(rcv.id);
-          const totalUnitsInReceipt = rcv.items.reduce((sum, it) => sum + it.receivedQty, 0);
-
-          return (
-            <article
-              key={rcv.id}
-              className="rounded-lg border border-border bg-card shadow-2xs transition-all hover:border-border/80"
-            >
-              {/* Single-line Compact Header */}
-              <div className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
-                {/* Left group */}
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 min-w-0">
-                  <span className="font-mono text-sm font-bold text-foreground shrink-0">
-                    {rcv.grnNumber}
-                  </span>
-                  <span className="text-muted-foreground/40 hidden sm:inline select-none">·</span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {rcv.poNumbers.map((poNum) => (
-                      <span
-                        key={poNum}
-                        className="inline-flex items-center rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-xs font-semibold text-foreground"
-                      >
-                        {poNum}
-                      </span>
-                    ))}
-                  </div>
-                  <span className="text-muted-foreground/40 hidden sm:inline select-none">·</span>
-                  <p className="text-sm font-semibold text-foreground truncate max-w-[200px] sm:max-w-[280px]">
-                    {rcv.supplierNames.join(", ")}
-                  </p>
-                  <span className="text-xs text-muted-foreground hidden lg:inline">{rcv.date}</span>
-                </div>
-
-                {/* Right group */}
-                <div className="flex items-center gap-3 shrink-0 self-end sm:self-auto">
-                  <span className="text-xs font-mono font-medium text-muted-foreground">
-                    <strong className="text-success">{totalUnitsInReceipt}</strong> units (
-                    {rcv.items.length} {rcv.items.length === 1 ? "item" : "items"})
-                  </span>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => toggleReceiptExpanded(rcv.id)}
-                    aria-expanded={isExpanded}
-                    aria-label={isExpanded ? "Hide items list" : "See items list"}
-                    className="h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer flex items-center gap-1.5"
+      {/* Compact 1x1 Clickable Summary Metrics Bar */}
+      <section aria-label="Receiving statistics" className="border-b border-border pb-4 space-y-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 max-w-[820px]">
+          {kpiCards.map((card) => {
+            const isSelected = activeKpiFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() => toggleKpiFilter(card.key)}
+                aria-pressed={isSelected}
+                aria-label={`${card.label}: ${card.value}. Click to view details`}
+                className={`h-24 w-full rounded-lg border p-2.5 text-left flex flex-col justify-between transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isSelected
+                    ? "border-primary bg-primary/[0.04] ring-2 ring-primary/25 shadow-xs"
+                    : `${card.idleBorderClass} bg-card hover:border-foreground/30 hover:bg-muted/30 shadow-2xs`
+                }`}
+              >
+                <span className="text-[10px] font-semibold text-foreground/85 leading-tight line-clamp-2">
+                  {card.label}
+                </span>
+                <div className="space-y-0.5 min-w-0">
+                  <p
+                    className={`font-mono text-xl font-bold tabular-nums leading-none ${card.valueColorClass}`}
                   >
-                    <span>{isExpanded ? "Hide" : "See items"}</span>
-                    {isExpanded ? (
-                      <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                  </Button>
+                    {card.value}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground leading-none truncate">
+                    {isSelected ? "Active filter" : card.subtitle}
+                  </p>
                 </div>
-              </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-              {/* Collapsible Details */}
-              {isExpanded && (
-                <div className="border-t border-border/80 bg-muted/10 p-4 sm:px-5 sm:py-4 space-y-3">
-                  {rcv.notes && (
-                    <p className="text-xs text-muted-foreground italic">Note: {rcv.notes}</p>
-                  )}
-
-                  <div className="overflow-x-auto rounded-md border border-border bg-card">
-                    <table className="w-full text-left text-xs sm:text-sm">
-                      <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                        <tr>
-                          <th className="py-2.5 pl-3 pr-2 w-10">#</th>
-                          <th className="py-2.5 px-3">PI Number</th>
-                          <th className="py-2.5 px-3">Item</th>
-                          <th className="py-2.5 px-3 w-32">Code</th>
-                          <th className="py-2.5 px-3 w-28">Size / Unit</th>
-                          <th className="py-2.5 px-3 w-24 text-center">Ordered</th>
-                          <th className="py-2.5 px-3 text-right w-28 font-semibold text-foreground">
-                            Received Qty
-                          </th>
-                          <th className="py-2.5 pl-3 pr-4 text-right w-32 font-semibold text-foreground">
-                            Pending Balance
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {rcv.items.map((it, idx) => {
-                          const balanceInfo = calculateHistoryItemPendingBalance(
-                            it,
-                            goodsReceipts,
-                            purchaseOrders,
-                          );
-                          return (
-                            <tr key={it.id} className="text-xs">
-                              <td className="py-2.5 pl-3 pr-2 font-mono text-muted-foreground tabular-nums">
-                                {idx + 1}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
-                                {it.piNumber}
-                              </td>
-                              <td className="py-2.5 px-3 font-medium text-foreground">
-                                {it.itemName}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-muted-foreground">
-                                {it.code}
-                              </td>
-                              <td className="py-2.5 px-3 text-muted-foreground">
-                                {it.size || it.uom || "—"}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-mono tabular-nums text-muted-foreground">
-                                {balanceInfo.orderedQty}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-success">
-                                {it.receivedQty}
-                              </td>
-                              <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums">
-                                <span
-                                  className={
-                                    balanceInfo.pendingBalance === 0
-                                      ? "text-success"
-                                      : "text-amber-700"
-                                  }
-                                >
-                                  {balanceInfo.pendingBalance}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </article>
-          );
-        })}
-
-        {filteredReceipts.length === 0 && (
-          <div className="rounded-xl border border-border bg-card px-6 py-12 text-center space-y-3">
-            <ClipboardCheck
-              aria-hidden="true"
-              className="mx-auto size-10 text-muted-foreground/60"
-            />
-            <div className="space-y-1">
-              <p className="text-base font-semibold text-foreground">
-                {goodsReceipts.length === 0
-                  ? "No Goods Receipts created yet"
-                  : "No matching Goods Receipts"}
-              </p>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                {goodsReceipts.length === 0
-                  ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Requests (PI).'
-                  : "Try adjusting your search query."}
-              </p>
-            </div>
-            {goodsReceipts.length === 0 && (
+      {/* Drill-down / Search Bar */}
+      <section aria-label="Search receivings" className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <p className="text-sm font-semibold text-foreground">
+              {activeFilterSummary
+                ? activeFilterSummary
+                : `Receiving History (${displayedReceipts.length})`}
+            </p>
+            {(activeKpiFilter !== "all" || overviewSearch.trim() !== "") && (
               <Button
                 type="button"
-                onClick={openCreateReceiving}
-                className="h-10 px-5 text-xs font-semibold cursor-pointer"
+                variant="outline"
+                size="sm"
+                onClick={clearAllFilters}
+                className="h-7 px-2.5 text-xs font-medium cursor-pointer"
               >
-                <Plus className="size-4" aria-hidden="true" />
-                Create Receiving
+                <X className="size-3.5" aria-hidden="true" />
+                Clear filter · View all
               </Button>
             )}
           </div>
-        )}
+          <div className="relative w-full sm:max-w-xs">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              value={overviewSearch}
+              onChange={(e) => setOverviewSearch(e.target.value)}
+              placeholder="Search by RCV no, PI no, vendor, or item..."
+              className="h-10 pl-10 text-sm bg-background"
+            />
+          </div>
+        </div>
       </section>
+
+      {/* Drill-Down Detailed Table Views for Material / PI / Received Breakdown */}
+      {(activeKpiFilter === "available-pis" || activeKpiFilter === "pending-pis") && (
+        <section
+          aria-label="Pending Purchase Indents drill-down"
+          className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                {activeKpiFilter === "available-pis"
+                  ? "Available Purchase Indents (PIs) Ready for Receiving"
+                  : "Pending Purchase Indents (PIs) with Remaining Balance"}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Click Receive Now to launch Goods Receiving pre-loaded with a PI&rsquo;s remaining
+                items.
+              </p>
+            </div>
+            {onSwitchToPI && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onSwitchToPI}
+                className="h-8 px-3 text-xs cursor-pointer"
+              >
+                Open Purchase Requests
+              </Button>
+            )}
+          </div>
+
+          {pendingPIRows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                  <tr>
+                    <th className="py-2.5 pl-4 pr-3">PI Number</th>
+                    <th className="py-2.5 px-3">Vendor</th>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Pending Line Items</th>
+                    <th className="py-2.5 px-3 text-right">Ordered</th>
+                    <th className="py-2.5 px-3 text-right">Received</th>
+                    <th className="py-2.5 px-3 text-right">Pending Qty</th>
+                    <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {pendingPIRows.map((row) => {
+                    const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
+                    return (
+                      <tr key={row.piId} className="hover:bg-muted/20">
+                        <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
+                          {row.piNumber}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-foreground">
+                          {row.supplierName}
+                        </td>
+                        <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+                          {row.piDate}
+                        </td>
+                        <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+                          {row.piStatus}
+                        </td>
+                        <td className="py-3 px-3 text-xs text-muted-foreground">
+                          {row.pendingItems
+                            .map((it) => `${it.itemName} (${it.pendingQty})`)
+                            .join(", ")}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                          {row.orderedTotal}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-success">
+                          {row.receivedTotal}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-amber-700">
+                          {row.pendingTotal}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openCreateReceiving(sourcePO)}
+                            className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                          >
+                            <Plus className="size-3.5" aria-hidden="true" />
+                            Receive Now
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-6 py-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-foreground">
+                No pending Purchase Indents found
+              </p>
+              <p className="text-xs text-muted-foreground">
+                All existing Purchase Requests (PIs) have been fully received, or none match your
+                search.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeKpiFilter === "pending-material" && (
+        <section
+          aria-label="Pending Receiving Material drill-down"
+          className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Pending Receiving Material Breakdown
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Individual line items waiting to be received across open Purchase Indents (PIs).
+              </p>
+            </div>
+          </div>
+
+          {pendingMaterialRows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                  <tr>
+                    <th className="py-2.5 pl-4 pr-3">PI Number</th>
+                    <th className="py-2.5 px-3">Vendor</th>
+                    <th className="py-2.5 px-3">Item Description</th>
+                    <th className="py-2.5 px-3">Size / Unit</th>
+                    <th className="py-2.5 px-3 text-right">Ordered</th>
+                    <th className="py-2.5 px-3 text-right">Received</th>
+                    <th className="py-2.5 px-3 text-right">Pending Qty</th>
+                    <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {pendingMaterialRows.map((row) => {
+                    const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
+                    return (
+                      <tr key={`${row.piId}-${row.piItemId}`} className="hover:bg-muted/20">
+                        <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
+                          {row.piNumber}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-foreground">
+                          {row.supplierName}
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-medium text-foreground">{row.itemName}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground">{row.code}</p>
+                        </td>
+                        <td className="py-3 px-3 text-muted-foreground">
+                          {row.size || row.uom || "—"}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                          {row.orderedQty}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-success">
+                          {row.previouslyReceivedQty}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-amber-700">
+                          {row.pendingQty}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openCreateReceiving(sourcePO)}
+                            className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                          >
+                            <Plus className="size-3.5" aria-hidden="true" />
+                            Receive
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-6 py-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-foreground">No pending material waiting</p>
+              <p className="text-xs text-muted-foreground">
+                Every ordered item across open Purchase Indents has been fully received.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeKpiFilter === "received-items" && (
+        <section
+          aria-label="Total Items Received drill-down"
+          className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                All-Time Received Items Breakdown
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Line-by-line receiving log across all Goods Receipts (GRN). Click any GRN to inspect
+                its full receipt record.
+              </p>
+            </div>
+          </div>
+
+          {receivedItemRows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                  <tr>
+                    <th className="py-2.5 pl-4 pr-3">GRN No</th>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">PI Number</th>
+                    <th className="py-2.5 px-3">Item Description</th>
+                    <th className="py-2.5 px-3">Vendor / Target Party</th>
+                    <th className="py-2.5 px-3 text-right">Ordered</th>
+                    <th className="py-2.5 px-3 text-right">Received Qty</th>
+                    <th className="py-2.5 px-3 text-right">Pending Bal.</th>
+                    <th className="py-2.5 pl-3 pr-4 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {receivedItemRows.map((row) => (
+                    <tr key={`${row.receiptId}-${row.itemId}`} className="hover:bg-muted/20">
+                      <td className="py-2.5 pl-4 pr-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveKpiFilter("total-grns");
+                            setExpandedReceiptIds((prev) => {
+                              const next = new Set(prev);
+                              next.add(row.receiptId);
+                              return next;
+                            });
+                          }}
+                          className="font-mono font-bold text-primary hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {row.grnNumber}
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
+                        {row.date}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono font-semibold text-foreground whitespace-nowrap">
+                        {row.piNumber}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <p className="font-medium text-foreground">{row.itemName}</p>
+                        <p className="font-mono text-[11px] text-muted-foreground">{row.code}</p>
+                      </td>
+                      <td className="py-2.5 px-3 text-foreground">
+                        {row.supplierName}
+                        {row.receivingMode === "Direct Shipment" && row.targetPartyName
+                          ? ` → ${row.targetPartyName}`
+                          : ""}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                        {row.orderedQty}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-success whitespace-nowrap">
+                        {row.receivedQty}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                          row.pendingBalance === 0 ? "text-success" : "text-amber-700"
+                        }`}
+                      >
+                        {row.pendingBalance}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-4 text-right text-xs text-muted-foreground whitespace-nowrap">
+                        {row.approvalStatus}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-6 py-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-foreground">No received items found</p>
+              <p className="text-xs text-muted-foreground">
+                Record a Goods Receipt or clear your active search filter to view items.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeKpiFilter === "pending-approvals" && pendingApprovalPRs.length > 0 && (
+        <section
+          aria-label="Purchase Requests awaiting approval"
+          className="rounded-xl border border-blue-200/80 bg-card overflow-hidden shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-blue-50/50 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Purchase Requests (PI) Awaiting Approval ({pendingApprovalPRs.length})
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                These PRs are currently pending approval in the Purchase Requests module.
+              </p>
+            </div>
+            {onSwitchToPI && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onSwitchToPI}
+                className="h-8 px-3 text-xs font-medium cursor-pointer"
+              >
+                Review in Purchase Requests
+              </Button>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                <tr>
+                  <th className="py-2 pl-4 pr-3">PI Number</th>
+                  <th className="py-2 px-3">Vendor</th>
+                  <th className="py-2 px-3">Date</th>
+                  <th className="py-2 px-3 text-right">Line Items</th>
+                  <th className="py-2 pl-3 pr-4 text-right">Total Qty</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {pendingApprovalPRs.map((po) => (
+                  <tr key={po.id} className="hover:bg-muted/20">
+                    <td className="py-2.5 pl-4 pr-3 font-mono font-bold text-foreground">
+                      {po.poNumber}
+                    </td>
+                    <td className="py-2.5 px-3 font-medium text-foreground">{po.supplierName}</td>
+                    <td className="py-2.5 px-3 text-muted-foreground">{po.date}</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {po.items.length}
+                    </td>
+                    <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums">
+                      {po.items.reduce(
+                        (s, it) => s + Number(it.indentQty ?? it.expectedQty ?? 0),
+                        0,
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* List of Goods Receipts */}
+      {!isTableDrilldown && (
+        <section aria-label="Goods receipts list" className="space-y-3">
+          {displayedReceipts.map((rcv) => {
+            const isExpanded = expandedReceiptIds.has(rcv.id);
+            const isEditing = editingReceiptId === rcv.id;
+            const isAddingCreditNote = creditNoteReceiptId === rcv.id;
+            const isApproved = rcv.approvalStatus === "Approved";
+            const totalUnitsInReceipt = rcv.items.reduce((sum, it) => sum + it.receivedQty, 0);
+            const isDirectShipment = rcv.receivingMode === "Direct Shipment";
+            const creditNotes = rcv.creditNotes ?? [];
+
+            const hasEditErrors = isEditing
+              ? rcv.items.some((it) => {
+                  const val = Number(editedQtyMap[it.id] ?? it.receivedQty);
+                  const bounds = calculateEditableBoundsForReceiptItem(
+                    rcv.id,
+                    it,
+                    goodsReceipts,
+                    purchaseOrders,
+                  );
+                  return !Number.isFinite(val) || val < 0 || val > bounds.maxAllowedQty;
+                })
+              : false;
+
+            return (
+              <article
+                key={rcv.id}
+                className={`rounded-lg border bg-card shadow-2xs transition-all ${
+                  isEditing
+                    ? "border-primary/60 ring-1 ring-primary/20"
+                    : "border-border hover:border-border/80"
+                }`}
+              >
+                {/* Single-line Compact Header */}
+                <div className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
+                  {/* Left group */}
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+                    <span className="font-mono text-sm font-bold text-foreground shrink-0">
+                      {rcv.grnNumber}
+                    </span>
+                    <span className="text-muted-foreground/40 hidden sm:inline select-none">·</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {rcv.poNumbers.map((poNum) => (
+                        <span
+                          key={poNum}
+                          className="inline-flex items-center rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-xs font-semibold text-foreground"
+                        >
+                          {poNum}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="text-muted-foreground/40 hidden sm:inline select-none">·</span>
+                    <p className="text-sm font-semibold text-foreground truncate max-w-[180px] sm:max-w-[230px]">
+                      {rcv.supplierNames.join(", ")}
+                      {isDirectShipment && rcv.targetPartyName ? ` → ${rcv.targetPartyName}` : ""}
+                    </p>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
+                        isApproved
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                          : "border-amber-300 bg-amber-50 text-amber-800"
+                      }`}
+                      title={
+                        isApproved
+                          ? "Approved / Locked — quantities cannot be edited directly."
+                          : "Draft / Pending — received quantities can be adjusted before approval."
+                      }
+                    >
+                      {isApproved ? (
+                        <Lock className="size-3" aria-hidden="true" />
+                      ) : (
+                        <LockOpen className="size-3" aria-hidden="true" />
+                      )}
+                      {isApproved ? "Approved / Locked" : "Draft / Pending"}
+                    </span>
+                    {isDirectShipment && rcv.linkedSaleOrderNumber && rcv.linkedSaleOrderId && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSaleOrder?.(rcv.linkedSaleOrderId!)}
+                        className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Truck className="size-3" aria-hidden="true" />
+                        Direct Ship → {rcv.linkedSaleOrderNumber}
+                      </button>
+                    )}
+                    <span className="text-xs text-muted-foreground hidden lg:inline">
+                      {rcv.date}
+                    </span>
+                  </div>
+
+                  {/* Right group */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
+                    <span className="text-xs font-mono font-medium text-muted-foreground mr-1">
+                      <strong className="text-success">{totalUnitsInReceipt}</strong> units (
+                      {rcv.items.length} {rcv.items.length === 1 ? "item" : "items"})
+                    </span>
+
+                    {onUpdateReceivingQuantities && !isApproved && !isEditing && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isSaving}
+                        onClick={() => startEditingReceipt(rcv)}
+                        aria-label={`Edit quantities for ${rcv.grnNumber}`}
+                        className="h-8 px-2.5 text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Pencil className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Edit Qty</span>
+                      </Button>
+                    )}
+
+                    {!isApproved && onApproveReceipt && !isEditing && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isSaving}
+                        onClick={() => void onApproveReceipt(rcv.id)}
+                        aria-label={`Approve and lock ${rcv.grnNumber}`}
+                        className="h-8 px-3 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Approve &amp; Lock</span>
+                      </Button>
+                    )}
+
+                    {isApproved && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled
+                          aria-label={`Quantity editing locked for ${rcv.grnNumber}`}
+                          title="Approved GRN is locked. Use Credit / Shortage Note for post-approval shortages."
+                          className="h-8 px-2.5 text-xs font-medium opacity-60 cursor-not-allowed flex items-center gap-1.5"
+                        >
+                          <Lock className="size-3 shrink-0" aria-hidden="true" />
+                          <span>Locked</span>
+                        </Button>
+                        {onAddShortageCreditNote && !isAddingCreditNote && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isSaving}
+                            onClick={() => openCreditNotePanel(rcv)}
+                            aria-label={`Record credit or shortage note for ${rcv.grnNumber}`}
+                            className="h-8 px-2.5 text-xs font-medium text-blue-700 border-blue-200 bg-blue-50/70 hover:bg-blue-100 cursor-pointer flex items-center gap-1.5"
+                          >
+                            <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span>Credit / Shortage Note</span>
+                          </Button>
+                        )}
+                      </>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => toggleReceiptExpanded(rcv.id)}
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? "Hide items list" : "See items list"}
+                      className="h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span>{isExpanded ? "Hide" : "See items"}</span>
+                      {isExpanded ? (
+                        <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Collapsible Details */}
+                {isExpanded && (
+                  <div className="border-t border-border/80 bg-muted/10 p-4 sm:px-5 sm:py-4 space-y-3">
+                    {(rcv.notes || isDirectShipment || isApproved) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-3">
+                          {isApproved && (
+                            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-800">
+                              <Lock className="size-3.5" aria-hidden="true" />
+                              Approved / Locked GRN — quantities finalized
+                            </span>
+                          )}
+                          {isDirectShipment && (
+                            <span className="inline-flex items-center gap-1.5 font-medium text-blue-700">
+                              <Truck className="size-3.5" aria-hidden="true" />
+                              Direct Shipment to{" "}
+                              <strong className="text-foreground">{rcv.targetPartyName}</strong>
+                              {rcv.partyConfirmationNote
+                                ? ` · Confirmation: ${rcv.partyConfirmationNote}`
+                                : ""}
+                            </span>
+                          )}
+                          {rcv.notes && <span className="italic">Note: {rcv.notes}</span>}
+                        </div>
+                        {isDirectShipment && rcv.linkedSaleOrderNumber && rcv.linkedSaleOrderId && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onOpenSaleOrder?.(rcv.linkedSaleOrderId!)}
+                            className="h-7 px-2.5 text-xs font-semibold text-primary cursor-pointer"
+                          >
+                            <Receipt className="size-3" aria-hidden="true" />
+                            Open {rcv.linkedSaleOrderNumber}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {isEditing && !isApproved && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="space-y-1">
+                          <p className="text-xs font-semibold text-foreground">
+                            Adjusting Quantities for {rcv.grnNumber}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {isDirectShipment
+                              ? `Correct shortage or dispatch quantities below. Linked Sale Order ${
+                                  rcv.linkedSaleOrderNumber || ""
+                                } and PI pending balances will update automatically.`
+                              : "Correct shortage or received quantities below. Warehouse inventory stock and PI pending balances will update automatically."}
+                          </p>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
+                          <Input
+                            type="text"
+                            value={adjustmentNote}
+                            onChange={(e) => setAdjustmentNote(e.target.value)}
+                            placeholder="Shortage / adjustment note (optional)"
+                            aria-label="Shortage or adjustment note"
+                            className="h-8 w-full sm:w-64 text-xs bg-background"
+                          />
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={cancelEditingReceipt}
+                              disabled={isSaving}
+                              className="h-8 px-3 text-xs bg-background cursor-pointer"
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void saveEditedReceipt(rcv)}
+                              disabled={isSaving || hasEditErrors}
+                              className="h-8 px-3.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+                            >
+                              <Check className="size-3.5" aria-hidden="true" />
+                              {isSaving ? "Saving..." : "Save Adjustments"}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {isAddingCreditNote && isApproved && (
+                      <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-semibold text-foreground">
+                              Record Shortage / Credit Note for {rcv.grnNumber}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              This GRN is Approved &amp; Locked. Log a dedicated shortage credit
+                              note for post-approval discrepancies reported by the party.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid gap-2.5 sm:grid-cols-12 sm:items-end">
+                          <div className="sm:col-span-4 space-y-1">
+                            <label
+                              htmlFor={`cn-item-${rcv.id}`}
+                              className="text-[11px] font-medium text-foreground"
+                            >
+                              Item
+                            </label>
+                            <select
+                              id={`cn-item-${rcv.id}`}
+                              value={creditNoteItemId}
+                              onChange={(e) => setCreditNoteItemId(e.target.value)}
+                              className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                            >
+                              {rcv.items.map((it) => (
+                                <option key={it.id} value={it.id}>
+                                  {it.itemName} ({it.piNumber} · Recv: {it.receivedQty})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label
+                              htmlFor={`cn-qty-${rcv.id}`}
+                              className="text-[11px] font-medium text-foreground"
+                            >
+                              Shortage Qty
+                            </label>
+                            <Input
+                              id={`cn-qty-${rcv.id}`}
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={creditNoteQty}
+                              onChange={(e) => setCreditNoteQty(e.target.value)}
+                              className="h-8 text-xs font-mono bg-background"
+                            />
+                          </div>
+                          <div className="sm:col-span-4 space-y-1">
+                            <label
+                              htmlFor={`cn-reason-${rcv.id}`}
+                              className="text-[11px] font-medium text-foreground"
+                            >
+                              Shortage Reason / Credit Ref
+                            </label>
+                            <Input
+                              id={`cn-reason-${rcv.id}`}
+                              type="text"
+                              value={creditNoteReason}
+                              onChange={(e) => setCreditNoteReason(e.target.value)}
+                              placeholder="e.g. Party reported 2 units short in box"
+                              className="h-8 text-xs bg-background"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 flex items-center justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={cancelCreditNotePanel}
+                              disabled={isSaving}
+                              className="h-8 px-2.5 text-xs bg-background cursor-pointer"
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void submitCreditNote(rcv)}
+                              disabled={isSaving}
+                              className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                            >
+                              Save Note
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="overflow-x-auto rounded-md border border-border bg-card">
+                      <table className="w-full text-left text-xs sm:text-sm">
+                        <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                          <tr>
+                            <th className="py-2.5 pl-3 pr-2 w-10">#</th>
+                            <th className="py-2.5 px-3">PI Number</th>
+                            <th className="py-2.5 px-3">Item</th>
+                            <th className="py-2.5 px-3 w-32">Code</th>
+                            <th className="py-2.5 px-3 w-28">Size / Unit</th>
+                            <th className="py-2.5 px-3 w-24 text-center">Ordered</th>
+                            <th
+                              className={`py-2.5 px-3 font-semibold text-foreground ${
+                                isEditing ? "w-52 text-center" : "w-28 text-right"
+                              }`}
+                            >
+                              Received Qty
+                            </th>
+                            <th className="py-2.5 pl-3 pr-4 text-right w-32 font-semibold text-foreground">
+                              Pending Balance
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {rcv.items.map((it, idx) => {
+                            const balanceInfo = calculateHistoryItemPendingBalance(
+                              it,
+                              goodsReceipts,
+                              purchaseOrders,
+                            );
+                            const editBounds = isEditing
+                              ? calculateEditableBoundsForReceiptItem(
+                                  rcv.id,
+                                  it,
+                                  goodsReceipts,
+                                  purchaseOrders,
+                                )
+                              : null;
+                            const draftRaw = isEditing
+                              ? (editedQtyMap[it.id] ?? String(it.receivedQty))
+                              : String(it.receivedQty);
+                            const draftNum = Number(draftRaw);
+                            const isInvalidDraft =
+                              isEditing &&
+                              editBounds !== null &&
+                              (!Number.isFinite(draftNum) ||
+                                draftNum < 0 ||
+                                draftNum > editBounds.maxAllowedQty);
+                            const livePendingBalance =
+                              isEditing && editBounds !== null
+                                ? Math.max(
+                                    0,
+                                    editBounds.orderedQty -
+                                      (editBounds.otherReceiptsQty +
+                                        (Number.isFinite(draftNum) && draftNum >= 0
+                                          ? draftNum
+                                          : 0)),
+                                  )
+                                : balanceInfo.pendingBalance;
+
+                            return (
+                              <tr key={it.id} className="text-xs">
+                                <td className="py-2.5 pl-3 pr-2 font-mono text-muted-foreground tabular-nums">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
+                                  {it.piNumber}
+                                </td>
+                                <td className="py-2.5 px-3 font-medium text-foreground">
+                                  {it.itemName}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono text-muted-foreground">
+                                  {it.code}
+                                </td>
+                                <td className="py-2.5 px-3 text-muted-foreground">
+                                  {it.size || it.uom || "—"}
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono tabular-nums text-muted-foreground">
+                                  {balanceInfo.orderedQty}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-success">
+                                  {isEditing && editBounds ? (
+                                    <div className="flex flex-col items-center gap-1">
+                                      <div className="flex items-center justify-center gap-1">
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="icon"
+                                          aria-label={`Decrease quantity for ${it.itemName}`}
+                                          disabled={!Number.isFinite(draftNum) || draftNum <= 0}
+                                          onClick={() =>
+                                            setEditedQtyMap((prev) => ({
+                                              ...prev,
+                                              [it.id]: String(Math.max(0, (draftNum || 0) - 1)),
+                                            }))
+                                          }
+                                          className="size-7 cursor-pointer"
+                                        >
+                                          <Minus className="size-3" aria-hidden="true" />
+                                        </Button>
+                                        <Input
+                                          type="number"
+                                          min="0"
+                                          max={editBounds.maxAllowedQty}
+                                          step="1"
+                                          aria-label={`Adjusted quantity for ${it.itemName}`}
+                                          value={draftRaw}
+                                          onChange={(e) =>
+                                            setEditedQtyMap((prev) => ({
+                                              ...prev,
+                                              [it.id]: e.target.value,
+                                            }))
+                                          }
+                                          className={`h-7 w-20 text-center font-mono text-xs font-semibold bg-background ${
+                                            isInvalidDraft
+                                              ? "border-destructive text-destructive"
+                                              : "text-foreground"
+                                          }`}
+                                        />
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="icon"
+                                          aria-label={`Increase quantity for ${it.itemName}`}
+                                          disabled={
+                                            Number.isFinite(draftNum) &&
+                                            draftNum >= editBounds.maxAllowedQty
+                                          }
+                                          onClick={() =>
+                                            setEditedQtyMap((prev) => ({
+                                              ...prev,
+                                              [it.id]: String(
+                                                Math.min(
+                                                  editBounds.maxAllowedQty,
+                                                  (draftNum || 0) + 1,
+                                                ),
+                                              ),
+                                            }))
+                                          }
+                                          className="size-7 cursor-pointer"
+                                        >
+                                          <Plus className="size-3" aria-hidden="true" />
+                                        </Button>
+                                      </div>
+                                      <span
+                                        className={`text-[10px] font-mono ${
+                                          isInvalidDraft
+                                            ? "text-destructive font-semibold"
+                                            : "text-muted-foreground"
+                                        }`}
+                                      >
+                                        {isInvalidDraft
+                                          ? `Max allowed: ${editBounds.maxAllowedQty}`
+                                          : `Orig ${it.receivedQty} · Max ${editBounds.maxAllowedQty}`}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    it.receivedQty
+                                  )}
+                                </td>
+                                <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums">
+                                  <span
+                                    className={
+                                      livePendingBalance === 0 ? "text-success" : "text-amber-700"
+                                    }
+                                  >
+                                    {livePendingBalance}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {creditNotes.length > 0 && (
+                      <div className="rounded-md border border-blue-200/80 bg-blue-50/40 p-3 space-y-2">
+                        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <FileText className="size-3.5 text-blue-700" aria-hidden="true" />
+                          Logged Shortage / Credit Notes ({creditNotes.length})
+                        </p>
+                        <div className="divide-y divide-blue-100 text-xs">
+                          {creditNotes.map((cn) => (
+                            <div
+                              key={cn.id}
+                              className="py-1.5 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-semibold text-blue-800">
+                                  {cn.creditNoteNumber}
+                                </span>
+                                <span className="text-muted-foreground">·</span>
+                                <span className="font-medium text-foreground">{cn.itemName}</span>
+                                <span className="font-mono text-muted-foreground">
+                                  ({cn.piNumber})
+                                </span>
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
+                                  Short: {cn.shortageQty}
+                                </span>
+                              </div>
+                              <span className="text-muted-foreground">
+                                {cn.reason} · {cn.date}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+
+          {displayedReceipts.length === 0 && (
+            <div className="rounded-xl border border-border bg-card px-6 py-12 text-center space-y-3">
+              <ClipboardCheck
+                aria-hidden="true"
+                className="mx-auto size-10 text-muted-foreground/60"
+              />
+              <div className="space-y-1">
+                <p className="text-base font-semibold text-foreground">
+                  {activeKpiFilter === "pending-approvals"
+                    ? "No Goods Receipts awaiting approval"
+                    : goodsReceipts.length === 0
+                      ? "No Goods Receipts created yet"
+                      : "No matching Goods Receipts"}
+                </p>
+                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                  {activeKpiFilter === "pending-approvals"
+                    ? "All recorded Goods Receipts are currently Approved & Locked."
+                    : goodsReceipts.length === 0
+                      ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Requests (PI).'
+                      : "Try adjusting your search query."}
+                </p>
+              </div>
+              {activeKpiFilter !== "all" || overviewSearch.trim() !== "" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={clearAllFilters}
+                  className="h-9 px-4 text-xs font-medium cursor-pointer"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                  View All Goods Receipts
+                </Button>
+              ) : (
+                goodsReceipts.length === 0 && (
+                  <Button
+                    type="button"
+                    onClick={() => openCreateReceiving()}
+                    className="h-10 px-5 text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="size-4" aria-hidden="true" />
+                    Create Receiving
+                  </Button>
+                )
+              )}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

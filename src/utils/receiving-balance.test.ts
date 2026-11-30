@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  calculateEditableBoundsForReceiptItem,
   calculateHistoryItemPendingBalance,
   calculatePendingBalanceAfterCurrent,
   calculatePreviouslyReceivedQty,
+  calculateReceivingDashboardKPIs,
   clampReceivedQty,
   getPendingItemsForPI,
+  getPendingPIRows,
+  getPendingReceivingMaterialRows,
+  getReceivedItemBreakdownRows,
   isPIPendingReceiving,
   type PurchaseOrderLike,
   type ReceiptRecordLike,
@@ -185,4 +190,192 @@ test("treats Completed / Fully Received PO status as not pending", () => {
     status: "Completed / Fully Received",
   };
   assert.equal(isPIPendingReceiving(completedPO, []), false);
+});
+
+test("calculateEditableBoundsForReceiptItem caps edits to ordered minus other receipts", () => {
+  const receipts: ReceiptRecordLike[] = [
+    {
+      id: "grn-1",
+      items: [
+        {
+          id: "r-1",
+          piNumber: "PI-101",
+          piItemId: "item-a",
+          itemName: "MUDA BOARD",
+          code: "ITM-001",
+          orderedQty: 100,
+          receivedQty: 60,
+        },
+      ],
+    },
+    {
+      id: "grn-2",
+      items: [
+        {
+          id: "r-2",
+          piNumber: "PI-101",
+          piItemId: "item-a",
+          itemName: "MUDA BOARD",
+          code: "ITM-001",
+          orderedQty: 100,
+          receivedQty: 25,
+        },
+      ],
+    },
+  ];
+
+  const bounds = calculateEditableBoundsForReceiptItem("grn-1", receipts[0]!.items[0]!, receipts, [
+    samplePO,
+  ]);
+  assert.equal(bounds.orderedQty, 100);
+  assert.equal(bounds.otherReceiptsQty, 25);
+  assert.equal(bounds.maxAllowedQty, 75);
+});
+
+test("calculateReceivingDashboardKPIs computes pending materials, pending PIs, and pending approvals dynamically", () => {
+  const po1: PurchaseOrderLike = {
+    ...samplePO,
+    id: "po-1",
+    poNumber: "PI-101",
+    status: "Sent to Vendor",
+  };
+  const po2: PurchaseOrderLike = {
+    id: "po-2",
+    poNumber: "PI-102",
+    supplierName: "Acme",
+    date: "2026-11-30",
+    status: "Purchase Request Created",
+    items: [{ id: "item-c", itemName: "TAPE", code: "ITM-003", expectedQty: 40, indentQty: 40 }],
+  };
+  const po3Completed: PurchaseOrderLike = {
+    id: "po-3",
+    poNumber: "PI-103",
+    supplierName: "Acme",
+    date: "2026-11-30",
+    status: "Completed / Fully Received",
+    items: [{ id: "item-d", itemName: "GLUE", code: "ITM-004", expectedQty: 10, indentQty: 10 }],
+  };
+
+  const receipts = [
+    {
+      id: "grn-1",
+      approvalStatus: "Pending Approval",
+      items: [
+        {
+          id: "r-1",
+          piNumber: "PI-101",
+          piItemId: "item-a",
+          itemName: "MUDA BOARD",
+          code: "ITM-001",
+          orderedQty: 100,
+          receivedQty: 60,
+        },
+        {
+          id: "r-2",
+          piNumber: "PI-101",
+          piItemId: "item-b",
+          itemName: "MAGNET",
+          code: "ITM-002",
+          orderedQty: 50,
+          receivedQty: 50,
+        },
+      ],
+    },
+    {
+      id: "grn-2",
+      approvalStatus: "Approved",
+      items: [
+        {
+          id: "r-3",
+          piNumber: "PI-103",
+          piItemId: "item-d",
+          itemName: "GLUE",
+          code: "ITM-004",
+          orderedQty: 10,
+          receivedQty: 10,
+        },
+      ],
+    },
+  ];
+
+  const kpis = calculateReceivingDashboardKPIs([po1, po2, po3Completed], receipts);
+  assert.equal(kpis.totalReceiptsCount, 2);
+  assert.equal(kpis.availablePIsCount, 2);
+  assert.equal(kpis.pendingPIsCount, 2);
+  assert.equal(kpis.pendingMaterialUnits, 80); // 40 remaining on PI-101 item-a + 40 on PI-102 item-c
+  assert.equal(kpis.pendingMaterialLines, 2);
+  assert.equal(kpis.totalReceivedUnits, 120); // 60 + 50 + 10
+  assert.equal(kpis.pendingReceiptApprovalsCount, 1); // grn-1 is Pending Approval
+  assert.equal(kpis.pendingPRApprovalsCount, 1); // po-2 is Purchase Request Created
+});
+
+test("drill-down helpers return consistent rows matching KPI counts", () => {
+  const po1: PurchaseOrderLike = {
+    ...samplePO,
+    id: "po-1",
+    poNumber: "PI-101",
+    status: "Sent to Vendor",
+  };
+  const po2: PurchaseOrderLike = {
+    id: "po-2",
+    poNumber: "PI-102",
+    supplierName: "Acme",
+    date: "2026-11-30",
+    status: "Purchase Request Created",
+    items: [{ id: "item-c", itemName: "TAPE", code: "ITM-003", expectedQty: 40, indentQty: 40 }],
+  };
+
+  const receipts = [
+    {
+      id: "grn-1",
+      grnNumber: "RCV-001",
+      date: "2026-11-30",
+      approvalStatus: "Pending Approval",
+      receivingMode: "Warehouse",
+      items: [
+        {
+          id: "r-1",
+          piNumber: "PI-101",
+          piItemId: "item-a",
+          supplierName: "Acme Packaging",
+          itemName: "MUDA BOARD",
+          code: "ITM-001",
+          orderedQty: 100,
+          receivedQty: 60,
+        },
+        {
+          id: "r-2",
+          piNumber: "PI-101",
+          piItemId: "item-b",
+          supplierName: "Acme Packaging",
+          itemName: "ADHESIVE TAPE",
+          code: "ITM-002",
+          orderedQty: 50,
+          receivedQty: 50,
+        },
+      ],
+    },
+  ];
+
+  const kpis = calculateReceivingDashboardKPIs([po1, po2], receipts);
+  const materialRows = getPendingReceivingMaterialRows([po1, po2], receipts);
+  const piRows = getPendingPIRows([po1, po2], receipts);
+  const receivedRows = getReceivedItemBreakdownRows(receipts, [po1, po2]);
+
+  assert.equal(materialRows.length, kpis.pendingMaterialLines);
+  assert.equal(
+    materialRows.reduce((s, r) => s + r.pendingQty, 0),
+    kpis.pendingMaterialUnits,
+  );
+  assert.equal(piRows.length, kpis.pendingPIsCount);
+  assert.equal(piRows[0]?.orderedTotal, 150);
+  assert.equal(piRows[0]?.receivedTotal, 110);
+  assert.equal(piRows[0]?.pendingTotal, 40);
+  assert.equal(receivedRows.length, 2);
+  assert.equal(
+    receivedRows.reduce((s, r) => s + r.receivedQty, 0),
+    kpis.totalReceivedUnits,
+  );
+  assert.equal(receivedRows[0]?.pendingBalance, 40);
+  assert.equal(receivedRows[1]?.pendingBalance, 0);
 });

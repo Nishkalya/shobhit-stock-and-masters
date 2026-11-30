@@ -9,8 +9,12 @@ import {
   ChevronsUpDown,
   ClipboardCheck,
   FileDown,
+  Lock,
+  LockOpen,
   Minus,
+  Pencil,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   X,
@@ -26,8 +30,19 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { getPurchaseRequestLockState } from "@/utils/procurement-lock";
+import type { ReceiptRecordLike } from "@/utils/receiving-balance";
+import type { SaleOrder } from "@/utils/sale-orders";
 
 export type ProcurementStatus =
   "Purchase Request Created" | "Approved" | "Sent to Vendor" | "Completed / Fully Received";
@@ -90,6 +105,21 @@ const STATUS_META: Record<
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function toIsoDate(displayOrIso: string): string {
+  const trimmed = displayOrIso.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    const yyyy = parsed.getFullYear();
+    const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+    const dd = String(parsed.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return todayIso();
 }
 
 function formatDisplayDate(isoOrText: string): string {
@@ -289,15 +319,23 @@ type IndentDraftRow = {
 
 export function ProcurementWorkflow({
   purchaseOrders,
+  goodsReceipts,
+  saleOrders,
   supplierOptions,
   itemOptions,
   isSaving,
   onCreateIndent,
+  onUpdateIndent,
   onApproveOrder,
+  onReopenOrder,
   onSendToVendor,
   onSwitchToReceiving,
 }: {
   purchaseOrders: PurchaseOrder[];
+  goodsReceipts: Array<
+    ReceiptRecordLike & { grnNumber?: string | undefined; poNumbers?: string[] | undefined }
+  >;
+  saleOrders: SaleOrder[];
   supplierOptions: SupplierMasterOption[];
   itemOptions: ItemMasterOption[];
   isSaving: boolean;
@@ -307,7 +345,16 @@ export function ProcurementWorkflow({
     date: string;
     items: POItem[];
   }) => Promise<boolean>;
+  onUpdateIndent: (
+    orderId: string,
+    payload: {
+      supplierName: string;
+      date: string;
+      items: POItem[];
+    },
+  ) => Promise<boolean>;
   onApproveOrder: (orderId: string) => Promise<boolean>;
+  onReopenOrder: (orderId: string, authorizedByRole: boolean) => Promise<boolean>;
   onSendToVendor: (orderId: string) => Promise<boolean>;
   onSwitchToReceiving?: () => void;
 }) {
@@ -315,6 +362,10 @@ export function ProcurementWorkflow({
   const [searchQuery, setSearchQuery] = useState("");
   const [sendingOrderId, setSendingOrderId] = useState<string | null>(null);
   const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
+
+  // Reopen authorization dialog
+  const [reopenTargetOrder, setReopenTargetOrder] = useState<PurchaseOrder | null>(null);
+  const [reopenRoleConfirmed, setReopenRoleConfirmed] = useState(false);
 
   function toggleOrderExpanded(orderId: string) {
     setExpandedOrderIds((prev) => {
@@ -328,8 +379,9 @@ export function ProcurementWorkflow({
     });
   }
 
-  // Full-page Create New Indent view
+  // Full-page Create / Edit Indent view
   const [indentPageOpen, setIndentPageOpen] = useState(false);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [indentNumber, setIndentNumber] = useState("");
   const [indentSupplier, setIndentSupplier] = useState("");
   const [indentDate, setIndentDate] = useState(todayIso);
@@ -475,10 +527,47 @@ export function ProcurementWorkflow({
   }
 
   function openNewIndentPage() {
+    setEditingOrderId(null);
     setIndentNumber(getNextPurchaseRequestNumber(purchaseOrders));
     setIndentSupplier("");
     setIndentDate(todayIso());
     setIndentRows([]);
+    setVendorSearch("");
+    setVendorPopoverOpen(false);
+    setItemPickerSearch("");
+    setItemPickerOpen(false);
+    setIndentPageOpen(true);
+  }
+
+  function openEditIndentPage(order: PurchaseOrder) {
+    const lockState = getPurchaseRequestLockState(order, goodsReceipts, saleOrders);
+    if (!lockState.isEditable) {
+      toast.error(lockState.reason);
+      return;
+    }
+
+    setEditingOrderId(order.id);
+    setIndentNumber(order.poNumber);
+    setIndentSupplier(order.supplierName);
+    setIndentDate(toIsoDate(order.date));
+    setIndentRows(
+      order.items.map((item) => {
+        const matchedMaster = itemOptions.find(
+          (m) =>
+            (item.code && m.code.trim().toLowerCase() === item.code.trim().toLowerCase()) ||
+            m.name.trim().toLowerCase() === item.itemName.trim().toLowerCase(),
+        );
+        return {
+          id: item.id || globalThis.crypto.randomUUID(),
+          masterId: matchedMaster?.id ?? "",
+          itemName: item.itemName,
+          code: item.code,
+          indentSize: item.indentSize || item.uom || "—",
+          uom: item.uom || "—",
+          indentQty: String(Math.max(1, Number(item.indentQty ?? item.expectedQty ?? 1))),
+        };
+      }),
+    );
     setVendorSearch("");
     setVendorPopoverOpen(false);
     setItemPickerSearch("");
@@ -527,6 +616,19 @@ export function ProcurementWorkflow({
       return;
     }
 
+    if (editingOrderId) {
+      const ok = await onUpdateIndent(editingOrderId, {
+        supplierName: cleanSupplier,
+        date: formatDisplayDate(indentDate),
+        items: parsedItems,
+      });
+      if (ok) {
+        setEditingOrderId(null);
+        setIndentPageOpen(false);
+      }
+      return;
+    }
+
     const finalPiNumber = cleanNumber || getNextPurchaseRequestNumber(purchaseOrders);
     const ok = await onCreateIndent({
       indentNumber: finalPiNumber,
@@ -571,6 +673,7 @@ export function ProcurementWorkflow({
     const hasExactItemMatch = itemOptions.some(
       (i) => i.name.toLowerCase() === trimmedItemSearch.toLowerCase(),
     );
+    const isEditing = Boolean(editingOrderId);
 
     return (
       <div className="space-y-6">
@@ -579,7 +682,10 @@ export function ProcurementWorkflow({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setIndentPageOpen(false)}
+              onClick={() => {
+                setEditingOrderId(null);
+                setIndentPageOpen(false);
+              }}
               className="-ml-3 h-9 px-3 text-sm font-medium text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
@@ -590,11 +696,14 @@ export function ProcurementWorkflow({
                 Workspace / Procurement / Purchase Request (PI)
               </p>
               <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
-                Create New Purchase Request
+                {isEditing
+                  ? `Edit Purchase Request (${indentNumber})`
+                  : "Create New Purchase Request"}
               </h1>
               <p className="mt-1.5 text-sm text-muted-foreground">
-                Create a Purchase Request (PI) for your vendor. Once created, click &ldquo;Send to
-                Vendor&rdquo; to generate and download the Purchase Request PDF.
+                {isEditing
+                  ? "Update vendor, date, line items, or quantities while this Purchase Request is Pending Approval."
+                  : "Create a Purchase Request (PI) for your vendor. Once approved, line items and quantities are locked."}
               </p>
             </div>
           </div>
@@ -1009,7 +1118,10 @@ export function ProcurementWorkflow({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setIndentPageOpen(false)}
+              onClick={() => {
+                setEditingOrderId(null);
+                setIndentPageOpen(false);
+              }}
               className="h-11 px-6 text-sm font-medium cursor-pointer"
             >
               Cancel
@@ -1020,7 +1132,7 @@ export function ProcurementWorkflow({
               className="h-11 px-7 text-sm font-semibold cursor-pointer"
             >
               <Check className="size-4" aria-hidden="true" />
-              {isSaving ? "Creating..." : "Create Purchase Request"}
+              {isSaving ? "Saving..." : isEditing ? "Save Changes" : "Create Purchase Request"}
             </Button>
           </div>
         </form>
@@ -1074,21 +1186,24 @@ export function ProcurementWorkflow({
           {(
             [
               {
+                value: "Purchase Request Created" as StatusFilter,
+                label: `PI Create (${counts.created})`,
+              },
+              {
+                value: "Approved" as StatusFilter,
+                label: `Approval (${counts.approved})`,
+              },
+              {
+                value: "Sent to Vendor" as StatusFilter,
+                label: `Sending Vendor (${counts.sent})`,
+              },
+              {
                 value: "All" as StatusFilter,
                 label: `All Purchase Requests (${purchaseOrders.length})`,
               },
               {
-                value: "Purchase Request Created" as StatusFilter,
-                label: `PI Created (${counts.created})`,
-              },
-              {
-                value: "Approved" as StatusFilter,
-                label: `Approved (${counts.approved})`,
-              },
-              { value: "Sent to Vendor" as StatusFilter, label: `Sent to Vendor (${counts.sent})` },
-              {
                 value: "Completed / Fully Received" as StatusFilter,
-                label: `Completed (${counts.completed})`,
+                label: `Complete (${counts.completed})`,
               },
             ] as const
           ).map((tab) => (
@@ -1097,7 +1212,7 @@ export function ProcurementWorkflow({
               type="button"
               variant={statusFilter === tab.value ? "default" : "outline"}
               onClick={() => setStatusFilter(tab.value)}
-              className="h-10 px-4 text-sm font-medium cursor-pointer"
+              className="h-10 px-4 text-sm font-medium whitespace-nowrap cursor-pointer"
             >
               {tab.label}
             </Button>
@@ -1123,6 +1238,7 @@ export function ProcurementWorkflow({
       <section aria-label="Purchase Requests list" className="space-y-2.5">
         {filteredOrders.map((order) => {
           const meta = STATUS_META[order.status];
+          const lockState = getPurchaseRequestLockState(order, goodsReceipts, saleOrders);
           const isSendingThis = sendingOrderId === order.id;
           const isExpanded = expandedOrderIds.has(order.id);
           const totalQty = order.items.reduce(
@@ -1137,13 +1253,13 @@ export function ProcurementWorkflow({
             >
               {/* Single-line Compact Header */}
               <div className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3">
-                {/* Left group: PI Number, Vendor Name, Status badge */}
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 min-w-0">
+                {/* Left group: PI Number, Vendor Name, Status & Lock badges */}
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
                   <span className="font-mono text-sm font-bold text-foreground shrink-0">
                     {order.poNumber}
                   </span>
                   <span className="text-muted-foreground/40 hidden sm:inline select-none">·</span>
-                  <h2 className="text-sm font-semibold text-foreground truncate max-w-[180px] sm:max-w-[260px] md:max-w-[320px]">
+                  <h2 className="text-sm font-semibold text-foreground truncate max-w-[180px] sm:max-w-[240px]">
                     {order.supplierName}
                   </h2>
                   <span
@@ -1151,13 +1267,56 @@ export function ProcurementWorkflow({
                   >
                     {order.status}
                   </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
+                      lockState.isEditable
+                        ? "border-amber-300 bg-amber-50 text-amber-800"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    }`}
+                    title={lockState.reason}
+                  >
+                    {lockState.isEditable ? (
+                      <LockOpen className="size-3" aria-hidden="true" />
+                    ) : (
+                      <Lock className="size-3" aria-hidden="true" />
+                    )}
+                    {lockState.badgeLabel}
+                  </span>
                   <span className="text-xs text-muted-foreground hidden lg:inline">
                     {order.date}
                   </span>
                 </div>
 
-                {/* Right group: Action Button (Approve / Send to Vendor) + See more / Chevron toggle */}
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                {/* Right group: Edit / Lock + Approve / Send to Vendor + Reopen + See more */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
+                  {lockState.isEditable ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isSaving}
+                      onClick={() => openEditIndentPage(order)}
+                      aria-label={`Edit PR ${order.poNumber}`}
+                      className="h-8 px-2.5 text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Pencil className="size-3.5" aria-hidden="true" />
+                      Edit PR
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      aria-label={`Editing locked for ${order.poNumber}`}
+                      title={lockState.reason}
+                      className="h-8 px-2.5 text-xs font-medium opacity-60 cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      <Lock className="size-3" aria-hidden="true" />
+                      Locked
+                    </Button>
+                  )}
+
                   {order.status === "Purchase Request Created" && (
                     <Button
                       type="button"
@@ -1182,6 +1341,25 @@ export function ProcurementWorkflow({
                     >
                       <FileDown className="size-3.5" aria-hidden="true" />
                       {isSendingThis ? "Generating PDF..." : "Send to Vendor"}
+                    </Button>
+                  )}
+
+                  {lockState.canReopen && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isSaving}
+                      onClick={() => {
+                        setReopenRoleConfirmed(false);
+                        setReopenTargetOrder(order);
+                      }}
+                      aria-label={`Reopen ${order.poNumber}`}
+                      title="Reopen approved PR for editing (Authorized Role)"
+                      className="h-8 px-2.5 text-xs font-medium text-amber-800 border-amber-300 bg-amber-50/70 hover:bg-amber-100 cursor-pointer flex items-center gap-1"
+                    >
+                      <RotateCcw className="size-3" aria-hidden="true" />
+                      Reopen
                     </Button>
                   )}
 
@@ -1213,8 +1391,17 @@ export function ProcurementWorkflow({
 
               {/* Collapsible Itemized Details (Hidden by default) */}
               {isExpanded && (
-                <div className="border-t border-border/80 bg-muted/10 p-4 sm:px-5 sm:py-4">
-                  <div className="mb-2.5 flex items-center justify-between text-xs text-muted-foreground">
+                <div className="border-t border-border/80 bg-muted/10 p-4 sm:px-5 sm:py-4 space-y-3">
+                  {!lockState.isEditable && (
+                    <div className="rounded-md border border-border bg-card px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                        <Lock className="size-3.5 text-emerald-700" aria-hidden="true" />
+                        {lockState.reason}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span className="font-semibold text-foreground">
                       Itemized Items ({order.items.length}{" "}
                       {order.items.length === 1 ? "item" : "items"})
@@ -1291,6 +1478,77 @@ export function ProcurementWorkflow({
           </div>
         )}
       </section>
+
+      {/* Authorized Role Confirmation Dialog to Reopen an Approved PR */}
+      <Dialog
+        open={Boolean(reopenTargetOrder)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReopenTargetOrder(null);
+            setReopenRoleConfirmed(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reopen Approved Purchase Request</DialogTitle>
+            <DialogDescription>
+              Reopening{" "}
+              <strong className="font-mono text-foreground">{reopenTargetOrder?.poNumber}</strong>{" "}
+              returns its status to <strong>Purchase Request Created (Pending Approval)</strong> so
+              line items and quantities can be edited again.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 space-y-2.5">
+            <p className="font-medium">
+              Authorized Role Verification Required (Procurement Manager / Admin)
+            </p>
+            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={reopenRoleConfirmed}
+                onChange={(e) => setReopenRoleConfirmed(e.target.checked)}
+                className="mt-0.5 size-4 rounded border-border accent-primary cursor-pointer"
+              />
+              <span className="text-foreground leading-snug">
+                I confirm I am acting as an authorized Procurement Manager / Admin to unlock and
+                reopen this Purchase Request.
+              </span>
+            </label>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setReopenTargetOrder(null);
+                setReopenRoleConfirmed(false);
+              }}
+              className="cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!reopenRoleConfirmed || isSaving}
+              onClick={async () => {
+                if (!reopenTargetOrder) return;
+                const ok = await onReopenOrder(reopenTargetOrder.id, reopenRoleConfirmed);
+                if (ok) {
+                  setReopenTargetOrder(null);
+                  setReopenRoleConfirmed(false);
+                }
+              }}
+              className="cursor-pointer"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              {isSaving ? "Reopening..." : "Confirm & Reopen PR"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

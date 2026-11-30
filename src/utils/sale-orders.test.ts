@@ -1,0 +1,507 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildLinkedSaleOrderFromDirectShipment,
+  canEditGoodsReceiptQuantities,
+  getAvailableStockForItem,
+  getEligiblePIsForSaleOrder,
+  getNextCreditNoteNumber,
+  getNextSaleOrderNumber,
+  mergeSaleOrdersWithReceipts,
+  parseReceiptNotes,
+  serializeReceiptNotes,
+  syncLinkedSaleOrderWithAdjustedReceipt,
+  validateDirectShipmentReceipt,
+  validateSaleOrderDraft,
+  type SaleOrder,
+} from "./sale-orders";
+
+test("getNextSaleOrderNumber increments sequentially from SO-101", () => {
+  assert.equal(getNextSaleOrderNumber([]), "SO-101");
+  assert.equal(getNextSaleOrderNumber([{ soNumber: "SO-101" }, { soNumber: "SO-105" }]), "SO-106");
+});
+
+test("serializeReceiptNotes and parseReceiptNotes round-trip Direct Shipment metadata cleanly", () => {
+  const serialized = serializeReceiptNotes("RCV-004", "Challan: DC-12 · Urgent delivery", {
+    mode: "Direct Shipment",
+    targetPartyId: "pty-99",
+    targetPartyName: "Shree Ganesh Enterprises",
+    partyConfirmationNote: "Confirmed by Mr. Sharma on phone",
+    linkedSaleOrderId: "so-uuid-1",
+    linkedSaleOrderNumber: "SO-101",
+  });
+
+  const parsed = parseReceiptNotes(serialized, "fallback");
+  assert.equal(parsed.grnNumber, "RCV-004");
+  assert.equal(parsed.receivingMode, "Direct Shipment");
+  assert.equal(parsed.targetPartyId, "pty-99");
+  assert.equal(parsed.targetPartyName, "Shree Ganesh Enterprises");
+  assert.equal(parsed.partyConfirmationNote, "Confirmed by Mr. Sharma on phone");
+  assert.equal(parsed.linkedSaleOrderId, "so-uuid-1");
+  assert.equal(parsed.linkedSaleOrderNumber, "SO-101");
+  assert.equal(parsed.displayNotes, "Challan: DC-12 · Urgent delivery");
+});
+
+test("parseReceiptNotes defaults legacy receipts to Warehouse mode", () => {
+  const parsed = parseReceiptNotes("GRN: RCV-001 · Vehicle MH-04", "abc12345");
+  assert.equal(parsed.grnNumber, "RCV-001");
+  assert.equal(parsed.receivingMode, "Warehouse");
+  assert.equal(parsed.displayNotes, "Vehicle MH-04");
+  assert.equal(parsed.linkedSaleOrderNumber, undefined);
+});
+
+test("buildLinkedSaleOrderFromDirectShipment and mergeSaleOrdersWithReceipts hydrate missing SOs", () => {
+  const rateLookup = new Map<string, number>([["mubo", 77.05]]);
+  const so = buildLinkedSaleOrderFromDirectShipment(
+    {
+      grnId: "grn-2",
+      grnNumber: "RCV-002",
+      poNumbers: ["PI-101"],
+      date: "2026-11-30",
+      targetPartyId: "pty-1",
+      targetPartyName: "ABC Packaging",
+      partyConfirmationNote: "Signed POD",
+      items: [
+        {
+          id: "it-1",
+          piNumber: "PI-101",
+          piItemId: "pi-item-1",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          size: "2.9 MM",
+          uom: "SHEET",
+          receivedQty: 40,
+        },
+      ],
+    },
+    "so-2",
+    "SO-101",
+    rateLookup,
+  );
+
+  assert.equal(so.soNumber, "SO-101");
+  assert.equal(so.backingSource, "Direct Shipment");
+  assert.equal(so.partyName, "ABC Packaging");
+  assert.equal(so.status, "Confirmed");
+  assert.equal(so.items[0]?.qty, 40);
+  assert.equal(so.items[0]?.rate, 77.05);
+
+  const merged = mergeSaleOrdersWithReceipts(
+    [],
+    [
+      {
+        id: "grn-2",
+        grnNumber: "RCV-002",
+        poNumbers: ["PI-101"],
+        date: "2026-11-30",
+        receivingMode: "Direct Shipment",
+        targetPartyId: "pty-1",
+        targetPartyName: "ABC Packaging",
+        partyConfirmationNote: "Signed POD",
+        linkedSaleOrderId: "so-2",
+        linkedSaleOrderNumber: "SO-101",
+        items: [
+          {
+            id: "it-1",
+            piNumber: "PI-101",
+            piItemId: "pi-item-1",
+            itemName: "MUDA BOARD",
+            code: "MUBO",
+            size: "2.9 MM",
+            uom: "SHEET",
+            receivedQty: 40,
+          },
+        ],
+      },
+    ],
+    rateLookup,
+  );
+
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0]?.soNumber, "SO-101");
+  assert.equal(merged[0]?.sourceGrnNumber, "RCV-002");
+});
+
+test("getAvailableStockForItem reserves open Stock SOs without double-counting Dispatched or Direct Shipment SOs", () => {
+  const inventory = [
+    { code: "ADTP", name: "ADHESIVE TAPE", onHand: 100 },
+    { code: "MUBO", name: "MUDA BOARD", onHand: 0 },
+  ];
+
+  const existingSOs: SaleOrder[] = [
+    {
+      id: "so-1",
+      soNumber: "SO-101",
+      partyName: "Party A",
+      date: "2026-11-30",
+      status: "Confirmed",
+      backingSource: "Stock",
+      items: [
+        { id: "1", itemName: "ADHESIVE TAPE", code: "ADTP", qty: 30, backingSource: "Stock" },
+      ],
+    },
+    {
+      id: "so-2",
+      soNumber: "SO-102",
+      partyName: "Party B",
+      date: "2026-11-30",
+      status: "Dispatched",
+      backingSource: "Stock",
+      items: [
+        { id: "2", itemName: "ADHESIVE TAPE", code: "ADTP", qty: 20, backingSource: "Stock" },
+      ],
+    },
+    {
+      id: "so-3",
+      soNumber: "SO-103",
+      partyName: "Party C",
+      date: "2026-11-30",
+      status: "Confirmed",
+      backingSource: "Direct Shipment",
+      sourceGrnId: "grn-1",
+      sourceGrnNumber: "RCV-001",
+      items: [
+        {
+          id: "3",
+          itemName: "ADHESIVE TAPE",
+          code: "ADTP",
+          qty: 40,
+          piNumber: "PI-101",
+          backingSource: "Direct Shipment",
+        },
+      ],
+    },
+  ];
+
+  assert.equal(getAvailableStockForItem("ADTP", inventory, existingSOs), 70);
+  assert.equal(getAvailableStockForItem("MUBO", inventory, existingSOs), 0);
+});
+
+test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock bounds", () => {
+  const purchaseOrders = [
+    {
+      id: "po-1",
+      poNumber: "PI-101",
+      supplierName: "RATAN PAPER",
+      date: "2026-11-30",
+      status: "Sent to Vendor",
+      items: [
+        { id: "pi-1", itemName: "MUDA BOARD", code: "MUBO", expectedQty: 100 },
+        { id: "pi-2", itemName: "MAGNET", code: "MAG", expectedQty: 50 },
+      ],
+    },
+    {
+      id: "po-2",
+      poNumber: "PI-102",
+      supplierName: "RATAN PAPER",
+      date: "2026-11-30",
+      status: "Completed / Fully Received",
+      items: [{ id: "pi-3", itemName: "MUDA BOARD", code: "MUBO", expectedQty: 25 }],
+    },
+  ];
+
+  const goodsReceipts = [
+    {
+      id: "grn-1",
+      items: [
+        {
+          id: "ri-1",
+          piNumber: "PI-101",
+          piItemId: "pi-1",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          orderedQty: 100,
+          receivedQty: 40,
+        },
+        {
+          id: "ri-2",
+          piNumber: "PI-101",
+          piItemId: "pi-2",
+          itemName: "MAGNET",
+          code: "MAG",
+          orderedQty: 50,
+          receivedQty: 50,
+        },
+      ],
+    },
+  ];
+
+  const existingSOs: SaleOrder[] = [
+    // Direct Shipment SO linked to grn-1 should NOT be double-subtracted
+    {
+      id: "so-ds",
+      soNumber: "SO-101",
+      partyName: "Direct Party",
+      date: "2026-11-30",
+      status: "Confirmed",
+      backingSource: "Direct Shipment",
+      sourceGrnId: "grn-1",
+      sourceGrnNumber: "RCV-001",
+      items: [
+        {
+          id: "soi-1",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          qty: 40,
+          piNumber: "PI-101",
+          piItemId: "pi-1",
+          backingSource: "Direct Shipment",
+        },
+      ],
+    },
+    // Manual PI-backed SO reserving 25 units from remaining 60
+    {
+      id: "so-man",
+      soNumber: "SO-102",
+      partyName: "Manual Party",
+      date: "2026-11-30",
+      status: "Confirmed",
+      backingSource: "PI",
+      items: [
+        {
+          id: "soi-2",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          qty: 25,
+          piNumber: "PI-101",
+          piItemId: "pi-1",
+          backingSource: "PI",
+        },
+      ],
+    },
+  ];
+
+  const eligible = getEligiblePIsForSaleOrder(purchaseOrders, goodsReceipts, existingSOs);
+  assert.equal(eligible.length, 1);
+  assert.equal(eligible[0]?.poNumber, "PI-101");
+  assert.equal(eligible[0]?.items.length, 1); // MAGNET (50/50 received) excluded
+  assert.equal(eligible[0]?.items[0]?.availableForSOQty, 35); // 100 - 40 received - 25 manual SO = 35
+
+  // Exceeding 35 fails
+  const overPi = validateSaleOrderDraft({
+    backingSource: "PI",
+    items: [
+      { itemName: "MUDA BOARD", code: "MUBO", qty: 36, piNumber: "PI-101", piItemId: "pi-1" },
+    ],
+    purchaseOrders,
+    goodsReceipts,
+    inventoryItems: [],
+    existingSaleOrders: existingSOs,
+  });
+  assert.equal(overPi.valid, false);
+
+  // Within 35 succeeds
+  const validPi = validateSaleOrderDraft({
+    backingSource: "PI",
+    items: [
+      { itemName: "MUDA BOARD", code: "MUBO", qty: 35, piNumber: "PI-101", piItemId: "pi-1" },
+    ],
+    purchaseOrders,
+    goodsReceipts,
+    inventoryItems: [],
+    existingSaleOrders: existingSOs,
+  });
+  assert.equal(validPi.valid, true);
+
+  // Stock mode with 0 stock fails
+  const zeroStock = validateSaleOrderDraft({
+    backingSource: "Stock",
+    items: [{ itemName: "MUDA BOARD", code: "MUBO", qty: 1 }],
+    purchaseOrders,
+    goodsReceipts,
+    inventoryItems: [{ code: "MUBO", name: "MUDA BOARD", onHand: 0 }],
+    existingSaleOrders: existingSOs,
+  });
+  assert.equal(zeroStock.valid, false);
+});
+
+test("validateDirectShipmentReceipt enforces existing PI and pending receiving balance", () => {
+  const purchaseOrders = [
+    {
+      id: "po-1",
+      poNumber: "PI-101",
+      supplierName: "RATAN PAPER",
+      date: "2026-11-30",
+      status: "Sent to Vendor",
+      items: [{ id: "pi-1", itemName: "MUDA BOARD", code: "MUBO", expectedQty: 50 }],
+    },
+  ];
+  const goodsReceipts = [
+    {
+      id: "grn-1",
+      items: [
+        {
+          id: "ri-1",
+          piNumber: "PI-101",
+          piItemId: "pi-1",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          orderedQty: 50,
+          receivedQty: 20,
+        },
+      ],
+    },
+  ];
+
+  // 31 exceeds remaining 30
+  const overShip = validateDirectShipmentReceipt({
+    targetPartyName: "Customer A",
+    items: [
+      {
+        piNumber: "PI-101",
+        piItemId: "pi-1",
+        itemName: "MUDA BOARD",
+        code: "MUBO",
+        receivedQty: 31,
+      },
+    ],
+    purchaseOrders,
+    goodsReceipts,
+  });
+  assert.equal(overShip.valid, false);
+
+  // Missing PI fails
+  const missingPi = validateDirectShipmentReceipt({
+    targetPartyName: "Customer A",
+    items: [
+      {
+        piNumber: "PI-999",
+        piItemId: "pi-x",
+        itemName: "MUDA BOARD",
+        code: "MUBO",
+        receivedQty: 5,
+      },
+    ],
+    purchaseOrders,
+    goodsReceipts,
+  });
+  assert.equal(missingPi.valid, false);
+
+  // Valid 30 passes
+  const validShip = validateDirectShipmentReceipt({
+    targetPartyName: "Customer A",
+    items: [
+      {
+        piNumber: "PI-101",
+        piItemId: "pi-1",
+        itemName: "MUDA BOARD",
+        code: "MUBO",
+        receivedQty: 30,
+      },
+    ],
+    purchaseOrders,
+    goodsReceipts,
+  });
+  assert.equal(validShip.valid, true);
+});
+
+test("syncLinkedSaleOrderWithAdjustedReceipt updates Direct Shipment SO quantities on shortage adjustment", () => {
+  const existingSOs: SaleOrder[] = [
+    {
+      id: "so-linked-1",
+      soNumber: "SO-101",
+      partyName: "Target Party",
+      date: "2026-11-30",
+      status: "Confirmed",
+      backingSource: "Direct Shipment",
+      sourceGrnId: "grn-ds-1",
+      sourceGrnNumber: "RCV-003",
+      items: [
+        {
+          id: "it-1",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          qty: 60,
+          piNumber: "PI-101",
+          piItemId: "pi-1",
+          backingSource: "Direct Shipment",
+        },
+        {
+          id: "it-2",
+          itemName: "MAGNET",
+          code: "MAG",
+          qty: 20,
+          piNumber: "PI-101",
+          piItemId: "pi-2",
+          backingSource: "Direct Shipment",
+        },
+      ],
+    },
+  ];
+
+  const synced = syncLinkedSaleOrderWithAdjustedReceipt(existingSOs, {
+    id: "grn-ds-1",
+    grnNumber: "RCV-003",
+    linkedSaleOrderId: "so-linked-1",
+    linkedSaleOrderNumber: "SO-101",
+    items: [
+      {
+        id: "it-1",
+        piNumber: "PI-101",
+        piItemId: "pi-1",
+        itemName: "MUDA BOARD",
+        code: "MUBO",
+        receivedQty: 45,
+      },
+      {
+        id: "it-2",
+        piNumber: "PI-101",
+        piItemId: "pi-2",
+        itemName: "MAGNET",
+        code: "MAG",
+        receivedQty: 0,
+      },
+    ],
+  });
+
+  assert.equal(synced[0]?.items.length, 1);
+  assert.equal(synced[0]?.items[0]?.qty, 45);
+});
+
+test("GRN approvalStatus and ShortageCreditNote round-trip and lock quantity editing", () => {
+  const pendingCheck = canEditGoodsReceiptQuantities("Pending Approval");
+  assert.equal(pendingCheck.allowed, true);
+
+  const lockedCheck = canEditGoodsReceiptQuantities("Approved");
+  assert.equal(lockedCheck.allowed, false);
+
+  const nextCn = getNextCreditNoteNumber([
+    {
+      id: "cn-1",
+      creditNoteNumber: "CN-001",
+      date: "2026-11-30",
+      itemId: "it-1",
+      itemName: "MAGNET",
+      code: "MAG",
+      piNumber: "PI-101",
+      shortageQty: 2,
+      reason: "Transit shortage",
+    },
+  ]);
+  assert.equal(nextCn, "CN-002");
+
+  const serialized = serializeReceiptNotes("RCV-012", "Received in good order", {
+    mode: "Warehouse",
+    approvalStatus: "Approved",
+    creditNotes: [
+      {
+        id: "cn-1",
+        creditNoteNumber: "CN-001",
+        date: "2026-11-30",
+        itemId: "it-1",
+        itemName: "MAGNET",
+        code: "MAG",
+        piNumber: "PI-101",
+        shortageQty: 2,
+        reason: "2 units short reported by party",
+      },
+    ],
+  });
+
+  const parsed = parseReceiptNotes(serialized, "fallback-12");
+  assert.equal(parsed.grnNumber, "RCV-012");
+  assert.equal(parsed.approvalStatus, "Approved");
+  assert.equal(parsed.creditNotes.length, 1);
+  assert.equal(parsed.creditNotes[0]?.shortageQty, 2);
+  assert.equal(parsed.displayNotes, "Received in good order");
+});
