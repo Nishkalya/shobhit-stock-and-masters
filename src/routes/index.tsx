@@ -214,12 +214,12 @@ notify pgrst, 'reload schema';`;
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Master Creation and Inventory | SHOBHIT SALES AGENCIES" },
+      { title: "SHOBHIT SALES AGENCIES" },
       {
         name: "description",
         content: "A clear, straightforward workspace for ERP master records and inventory.",
       },
-      { property: "og:title", content: "Master Creation and Inventory | SHOBHIT SALES AGENCIES" },
+      { property: "og:title", content: "SHOBHIT SALES AGENCIES" },
       {
         property: "og:description",
         content: "Manage master records and stock in a simple ERP workspace.",
