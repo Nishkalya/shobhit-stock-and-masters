@@ -1682,7 +1682,7 @@ export function PurchaseReceivingModule({
 
       {/* Compact 1x1 Clickable Summary Metrics Bar */}
       <section aria-label="Receiving statistics" className="border-b border-border pb-4 space-y-2">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 max-w-[820px]">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 max-w-[760px]">
           {kpiCards.map((card) => {
             const isSelected = activeKpiFilter === card.key;
             return (
@@ -1692,7 +1692,7 @@ export function PurchaseReceivingModule({
                 onClick={() => toggleKpiFilter(card.key)}
                 aria-pressed={isSelected}
                 aria-label={`${card.label}: ${card.value}. Click to view details`}
-                className={`h-24 w-full rounded-lg border p-2.5 text-left flex flex-col justify-between transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`aspect-square h-20 sm:h-22 w-full rounded-lg border p-2 text-left flex flex-col justify-between transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   isSelected
                     ? "border-primary bg-primary/[0.04] ring-2 ring-primary/25 shadow-xs"
                     : `${card.idleBorderClass} bg-card hover:border-foreground/30 hover:bg-muted/30 shadow-2xs`
@@ -1703,11 +1703,11 @@ export function PurchaseReceivingModule({
                 </span>
                 <div className="space-y-0.5 min-w-0">
                   <p
-                    className={`font-mono text-xl font-bold tabular-nums leading-none ${card.valueColorClass}`}
+                    className={`font-mono text-lg font-bold tabular-nums leading-none ${card.valueColorClass}`}
                   >
                     {card.value}
                   </p>
-                  <p className="text-[10px] text-muted-foreground leading-none truncate">
+                  <p className="text-[9px] text-muted-foreground leading-none truncate">
                     {isSelected ? "Active filter" : card.subtitle}
                   </p>
                 </div>
