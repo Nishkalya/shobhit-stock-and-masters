@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useRef, type FormEvent } from "react";
 import { jsPDF } from "jspdf";
 import {
+  ArrowDownToLine,
   ArrowLeft,
   Check,
   ChevronDown,
@@ -28,7 +29,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-export type ProcurementStatus = "Purchase Request Created" | "Approved" | "Sent to Vendor";
+export type ProcurementStatus =
+  "Purchase Request Created" | "Approved" | "Sent to Vendor" | "Completed / Fully Received";
 
 export type POItem = {
   id: string;
@@ -60,6 +62,7 @@ export type ItemMasterOption = {
   code: string;
   name: string;
   size?: string | undefined;
+  rate?: number | undefined;
   uom?: string | undefined;
 };
 
@@ -79,6 +82,9 @@ const STATUS_META: Record<
   },
   "Sent to Vendor": {
     badgeClass: "border-success/40 bg-success/10 text-success",
+  },
+  "Completed / Fully Received": {
+    badgeClass: "border-emerald-600/30 bg-emerald-50 text-emerald-700",
   },
 };
 
@@ -289,6 +295,7 @@ export function ProcurementWorkflow({
   onCreateIndent,
   onApproveOrder,
   onSendToVendor,
+  onSwitchToReceiving,
 }: {
   purchaseOrders: PurchaseOrder[];
   supplierOptions: SupplierMasterOption[];
@@ -302,6 +309,7 @@ export function ProcurementWorkflow({
   }) => Promise<boolean>;
   onApproveOrder: (orderId: string) => Promise<boolean>;
   onSendToVendor: (orderId: string) => Promise<boolean>;
+  onSwitchToReceiving?: () => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -335,8 +343,11 @@ export function ProcurementWorkflow({
     let created = 0;
     let approved = 0;
     let sent = 0;
+    let completed = 0;
     for (const order of purchaseOrders) {
-      if (order.status === "Sent to Vendor") {
+      if (order.status === "Completed / Fully Received") {
+        completed += 1;
+      } else if (order.status === "Sent to Vendor") {
         sent += 1;
       } else if (order.status === "Approved") {
         approved += 1;
@@ -344,7 +355,7 @@ export function ProcurementWorkflow({
         created += 1;
       }
     }
-    return { created, approved, sent };
+    return { created, approved, sent, completed };
   }, [purchaseOrders]);
 
   const filteredOrders = useMemo(() => {
@@ -853,6 +864,7 @@ export function ProcurementWorkflow({
                                 <p className="text-xs text-muted-foreground font-mono">
                                   {item.code}
                                   {sizeOrUom ? ` · ${sizeOrUom}` : ""}
+                                  {item.rate !== undefined ? ` · ₹${item.rate}` : ""}
                                 </p>
                               </div>
                               {alreadyAdded ? (
@@ -1030,14 +1042,27 @@ export function ProcurementWorkflow({
             Vendor&rdquo; to immediately generate its PDF printout.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={openNewIndentPage}
-          className="h-12 px-6 text-base font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus aria-hidden="true" className="size-5" />
-          Create New Purchase Request
-        </Button>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {onSwitchToReceiving && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onSwitchToReceiving}
+              className="h-12 px-4 text-sm font-medium cursor-pointer"
+            >
+              <ArrowDownToLine className="size-4" aria-hidden="true" />
+              View Purchase Receiving
+            </Button>
+          )}
+          <Button
+            type="button"
+            onClick={openNewIndentPage}
+            className="h-12 px-6 text-base font-semibold whitespace-nowrap cursor-pointer"
+          >
+            <Plus aria-hidden="true" className="size-5" />
+            Create New Purchase Request
+          </Button>
+        </div>
       </header>
 
       {/* Simple Status Filter + Search */}
@@ -1061,6 +1086,10 @@ export function ProcurementWorkflow({
                 label: `Approved (${counts.approved})`,
               },
               { value: "Sent to Vendor" as StatusFilter, label: `Sent to Vendor (${counts.sent})` },
+              {
+                value: "Completed / Fully Received" as StatusFilter,
+                label: `Completed (${counts.completed})`,
+              },
             ] as const
           ).map((tab) => (
             <Button
@@ -1142,7 +1171,7 @@ export function ProcurementWorkflow({
                     </Button>
                   )}
 
-                  {order.status !== "Purchase Request Created" && (
+                  {(order.status === "Approved" || order.status === "Sent to Vendor") && (
                     <Button
                       type="button"
                       size="sm"

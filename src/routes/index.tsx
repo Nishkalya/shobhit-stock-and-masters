@@ -24,12 +24,19 @@ import { useState, useEffect, useCallback, type FormEvent } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
+import { SEED_ITEM_RECORDS, SEED_UOM_RECORDS, SEED_PARTY_RECORDS } from "@/data/seed-masters";
 import {
   ProcurementWorkflow,
   type POItem,
   type ProcurementStatus,
   type PurchaseOrder,
 } from "@/components/ProcurementWorkflow";
+import {
+  PurchaseReceivingModule,
+  type GoodsReceipt,
+  type GoodsReceiptItem,
+} from "@/components/PurchaseReceivingModule";
+import { getPendingItemsForPI } from "@/utils/receiving-balance";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -53,7 +60,7 @@ import {
 type MasterCategory = "Items" | "Party" | "UoM" | "Category";
 type PartyType = "Customer" | "Vendor" | "Both";
 type RecordStatus = "Active" | "Inactive";
-type Module = "masters" | "inventory" | "receiving";
+type Module = "masters" | "inventory" | "procurement" | "receiving";
 type MovementDirection = "Receive" | "Issue";
 
 type MasterRecord = {
@@ -61,6 +68,7 @@ type MasterRecord = {
   code: string;
   name: string;
   size?: string | undefined;
+  rate?: number | undefined;
   category: MasterCategory;
   partyType?: PartyType | undefined;
   itemCategory?: string | undefined;
@@ -91,7 +99,8 @@ type StockMovement = {
 const navigation = [
   { id: "masters", label: "Master Creation", icon: Database },
   { id: "inventory", label: "Inventory", icon: Boxes },
-  { id: "receiving", label: "Procurement", icon: ClipboardCheck },
+  { id: "procurement", label: "Purchase Requests (PI)", icon: ClipboardCheck },
+  { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -211,6 +220,46 @@ create policy "Allow public read/write on goods_receipts" on public.goods_receip
 
 notify pgrst, 'reload schema';`;
 
+const INITIAL_MASTER_RECORDS: MasterRecord[] = [
+  ...SEED_UOM_RECORDS.map((u) => ({
+    id: u.id,
+    code: u.code,
+    name: u.name,
+    category: u.category as MasterCategory,
+    updatedAt: "Today",
+    status: u.status as RecordStatus,
+  })),
+  ...SEED_PARTY_RECORDS.map((p) => ({
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    category: p.category as MasterCategory,
+    partyType: p.partyType as PartyType,
+    updatedAt: "Today",
+    status: p.status as RecordStatus,
+  })),
+  ...SEED_ITEM_RECORDS.map((i) => ({
+    id: i.id,
+    code: i.code,
+    name: i.name,
+    size: i.size,
+    rate: i.rate,
+    uom: i.uom,
+    category: i.category as MasterCategory,
+    updatedAt: "Today",
+    status: i.status as RecordStatus,
+  })),
+];
+
+const INITIAL_INVENTORY_RECORDS: InventoryItem[] = SEED_ITEM_RECORDS.map((i) => ({
+  id: i.id,
+  code: i.code,
+  name: i.name,
+  onHand: 0,
+  reorderAt: 10,
+  location: "Godown A",
+}));
+
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -233,10 +282,13 @@ export const Route = createFileRoute("/")({
 
 function ErpApplication() {
   const [activeModule, setActiveModule] = useState<Module>("masters");
-  const [masterRecords, setMasterRecords] = useState<MasterRecord[]>([]);
-  const [inventoryRecords, setInventoryRecords] = useState<InventoryItem[]>([]);
+  const [masterRecords, setMasterRecords] = useState<MasterRecord[]>(INITIAL_MASTER_RECORDS);
+  const [inventoryRecords, setInventoryRecords] =
+    useState<InventoryItem[]>(INITIAL_INVENTORY_RECORDS);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
+  const [isSavingReceiving, setIsSavingReceiving] = useState(false);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
   const [masterStatusFilter, setMasterStatusFilter] = useState<
     "All" | RecordStatus | "Base Units" | PartyType
@@ -254,6 +306,8 @@ function ErpApplication() {
   const [newMasterCode, setNewMasterCode] = useState("");
   const [newMasterName, setNewMasterName] = useState("");
   const [newMasterSize, setNewMasterSize] = useState("");
+  const [newMasterRate, setNewMasterRate] = useState("");
+  const [editMasterRate, setEditMasterRate] = useState("");
   const [newMasterItemCategory, setNewMasterItemCategory] = useState("");
   const [newMasterUom, setNewMasterUom] = useState("");
   const [newMasterUomBaseQty, setNewMasterUomBaseQty] = useState("1");
@@ -334,6 +388,7 @@ function ErpApplication() {
     setNewMasterCode("");
     setNewMasterName("");
     setNewMasterSize("");
+    setNewMasterRate("");
     setNewMasterItemCategory("");
     setNewMasterUom("");
     setNewMasterUomBaseQty("1");
@@ -348,6 +403,7 @@ function ErpApplication() {
     setEditMasterStatus(record.status);
     setEditPartyType(record.partyType ?? "Customer");
     setEditMasterSize(record.size ?? "");
+    setEditMasterRate(record.rate !== undefined ? String(record.rate) : "");
     setEditMasterItemCategory(record.itemCategory ?? "");
     setEditMasterUom(record.uom ?? "");
     if (record.category === "UoM" && record.uom) {
@@ -378,6 +434,11 @@ function ErpApplication() {
     const partyTypeRaw = rec["party_type"] ?? rec["partyType"] ?? itemCategoryRaw;
     const uomRaw = rec["uom"];
     const sizeRaw = rec["size"];
+    const rateRaw = rec["rate"] ?? rec["unit_rate"] ?? rec["unitRate"];
+    const rate =
+      rateRaw !== undefined && rateRaw !== null && !isNaN(Number(rateRaw))
+        ? Number(rateRaw)
+        : undefined;
 
     let category: MasterCategory = "Items";
     let partyType: PartyType | undefined = undefined;
@@ -405,6 +466,7 @@ function ErpApplication() {
       code: String(rec["code"] ?? ""),
       name: String(rec["name"] ?? ""),
       size: sizeRaw ? String(sizeRaw) : undefined,
+      rate,
       category,
       partyType,
       itemCategory:
@@ -416,6 +478,9 @@ function ErpApplication() {
   }
 
   function normalizeProcurementStatus(rawStatus: string | null | undefined): ProcurementStatus {
+    if (rawStatus === "Completed / Fully Received") {
+      return "Completed / Fully Received";
+    }
     if (rawStatus === "Sent to Vendor") {
       return "Sent to Vendor";
     }
@@ -434,7 +499,8 @@ function ErpApplication() {
       error.code === "PGRST204" ||
       msg.includes("could not find the") ||
       (msg.includes("column") &&
-        (msg.includes("size") ||
+        (msg.includes("rate") ||
+          msg.includes("size") ||
           msg.includes("item_category") ||
           msg.includes("party_type") ||
           msg.includes("uom")))
@@ -480,26 +546,78 @@ function ErpApplication() {
     }
   }
 
+  async function syncMissingSeedsToSupabase(seeds: MasterRecord[]) {
+    if (!isSupabaseConfigured || seeds.length === 0) return;
+    try {
+      const payload = seeds.map((s) => ({
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        category: s.category,
+        size: s.size ?? null,
+        rate: s.rate ?? null,
+        item_category: s.itemCategory ?? null,
+        party_type: s.partyType ?? null,
+        uom: s.uom ?? null,
+        updated_at: s.updatedAt,
+        status: s.status,
+      }));
+      const { error } = await supabase.from("masters").upsert(payload, { onConflict: "id" });
+      if (error && isMissingOptionalColumnError(error)) {
+        const fallback = seeds.map((s) => ({
+          id: s.id,
+          code: s.code,
+          name: s.name,
+          category: s.category,
+          updated_at: s.updatedAt,
+          status: s.status,
+        }));
+        await supabase.from("masters").upsert(fallback, { onConflict: "id" });
+      }
+    } catch (err) {
+      console.warn("[Supabase] Seed sync note:", err);
+    }
+  }
+
+  async function syncMissingInventoryToSupabase(invList: InventoryItem[]) {
+    if (!isSupabaseConfigured || invList.length === 0) return;
+    try {
+      const payload = invList.map((i) => ({
+        id: i.id,
+        code: i.code,
+        name: i.name,
+        on_hand: i.onHand,
+        reorder_at: i.reorderAt,
+        location: i.location,
+      }));
+      await supabase.from("inventory").upsert(payload, { onConflict: "id" });
+    } catch (err) {
+      console.warn("[Supabase] Inventory seed sync note:", err);
+    }
+  }
+
   const fetchAllSupabaseData = useCallback(async (showErrorToast = true) => {
     setIsLoadingData(true);
     setDbError(null);
     setMissingTables([]);
 
     if (!isSupabaseConfigured) {
-      setMasterRecords([]);
-      setInventoryRecords([]);
+      setMasterRecords(INITIAL_MASTER_RECORDS);
+      setInventoryRecords(INITIAL_INVENTORY_RECORDS);
       setStockMovements([]);
       setPurchaseOrders([]);
+      setGoodsReceipts([]);
       setIsLoadingData(false);
       return;
     }
 
     try {
-      const [mastersRes, invRes, movRes, poRes] = await Promise.all([
+      const [mastersRes, invRes, movRes, poRes, grnRes] = await Promise.all([
         supabase.from("masters").select("*"),
         supabase.from("inventory").select("*"),
         supabase.from("stock_movements").select("*"),
         supabase.from("purchase_orders").select("*"),
+        supabase.from("goods_receipts").select("*"),
       ]);
 
       const loadErrors: string[] = [];
@@ -513,9 +631,24 @@ function ErpApplication() {
           loadErrors.push(`masters (${mastersRes.error.message})`);
         }
       } else {
-        setMasterRecords(
-          (mastersRes.data ?? []).map((m) => mapMasterRow(m as Record<string, unknown>)),
+        const loadedMasters = (mastersRes.data ?? []).map((m) =>
+          mapMasterRow(m as Record<string, unknown>),
         );
+        if (loadedMasters.length === 0) {
+          setMasterRecords(INITIAL_MASTER_RECORDS);
+          void syncMissingSeedsToSupabase(INITIAL_MASTER_RECORDS);
+        } else {
+          const existingCodes = new Set(loadedMasters.map((m) => m.code.toLowerCase()));
+          const missingSeeds = INITIAL_MASTER_RECORDS.filter(
+            (s) => !existingCodes.has(s.code.toLowerCase()),
+          );
+          if (missingSeeds.length > 0) {
+            setMasterRecords([...loadedMasters, ...missingSeeds]);
+            void syncMissingSeedsToSupabase(missingSeeds);
+          } else {
+            setMasterRecords(loadedMasters);
+          }
+        }
       }
 
       if (invRes.error) {
@@ -534,9 +667,24 @@ function ErpApplication() {
           reorderAt: Number(i.reorder_at ?? 5),
           location: i.location || "Unassigned",
         }));
-        setInventoryRecords(mappedInventory);
+        if (mappedInventory.length === 0) {
+          setInventoryRecords(INITIAL_INVENTORY_RECORDS);
+          void syncMissingInventoryToSupabase(INITIAL_INVENTORY_RECORDS);
+        } else {
+          const existingCodes = new Set(mappedInventory.map((i) => i.code.toLowerCase()));
+          const missingInv = INITIAL_INVENTORY_RECORDS.filter(
+            (s) => !existingCodes.has(s.code.toLowerCase()),
+          );
+          const merged = [...mappedInventory, ...missingInv];
+          setInventoryRecords(merged);
+          if (missingInv.length > 0) {
+            void syncMissingInventoryToSupabase(missingInv);
+          }
+        }
         setMovementItemId((prev) =>
-          mappedInventory.some((item) => item.id === prev) ? prev : (mappedInventory[0]?.id ?? ""),
+          mappedInventory.some((item) => item.id === prev)
+            ? prev
+            : (mappedInventory[0]?.id ?? INITIAL_INVENTORY_RECORDS[0]?.id ?? ""),
         );
       }
 
@@ -599,6 +747,64 @@ function ErpApplication() {
           };
         });
         setPurchaseOrders(mappedOrders);
+      }
+
+      if (grnRes.error) {
+        if (isMissingTableError(grnRes.error)) {
+          missing.push("goods_receipts");
+        } else {
+          console.error("[Supabase] Failed to load goods_receipts:", grnRes.error);
+          loadErrors.push(`goods_receipts (${grnRes.error.message})`);
+        }
+      } else {
+        const mappedReceipts: GoodsReceipt[] = (grnRes.data ?? []).map((r) => {
+          const rawItems = Array.isArray(r.items)
+            ? (r.items as unknown as Array<Record<string, unknown>>)
+            : [];
+          const items: GoodsReceiptItem[] = rawItems.map((it) => ({
+            id: String(it["id"] ?? globalThis.crypto.randomUUID()),
+            piNumber: String(it["piNumber"] ?? r.po_number ?? ""),
+            piItemId: String(it["piItemId"] ?? ""),
+            supplierName: String(it["supplierName"] ?? r.supplier_name ?? ""),
+            itemName: String(it["itemName"] ?? ""),
+            code: String(it["code"] ?? ""),
+            size: it["size"] ? String(it["size"]) : undefined,
+            uom: it["uom"] ? String(it["uom"]) : undefined,
+            orderedQty: Number(it["orderedQty"] ?? 0),
+            receivedQty: Number(it["receivedQty"] ?? 0),
+          }));
+
+          const poNumbers = r.po_number
+            ? r.po_number
+                .split(",")
+                .map((s: string) => s.trim())
+                .filter(Boolean)
+            : Array.from(new Set(items.map((i) => i.piNumber)));
+
+          const supplierNames = r.supplier_name
+            ? r.supplier_name
+                .split(",")
+                .map((s: string) => s.trim())
+                .filter(Boolean)
+            : Array.from(new Set(items.map((i) => i.supplierName)));
+
+          const grnMatch = (r.notes || "").match(/GRN:\s*(RCV-\d+|GRN-\d+)/i);
+          const grnNumber = grnMatch ? grnMatch[1] : `RCV-${r.id.slice(0, 6).toUpperCase()}`;
+          const displayNotes = (r.notes || "")
+            .replace(/^GRN:\s*[^·]+·\s*/, "")
+            .replace(/^GRN:\s*[^·]+$/, "");
+
+          return {
+            id: r.id,
+            grnNumber,
+            poNumbers,
+            supplierNames,
+            date: r.date || "Today",
+            notes: displayNotes,
+            items,
+          };
+        });
+        setGoodsReceipts(mappedReceipts);
       }
 
       if (missing.length > 0) {
@@ -1287,6 +1493,172 @@ function ErpApplication() {
       return false;
     } finally {
       setIsSavingProcurement(false);
+    }
+  }
+
+  async function handleSaveReceiving(receipt: {
+    grnNumber: string;
+    poNumbers: string[];
+    supplierNames: string[];
+    date: string;
+    notes: string;
+    items: GoodsReceiptItem[];
+  }): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+    setIsSavingReceiving(true);
+
+    const newReceiptId = globalThis.crypto.randomUUID();
+    const fullNotes = `GRN: ${receipt.grnNumber}${receipt.notes ? ` · ${receipt.notes}` : ""}`;
+    const poNumbersStr = receipt.poNumbers.join(", ");
+    const supplierNamesStr = receipt.supplierNames.join(", ");
+
+    const newReceipt: GoodsReceipt = {
+      id: newReceiptId,
+      grnNumber: receipt.grnNumber,
+      poNumbers: receipt.poNumbers,
+      supplierNames: receipt.supplierNames,
+      date: receipt.date,
+      notes: receipt.notes,
+      items: receipt.items,
+    };
+
+    try {
+      const { error: grnErr } = await supabase.from("goods_receipts").insert({
+        id: newReceipt.id,
+        po_number: poNumbersStr,
+        supplier_name: supplierNamesStr,
+        date: newReceipt.date,
+        notes: fullNotes,
+        items: newReceipt.items as unknown as Json,
+      });
+
+      if (grnErr) {
+        console.warn("[Supabase] Goods receipt insert failed:", grnErr);
+        toast.error(formatWriteError("goods_receipts", grnErr));
+        return false;
+      }
+
+      // Update inventory on_hand and stock_movements for received items
+      const movementsToAdd: StockMovement[] = [];
+      let updatedInventory = [...inventoryRecords];
+
+      for (const it of receipt.items) {
+        if (it.receivedQty <= 0) continue;
+
+        const movementId = globalThis.crypto.randomUUID();
+        const movement: StockMovement = {
+          id: movementId,
+          itemName: it.itemName,
+          code: it.code,
+          direction: "Receive",
+          quantity: it.receivedQty,
+          reference: `${receipt.grnNumber} (${it.piNumber})`,
+          date: receipt.date,
+        };
+        movementsToAdd.push(movement);
+
+        try {
+          await supabase.from("stock_movements").insert({
+            id: movement.id,
+            item_name: movement.itemName,
+            code: movement.code,
+            direction: movement.direction,
+            quantity: movement.quantity,
+            reference: movement.reference,
+            date: movement.date,
+          });
+        } catch (movErr) {
+          console.warn("[Supabase] Failed to log stock movement for receiving:", movErr);
+        }
+
+        const existingInv = updatedInventory.find(
+          (inv) => inv.code.toLowerCase() === it.code.toLowerCase(),
+        );
+
+        if (existingInv) {
+          const newQty = existingInv.onHand + it.receivedQty;
+          updatedInventory = updatedInventory.map((inv) =>
+            inv.id === existingInv.id ? { ...inv, onHand: newQty } : inv,
+          );
+
+          try {
+            await supabase.from("inventory").update({ on_hand: newQty }).eq("id", existingInv.id);
+          } catch (invUpErr) {
+            console.warn("[Supabase] Failed to update inventory stock:", invUpErr);
+          }
+        } else {
+          const newInv: InventoryItem = {
+            id: globalThis.crypto.randomUUID(),
+            code: it.code,
+            name: it.itemName,
+            onHand: it.receivedQty,
+            reorderAt: 10,
+            location: "Godown A",
+          };
+          updatedInventory.push(newInv);
+
+          try {
+            await supabase.from("inventory").insert({
+              id: newInv.id,
+              code: newInv.code,
+              name: newInv.name,
+              on_hand: newInv.onHand,
+              reorder_at: newInv.reorderAt,
+              location: newInv.location,
+            });
+          } catch (invInErr) {
+            console.warn("[Supabase] Failed to insert new inventory item:", invInErr);
+          }
+        }
+      }
+
+      const updatedReceipts = [newReceipt, ...goodsReceipts];
+      const completedOrderIds = new Set<string>();
+
+      for (const poNumber of receipt.poNumbers) {
+        const matchingPO = purchaseOrders.find(
+          (po) => po.poNumber.trim().toLowerCase() === poNumber.trim().toLowerCase(),
+        );
+        if (!matchingPO) continue;
+        const remainingPending = getPendingItemsForPI(matchingPO, updatedReceipts);
+        if (remainingPending.length === 0 && matchingPO.status !== "Completed / Fully Received") {
+          completedOrderIds.add(matchingPO.id);
+          try {
+            await supabase
+              .from("purchase_orders")
+              .update({ status: "Completed / Fully Received" })
+              .eq("id", matchingPO.id);
+          } catch (poStatusErr) {
+            console.warn(
+              "[Supabase] Failed to mark PI as Completed / Fully Received:",
+              poStatusErr,
+            );
+          }
+        }
+      }
+
+      setGoodsReceipts(updatedReceipts);
+      if (completedOrderIds.size > 0) {
+        setPurchaseOrders((prev) =>
+          prev.map((po) =>
+            completedOrderIds.has(po.id) ? { ...po, status: "Completed / Fully Received" } : po,
+          ),
+        );
+      }
+      setInventoryRecords(updatedInventory);
+      setStockMovements((prev) => [...movementsToAdd, ...prev]);
+      toast.success(
+        completedOrderIds.size > 0
+          ? `Goods Receipt ${receipt.grnNumber} saved, inventory updated, and ${completedOrderIds.size} PI marked Completed / Fully Received!`
+          : `Goods Receipt ${receipt.grnNumber} saved successfully. Warehouse inventory updated!`,
+      );
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to save Goods Receipt: ${message}`);
+      return false;
+    } finally {
+      setIsSavingReceiving(false);
     }
   }
 
@@ -3193,7 +3565,7 @@ function ErpApplication() {
                 </div>
               </section>
             </>
-          ) : (
+          ) : activeModule === "procurement" ? (
             <ProcurementWorkflow
               purchaseOrders={purchaseOrders}
               supplierOptions={vendorProcurementOptions.map((v) => ({
@@ -3212,6 +3584,15 @@ function ErpApplication() {
               onCreateIndent={handleCreateIndent}
               onApproveOrder={handleApprovePurchaseRequest}
               onSendToVendor={handleSendToVendor}
+              onSwitchToReceiving={() => setActiveModule("receiving")}
+            />
+          ) : (
+            <PurchaseReceivingModule
+              purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              isSaving={isSavingReceiving}
+              onSaveReceiving={handleSaveReceiving}
+              onSwitchToPI={() => setActiveModule("procurement")}
             />
           )}
         </div>
