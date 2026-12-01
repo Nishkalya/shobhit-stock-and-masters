@@ -2576,8 +2576,12 @@ function ErpApplication() {
       {/* Mobile Top Header with Responsive Slide Menu */}
       <div className="flex lg:hidden items-center justify-between border-b border-border bg-card px-4 py-3 sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <div className="grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-            <Boxes aria-hidden="true" className="size-4" />
+          <div className="size-8 shrink-0 overflow-hidden rounded-md border border-border/60 bg-card">
+            <img
+              src="/assets/aistudio/1796112331322_e32cb9ab.jpg"
+              alt="Shobhit Sales Agencies SA logo"
+              className="size-full object-cover"
+            />
           </div>
           <div>
             <p className="text-xs font-semibold leading-tight">SHOBHIT SALES AGENCIES</p>
@@ -2598,8 +2602,12 @@ function ErpApplication() {
           </SheetTrigger>
           <SheetContent side="left" className="w-72 bg-sidebar p-6 flex flex-col">
             <div className="flex items-center gap-3 px-1 mb-6">
-              <div className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-                <Boxes aria-hidden="true" className="size-5" />
+              <div className="size-10 shrink-0 overflow-hidden rounded-md border border-border/60 bg-card">
+                <img
+                  src="/assets/aistudio/1796112331322_e32cb9ab.jpg"
+                  alt="Shobhit Sales Agencies SA logo"
+                  className="size-full object-cover"
+                />
               </div>
               <div>
                 <p className="text-sm font-semibold leading-5">SHOBHIT SALES AGENCIES</p>
@@ -2641,8 +2649,12 @@ function ErpApplication() {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 border-r border-sidebar-border bg-sidebar px-5 py-6 sticky top-0 h-screen overflow-y-auto flex-col">
         <div className="flex items-center gap-3 px-1">
-          <div className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-            <Boxes aria-hidden="true" className="size-5" />
+          <div className="size-10 shrink-0 overflow-hidden rounded-md border border-border/60 bg-card">
+            <img
+              src="/assets/aistudio/1796112331322_e32cb9ab.jpg"
+              alt="Shobhit Sales Agencies SA logo"
+              className="size-full object-cover"
+            />
           </div>
           <div>
             <p className="text-sm font-semibold leading-5">SHOBHIT SALES AGENCIES</p>
