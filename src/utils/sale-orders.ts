@@ -37,6 +37,7 @@ export type SaleOrder = {
   sourceGrnNumber?: string | undefined;
   sourcePiNumbers?: string[] | undefined;
   items: SaleOrderItem[];
+  invoicePayment?: SalesInvoicePaymentRecord | undefined;
 };
 
 export type InventoryStockLike = {
@@ -680,6 +681,36 @@ export type VendorBillRecord = {
   taxAmount: number;
   totalAmount: number;
   paidAmount: number;
+  paymentStatus: VendorBillPaymentStatus;
+  paymentDate?: string | undefined;
+  paymentMode?: string | undefined;
+  paymentReference?: string | undefined;
+  notes?: string | undefined;
+};
+
+export type SalesInvoicePaymentLine = {
+  itemId: string;
+  itemName: string;
+  code: string;
+  uom?: string | undefined;
+  qty: number;
+  rate: number;
+  amount: number;
+};
+
+export type SalesInvoicePaymentRecord = {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  partyName: string;
+  soId: string;
+  soNumber: string;
+  lines: SalesInvoicePaymentLine[];
+  subtotal: number;
+  taxPercent: number;
+  taxAmount: number;
+  totalAmount: number;
+  receivedAmount: number;
   paymentStatus: VendorBillPaymentStatus;
   paymentDate?: string | undefined;
   paymentMode?: string | undefined;

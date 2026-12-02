@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpFromLine,
+  BarChart3,
   Boxes,
   Check,
   CircleAlert,
@@ -21,6 +22,7 @@ import {
   Menu,
   Receipt,
   Truck,
+  Wallet,
 } from "lucide-react";
 import { useState, useEffect, useCallback, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -40,6 +42,14 @@ import {
 } from "@/components/PurchaseReceivingModule";
 import { SalesOrderModule } from "@/components/SalesOrderModule";
 import { VendorBillsModule } from "@/components/VendorBillsModule";
+import { PaymentModule } from "@/components/PaymentModule";
+import { ReportsModule } from "@/components/ReportsModule";
+import { ItemLedgerView } from "@/components/ItemLedgerView";
+import {
+  loadStoredDirectPayments,
+  persistDirectPayments,
+  type DirectPaymentEntry,
+} from "@/utils/payments";
 import {
   validatePurchaseRequestEditMutation,
   validatePurchaseRequestReopen,
@@ -61,6 +71,7 @@ import {
   type SaleOrder,
   type SaleOrderItem,
   type SaleOrderStatus,
+  type SalesInvoicePaymentRecord,
   type ShortageCreditNote,
   type VendorBillRecord,
 } from "@/utils/sale-orders";
@@ -95,7 +106,15 @@ import {
 type MasterCategory = "Items" | "Party" | "UoM" | "Category";
 type PartyType = "Customer" | "Vendor" | "Both";
 type RecordStatus = "Active" | "Inactive";
-type Module = "masters" | "inventory" | "procurement" | "receiving" | "sales" | "vendor-bills";
+type Module =
+  | "masters"
+  | "inventory"
+  | "procurement"
+  | "receiving"
+  | "sales"
+  | "vendor-bills"
+  | "payment"
+  | "report";
 type MovementDirection = "Receive" | "Issue";
 
 type MasterRecord = {
@@ -138,6 +157,8 @@ const navigation = [
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
   { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
   { id: "vendor-bills", label: "Vendor Bills & Payments", icon: IndianRupee },
+  { id: "payment", label: "Payment", icon: Wallet },
+  { id: "report", label: "Report", icon: BarChart3 },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -349,6 +370,9 @@ function ErpApplication() {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [saleOrders, setSaleOrders] = useState<SaleOrder[]>(() => loadStoredSaleOrders());
+  const [directPayments, setDirectPayments] = useState<DirectPaymentEntry[]>(() =>
+    loadStoredDirectPayments(),
+  );
   const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
   const [focusedVendorBillReceiptId, setFocusedVendorBillReceiptId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
@@ -358,8 +382,6 @@ function ErpApplication() {
   >("All");
   const [uomCreateMode, setUomCreateMode] = useState<"converter" | "base-unit">("converter");
   const [masterSearch, setMasterSearch] = useState("");
-  const [inventorySearch, setInventorySearch] = useState("");
-  const [inventoryFilter, setInventoryFilter] = useState<"All" | "Low stock">("All");
   const [masterDialogOpen, setMasterDialogOpen] = useState(false);
   const [movementDialogOpen, setMovementDialogOpen] = useState(false);
   const [newMasterCategory, setNewMasterCategory] = useState<MasterCategory>("Items");
@@ -400,6 +422,12 @@ function ErpApplication() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [masterCreatePageOpen, setMasterCreatePageOpen] = useState(false);
   const [masterEditPageOpen, setMasterEditPageOpen] = useState(false);
+
+  const [itemLedgerFullScreen, setItemLedgerFullScreen] = useState(false);
+  const [finishedGoodsLedgerOpen, setFinishedGoodsLedgerOpen] = useState(false);
+  const [stockLedgerOpen, setStockLedgerOpen] = useState(false);
+  const [selectedKundliItemCode, setSelectedKundliItemCode] = useState<string | null>(null);
+  const [screenSearch, setScreenSearch] = useState("");
 
   const activeCategoryRecords = masterRecords.filter(
     (r) => r.category === "Category" && r.status === "Active",
@@ -1199,17 +1227,6 @@ function ErpApplication() {
       (record.itemCategory?.toLowerCase().includes(search) ?? false) ||
       (record.uom?.toLowerCase().includes(search) ?? false);
     return matchesCategory && matchesStatus && matchesSearch;
-  });
-
-  const filteredInventory = inventoryRecords.filter((item) => {
-    const search = inventorySearch.trim().toLowerCase();
-    const matchesSearch =
-      search.length === 0 ||
-      item.code.toLowerCase().includes(search) ||
-      item.name.toLowerCase().includes(search) ||
-      item.location.toLowerCase().includes(search);
-    const matchesFilter = inventoryFilter === "All" || item.onHand <= item.reorderAt;
-    return matchesSearch && matchesFilter;
   });
 
   async function saveMasterRecord(options: {
@@ -2784,6 +2801,37 @@ function ErpApplication() {
     );
   }
 
+  function handleSaveSalesInvoicePayment(
+    saleOrderId: string,
+    record: SalesInvoicePaymentRecord,
+  ): boolean {
+    const exists = saleOrders.some((so) => so.id === saleOrderId);
+    if (!exists) {
+      toast.error("Sale Order not found.");
+      return false;
+    }
+    setSaleOrders((prev) => {
+      const next = prev.map((so) =>
+        so.id === saleOrderId ? { ...so, invoicePayment: record } : so,
+      );
+      persistSaleOrders(next);
+      return next;
+    });
+    toast.success(`Sales Invoice ${record.invoiceNumber} payment saved (${record.paymentStatus}).`);
+    return true;
+  }
+
+  function handleAddDirectPayment(entry: DirectPaymentEntry) {
+    setDirectPayments((prev) => {
+      const next = [entry, ...prev];
+      persistDirectPayments(next);
+      return next;
+    });
+    toast.success(
+      `${entry.type} voucher ${entry.voucherNumber} recorded for ${entry.counterpartyName}.`,
+    );
+  }
+
   const totalUnits = inventoryRecords.reduce((total, item) => total + item.onHand, 0);
   const lowStockCount = inventoryRecords.filter((item) => item.onHand <= item.reorderAt).length;
 
@@ -2830,30 +2878,69 @@ function ErpApplication() {
                 <p className="mt-1 text-xs text-muted-foreground">Business workspace</p>
               </div>
             </div>
+            <div className="relative mb-4">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                aria-label="Search screens"
+                placeholder="Search screens..."
+                value={screenSearch}
+                onChange={(e) => setScreenSearch(e.target.value)}
+                className="h-9 pl-8 text-xs bg-background"
+              />
+            </div>
             <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">WORKSPACE</p>
             <nav aria-label="Mobile navigation modules" className="grid grid-cols-1 gap-2">
-              {navigation.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeModule === item.id;
-                return (
-                  <Button
-                    key={item.id}
-                    type="button"
-                    variant={isActive ? "default" : "ghost"}
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => {
-                      setActiveModule(item.id);
-                      setMasterCreatePageOpen(false);
-                      closeEditMasterPage();
-                      setMobileSidebarOpen(false);
-                    }}
-                    className="h-11 justify-start gap-2.5 px-3 text-sm"
-                  >
-                    <Icon aria-hidden="true" className="size-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </Button>
-                );
-              })}
+              {navigation
+                .filter((item) =>
+                  item.label.toLowerCase().includes(screenSearch.trim().toLowerCase()),
+                )
+                .map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeModule === item.id;
+                  return (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      variant={isActive ? "default" : "ghost"}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => {
+                        setActiveModule(item.id);
+                        setMasterCreatePageOpen(false);
+                        closeEditMasterPage();
+                        setMobileSidebarOpen(false);
+                      }}
+                      className="h-11 justify-start gap-2.5 px-3 text-sm"
+                    >
+                      <Icon aria-hidden="true" className="size-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Button>
+                  );
+                })}
+              {screenSearch.trim() && "item ledger".includes(screenSearch.trim().toLowerCase()) && (
+                <Button
+                  type="button"
+                  variant={
+                    activeModule === "inventory" && itemLedgerFullScreen ? "default" : "ghost"
+                  }
+                  onClick={() => {
+                    setActiveModule("inventory");
+                    setItemLedgerFullScreen(true);
+                    setStockLedgerOpen(false);
+                    setFinishedGoodsLedgerOpen(false);
+                    if (!selectedKundliItemCode && inventoryRecords.length > 0) {
+                      setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
+                    }
+                    setMobileSidebarOpen(false);
+                  }}
+                  className="h-11 justify-start gap-2.5 px-3 text-sm"
+                >
+                  <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="truncate">Item Ledger</span>
+                </Button>
+              )}
             </nav>
             <div className="mt-auto border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
               ERP workspace
@@ -2878,29 +2965,64 @@ function ErpApplication() {
           </div>
         </div>
 
-        <p className="mb-2 mt-7 px-2 text-xs font-medium text-muted-foreground">WORKSPACE</p>
-        <nav aria-label="Main modules" className="mt-2 grid grid-cols-1 gap-2">
-          {navigation.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeModule === item.id;
-            return (
-              <Button
-                key={item.id}
-                type="button"
-                variant={isActive ? "default" : "ghost"}
-                aria-current={isActive ? "page" : undefined}
-                onClick={() => {
-                  setActiveModule(item.id);
-                  setMasterCreatePageOpen(false);
-                  closeEditMasterPage();
-                }}
-                className="h-11 justify-start gap-2.5 px-3 text-sm cursor-pointer"
-              >
-                <Icon aria-hidden="true" className="size-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </Button>
-            );
-          })}
+        <div className="relative mt-6">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            aria-label="Search screens"
+            placeholder="Search screens..."
+            value={screenSearch}
+            onChange={(e) => setScreenSearch(e.target.value)}
+            className="h-9 pl-8 text-xs bg-background"
+          />
+        </div>
+
+        <p className="mb-2 mt-5 px-2 text-xs font-medium text-muted-foreground">WORKSPACE</p>
+        <nav aria-label="Main modules" className="mt-1 grid grid-cols-1 gap-2">
+          {navigation
+            .filter((item) => item.label.toLowerCase().includes(screenSearch.trim().toLowerCase()))
+            .map((item) => {
+              const Icon = item.icon;
+              const isActive = activeModule === item.id;
+              return (
+                <Button
+                  key={item.id}
+                  type="button"
+                  variant={isActive ? "default" : "ghost"}
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => {
+                    setActiveModule(item.id);
+                    setMasterCreatePageOpen(false);
+                    closeEditMasterPage();
+                  }}
+                  className="h-11 justify-start gap-2.5 px-3 text-sm cursor-pointer"
+                >
+                  <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </Button>
+              );
+            })}
+          {screenSearch.trim() && "item ledger".includes(screenSearch.trim().toLowerCase()) && (
+            <Button
+              type="button"
+              variant={activeModule === "inventory" && itemLedgerFullScreen ? "default" : "ghost"}
+              onClick={() => {
+                setActiveModule("inventory");
+                setItemLedgerFullScreen(true);
+                setStockLedgerOpen(false);
+                setFinishedGoodsLedgerOpen(false);
+                if (!selectedKundliItemCode && inventoryRecords.length > 0) {
+                  setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
+                }
+              }}
+              className="h-11 justify-start gap-2.5 px-3 text-sm cursor-pointer"
+            >
+              <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
+              <span className="truncate">Item Ledger</span>
+            </Button>
+          )}
         </nav>
 
         <div className="mt-auto border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
@@ -2914,9 +3036,11 @@ function ErpApplication() {
             activeModule === "masters" &&
             (masterCreatePageOpen || (masterEditPageOpen && editingRecord !== null))
               ? "w-full px-6 pb-8 sm:px-8 sm:pb-10"
-              : activeModule === "masters"
-                ? "mx-auto w-full max-w-[1440px] px-6 pb-8 sm:px-10 sm:pb-10"
-                : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
+              : activeModule === "inventory" && itemLedgerFullScreen
+                ? "w-full px-6 py-6 sm:px-8 sm:py-8"
+                : activeModule === "masters"
+                  ? "mx-auto w-full max-w-[1440px] px-6 pb-8 sm:px-10 sm:pb-10"
+                  : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
           }
         >
           {(!isSupabaseConfigured || missingTables.length > 0) && (
@@ -4501,204 +4625,363 @@ function ErpApplication() {
               </>
             )
           ) : activeModule === "inventory" ? (
-            <>
-              <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Workspace / Inventory</p>
-                  <h1 className="mt-2 text-3xl font-semibold leading-tight">Inventory</h1>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    Current stock and recent movements
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setMovementItemId(inventoryRecords[0]?.id ?? "");
-                    setMovementDirection("Receive");
-                    setMovementDialogOpen(true);
-                  }}
-                  className="h-11 w-full sm:w-auto"
-                  disabled={inventoryRecords.length === 0}
-                >
-                  <Plus aria-hidden="true" />
-                  Record movement
-                </Button>
-              </header>
-
-              <section
-                aria-label="Inventory totals"
-                className="grid gap-3 border-b border-border py-5 sm:grid-cols-3 sm:gap-8"
-              >
-                <Metric label="Tracked items" value={inventoryRecords.length} />
-                <Metric label="Units on hand" value={totalUnits} />
-                <Metric label="Low stock" value={lowStockCount} warning={lowStockCount > 0} />
-              </section>
-
-              <section className="pt-6">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div aria-label="Filter inventory items" className="flex flex-wrap gap-2">
-                    {(["All", "Low stock"] as const).map((filter) => (
-                      <Button
-                        key={filter}
-                        type="button"
-                        variant={inventoryFilter === filter ? "secondary" : "ghost"}
-                        aria-pressed={inventoryFilter === filter}
-                        onClick={() => setInventoryFilter(filter)}
-                        className="h-9 px-3"
-                      >
-                        {filter === "All" ? "All items" : filter}
-                      </Button>
-                    ))}
+            itemLedgerFullScreen ? (
+              <ItemLedgerView
+                inventoryItems={inventoryRecords}
+                masterItems={itemMasterRecords.map((m) => ({
+                  id: m.id,
+                  code: m.code,
+                  name: m.name,
+                  size: m.size,
+                  rate: m.rate,
+                  uom: m.uom,
+                  itemCategory: m.itemCategory,
+                }))}
+                purchaseOrders={purchaseOrders}
+                goodsReceipts={goodsReceipts}
+                stockMovements={stockMovements}
+                saleOrders={saleOrders}
+                selectedItemCode={selectedKundliItemCode}
+                onSelectItemCode={(code) => setSelectedKundliItemCode(code)}
+                onClose={() => {
+                  setItemLedgerFullScreen(false);
+                  setSelectedKundliItemCode(null);
+                }}
+              />
+            ) : finishedGoodsLedgerOpen ? (
+              <div className="space-y-6">
+                <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setFinishedGoodsLedgerOpen(false)}
+                      className="h-9 px-3 gap-1.5 cursor-pointer"
+                    >
+                      ← Back to Inventory Summary
+                    </Button>
+                    <div>
+                      <h1 className="text-2xl font-semibold leading-tight">
+                        Finished Goods Ledger
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Track finished goods stock, production output, and dispatch readiness
+                      </p>
+                    </div>
                   </div>
-                  <div className="relative w-full lg:max-w-sm">
-                    <Search
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                    />
-                    <Input
-                      aria-label="Search inventory"
-                      placeholder="Search by item, code or location"
-                      value={inventorySearch}
-                      onChange={(event) => setInventorySearch(event.target.value)}
-                      className="h-10 pl-9"
-                    />
-                  </div>
-                </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFinishedGoodsLedgerOpen(false)}
+                    className="h-9 px-3 cursor-pointer"
+                  >
+                    Close Ledger
+                  </Button>
+                </header>
 
-                <div className="mt-5 overflow-hidden rounded-md border border-border bg-card">
-                  <div className="hidden overflow-x-auto md:block">
-                    <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+                <div className="rounded-lg border border-border bg-card p-6 space-y-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <h2 className="text-base font-semibold">Finished Goods Inventory Catalog</h2>
+                    <span className="text-xs text-muted-foreground">
+                      {
+                        inventoryRecords.filter(
+                          (i) =>
+                            i.location.toLowerCase().includes("finish") ||
+                            i.category?.toLowerCase().includes("finish") ||
+                            true,
+                        ).length
+                      }{" "}
+                      items
+                    </span>
+                  </div>
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <table className="w-full text-left text-sm">
                       <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
                         <tr>
-                          <th className="px-4 py-3.5 sm:px-5">Item</th>
-                          <th className="px-4 py-3.5 sm:px-5">In stock</th>
-                          <th className="px-4 py-3.5 sm:px-5">Reorder at</th>
-                          <th className="px-4 py-3.5 sm:px-5">Location</th>
-                          <th className="px-4 py-3.5 sm:px-5">Status</th>
+                          <th className="px-4 py-3.5">Item Code</th>
+                          <th className="px-4 py-3.5">Finished Good Name</th>
+                          <th className="px-4 py-3.5">Location</th>
+                          <th className="px-4 py-3.5 text-right">Stock On Hand</th>
+                          <th className="px-4 py-3.5">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {filteredInventory.map((item) => (
-                          <tr key={item.id} className="transition-colors hover:bg-muted/40">
-                            <td className="px-4 py-4 sm:px-5">
-                              <p className="font-medium">{item.name}</p>
-                              <p className="mt-1 font-mono text-xs text-muted-foreground">
-                                {item.code}
-                              </p>
+                        {inventoryRecords.map((item) => (
+                          <tr key={item.id} className="hover:bg-muted/40">
+                            <td className="px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
+                              {item.code}
                             </td>
-                            <td className="px-4 py-4 font-semibold tabular-nums sm:px-5">
-                              {item.onHand}
+                            <td className="px-4 py-3 font-medium">{item.name}</td>
+                            <td className="px-4 py-3 text-muted-foreground">{item.location}</td>
+                            <td className="px-4 py-3 text-right font-semibold text-success tabular-nums">
+                              {item.onHand} units
                             </td>
-                            <td className="px-4 py-4 text-muted-foreground tabular-nums sm:px-5">
-                              {item.reorderAt} units
-                            </td>
-                            <td className="px-4 py-4 text-muted-foreground sm:px-5">
-                              {item.location}
-                            </td>
-                            <td className="px-4 py-4 sm:px-5">
+                            <td className="px-4 py-3">
                               <StockStatus inStock={item.onHand > item.reorderAt} />
                             </td>
                           </tr>
                         ))}
-                        {filteredInventory.length === 0 && (
-                          <tr>
-                            <td
-                              colSpan={5}
-                              className="px-5 py-12 text-center text-sm text-muted-foreground"
-                            >
-                              No inventory items found.
-                            </td>
-                          </tr>
-                        )}
                       </tbody>
                     </table>
                   </div>
-                  <div className="divide-y divide-border md:hidden">
-                    {filteredInventory.map((item) => (
-                      <div key={item.id} className="px-4 py-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="break-words font-medium">{item.name}</p>
-                            <p className="mt-1 font-mono text-xs text-muted-foreground">
-                              {item.code}
-                            </p>
-                          </div>
-                          <StockStatus inStock={item.onHand > item.reorderAt} />
-                        </div>
-                        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3 text-sm">
-                          <div>
-                            <p className="text-xs text-muted-foreground">In stock</p>
-                            <p className="mt-1 font-semibold tabular-nums">{item.onHand}</p>
-                          </div>
-                          <div>
-                            <p className="text-xs text-muted-foreground">Reorder at</p>
-                            <p className="mt-1 text-muted-foreground tabular-nums">
-                              {item.reorderAt} units
-                            </p>
-                          </div>
-                          <div className="col-span-2">
-                            <p className="text-xs text-muted-foreground">Location</p>
-                            <p className="mt-1 break-words text-muted-foreground">
-                              {item.location}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                    {filteredInventory.length === 0 && (
-                      <p className="px-5 py-12 text-center text-sm text-muted-foreground">
-                        No inventory items found.
-                      </p>
-                    )}
-                  </div>
-                  <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">
-                    Showing {filteredInventory.length} of {inventoryRecords.length} items
-                  </div>
                 </div>
-              </section>
-
-              <section className="pt-8">
-                <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
-                  <h2 className="text-lg font-semibold">Recent movements</h2>
-                  <span className="text-xs text-muted-foreground">
-                    {stockMovements.length} total
-                  </span>
-                </div>
-                <div className="divide-y divide-border">
-                  {stockMovements.slice(0, 5).map((movement) => (
-                    <div
-                      key={movement.id}
-                      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4"
+              </div>
+            ) : stockLedgerOpen ? (
+              <div className="space-y-6">
+                <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setStockLedgerOpen(false)}
+                      className="h-9 px-3 gap-1.5 cursor-pointer"
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-                          {movement.direction === "Receive" ? (
-                            <ArrowDownToLine aria-hidden="true" className="size-4" />
-                          ) : (
-                            <ArrowUpFromLine aria-hidden="true" className="size-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">{movement.itemName}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {movement.reference} · {movement.date}
-                          </p>
-                        </div>
-                      </div>
-                      <p
-                        className={`shrink-0 text-sm font-semibold tabular-nums ${movement.direction === "Receive" ? "text-success" : "text-foreground"}`}
-                      >
-                        {movement.direction === "Receive" ? "+" : "−"}
-                        {movement.quantity} units
+                      ← Back to Inventory Summary
+                    </Button>
+                    <div>
+                      <h1 className="text-2xl font-semibold leading-tight">
+                        Stock Ledger (Master Register)
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Comprehensive stock ledger showing all warehouse balances and valuation
+                        movements
                       </p>
                     </div>
-                  ))}
-                  {stockMovements.length === 0 && (
-                    <p className="py-8 text-sm text-muted-foreground">No stock movements yet.</p>
-                  )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setStockLedgerOpen(false)}
+                    className="h-9 px-3 cursor-pointer"
+                  >
+                    Close Stock Ledger
+                  </Button>
+                </header>
+
+                <div className="rounded-lg border border-border bg-card p-6 space-y-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <h2 className="text-base font-semibold">All Stock Ledger Accounts</h2>
+                    <span className="text-xs text-muted-foreground">
+                      {inventoryRecords.length} accounts
+                    </span>
+                  </div>
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
+                        <tr>
+                          <th className="px-4 py-3.5">Code</th>
+                          <th className="px-4 py-3.5">Item Name</th>
+                          <th className="px-4 py-3.5">Location</th>
+                          <th className="px-4 py-3.5 text-right">Reorder Level</th>
+                          <th className="px-4 py-3.5 text-right">Current Balance</th>
+                          <th className="px-4 py-3.5">Ledger Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {inventoryRecords.map((item) => (
+                          <tr key={item.id} className="hover:bg-muted/40">
+                            <td className="px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
+                              {item.code}
+                            </td>
+                            <td className="px-4 py-3 font-medium">{item.name}</td>
+                            <td className="px-4 py-3 text-muted-foreground">{item.location}</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
+                              {item.reorderAt}
+                            </td>
+                            <td className="px-4 py-3 text-right font-bold text-success tabular-nums">
+                              {item.onHand} units
+                            </td>
+                            <td className="px-4 py-3">
+                              <StockStatus inStock={item.onHand > item.reorderAt} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </section>
-            </>
+              </div>
+            ) : (
+              <>
+                <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">
+                      Workspace / Inventory
+                    </p>
+                    <h1 className="mt-2 text-3xl font-semibold leading-tight">Inventory</h1>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Current stock and recent movements
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setMovementItemId(inventoryRecords[0]?.id ?? "");
+                      setMovementDirection("Receive");
+                      setMovementDialogOpen(true);
+                    }}
+                    className="h-11 w-full sm:w-auto"
+                    disabled={inventoryRecords.length === 0}
+                  >
+                    <Plus aria-hidden="true" />
+                    Record movement
+                  </Button>
+                </header>
+
+                <section
+                  aria-label="Inventory summary cards"
+                  className="grid gap-4 border-b border-border py-6 sm:grid-cols-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStockLedgerOpen(true);
+                      setItemLedgerFullScreen(false);
+                      setFinishedGoodsLedgerOpen(false);
+                    }}
+                    className="group rounded-xl border border-border bg-card p-5 text-left shadow-2xs transition-all hover:border-primary/50 hover:shadow-md cursor-pointer flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
+                        Stock Ledger
+                      </span>
+                      <div className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                        <Boxes className="size-4" />
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-baseline justify-between w-full">
+                      <div>
+                        <p className="text-2xl font-bold tabular-nums text-foreground">
+                          {totalUnits}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {inventoryRecords.length} items tracked
+                        </p>
+                      </div>
+                      <span className="text-xs font-medium text-primary group-hover:underline">
+                        View ledger →
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemLedgerFullScreen(true);
+                      setStockLedgerOpen(false);
+                      setFinishedGoodsLedgerOpen(false);
+                      if (!selectedKundliItemCode && inventoryRecords.length > 0) {
+                        setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
+                      }
+                    }}
+                    className="group rounded-xl border border-border bg-card p-5 text-left shadow-2xs transition-all hover:border-primary/50 hover:shadow-md cursor-pointer flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
+                        Item Ledger
+                      </span>
+                      <div className="grid size-8 place-items-center rounded-lg bg-success/15 text-success group-hover:bg-success group-hover:text-success-foreground transition-colors">
+                        <ClipboardCheck className="size-4" />
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-baseline justify-between w-full">
+                      <div>
+                        <p className="text-2xl font-bold tabular-nums text-foreground">
+                          {inventoryRecords.length}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Click for full item kundli history
+                        </p>
+                      </div>
+                      <span className="text-xs font-medium text-success group-hover:underline">
+                        Open Ledger →
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFinishedGoodsLedgerOpen(true);
+                      setStockLedgerOpen(false);
+                      setItemLedgerFullScreen(false);
+                    }}
+                    className="group rounded-xl border border-border bg-card p-5 text-left shadow-2xs transition-all hover:border-primary/50 hover:shadow-md cursor-pointer flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
+                        Finished Goods Ledger
+                      </span>
+                      <div className="grid size-8 place-items-center rounded-lg bg-warning/15 text-warning group-hover:bg-warning group-hover:text-warning-foreground transition-colors">
+                        <Truck className="size-4" />
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-baseline justify-between w-full">
+                      <div>
+                        <p className="text-2xl font-bold tabular-nums text-foreground">
+                          {inventoryRecords.reduce(
+                            (acc, i) => acc + (i.onHand > i.reorderAt ? i.onHand : 0),
+                            0,
+                          )}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Finished output stock
+                        </p>
+                      </div>
+                      <span className="text-xs font-medium text-warning group-hover:underline">
+                        View finished →
+                      </span>
+                    </div>
+                  </button>
+                </section>
+
+                <section className="pt-8">
+                  <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
+                    <h2 className="text-lg font-semibold">Recent movements</h2>
+                    <span className="text-xs text-muted-foreground">
+                      {stockMovements.length} total
+                    </span>
+                  </div>
+                  <div className="divide-y divide-border">
+                    {stockMovements.slice(0, 5).map((movement) => (
+                      <div
+                        key={movement.id}
+                        className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+                            {movement.direction === "Receive" ? (
+                              <ArrowDownToLine aria-hidden="true" className="size-4" />
+                            ) : (
+                              <ArrowUpFromLine aria-hidden="true" className="size-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{movement.itemName}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {movement.reference} · {movement.date}
+                            </p>
+                          </div>
+                        </div>
+                        <p
+                          className={`shrink-0 text-sm font-semibold tabular-nums ${movement.direction === "Receive" ? "text-success" : "text-foreground"}`}
+                        >
+                          {movement.direction === "Receive" ? "+" : "−"}
+                          {movement.quantity} units
+                        </p>
+                      </div>
+                    ))}
+                    {stockMovements.length === 0 && (
+                      <p className="py-8 text-sm text-muted-foreground">No stock movements yet.</p>
+                    )}
+                  </div>
+                </section>
+              </>
+            )
           ) : activeModule === "procurement" ? (
             <ProcurementWorkflow
               purchaseOrders={purchaseOrders}
@@ -4801,6 +5084,50 @@ function ErpApplication() {
               }}
               onSaveVendorBill={handleSaveVendorBill}
               onSwitchToReceiving={() => setActiveModule("receiving")}
+            />
+          ) : activeModule === "payment" ? (
+            <PaymentModule
+              goodsReceipts={goodsReceipts}
+              purchaseOrders={purchaseOrders}
+              saleOrders={saleOrders}
+              itemOptions={itemProcurementOptions.map((i) => ({
+                id: i.id,
+                code: i.code,
+                name: i.name,
+                size: i.size,
+                rate: i.rate,
+                uom: i.uom,
+              }))}
+              partyOptions={partySaleOptions}
+              directPayments={directPayments}
+              isSaving={isSavingReceiving}
+              isRefreshing={isLoadingData}
+              onRefresh={async () => {
+                const ok = await fetchAllSupabaseData(true);
+                if (ok) {
+                  toast.success("Payment data refreshed.");
+                }
+              }}
+              onSaveVendorBill={handleSaveVendorBill}
+              onSaveSalesInvoicePayment={handleSaveSalesInvoicePayment}
+              onAddDirectPayment={handleAddDirectPayment}
+            />
+          ) : activeModule === "report" ? (
+            <ReportsModule
+              masterRecords={masterRecords}
+              inventoryRecords={inventoryRecords}
+              purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              saleOrders={saleOrders}
+              stockMovements={stockMovements}
+              directPayments={directPayments}
+              isRefreshing={isLoadingData}
+              onRefresh={async () => {
+                const ok = await fetchAllSupabaseData(true);
+                if (ok) {
+                  toast.success("Report data refreshed.");
+                }
+              }}
             />
           ) : (
             <SalesOrderModule
