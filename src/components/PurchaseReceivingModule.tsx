@@ -3,12 +3,15 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   Boxes,
+  Building2,
   Check,
   ChevronDown,
   ChevronUp,
   ChevronsUpDown,
   ClipboardCheck,
+  CreditCard,
   FileText,
+  IndianRupee,
   Lock,
   LockOpen,
   Minus,
@@ -33,28 +36,52 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { PurchaseOrder } from "./ProcurementWorkflow";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type {
+  ItemMasterOption,
+  PurchaseOrder,
+  SupplierMasterOption,
+  UomMasterOption,
+} from "./ProcurementWorkflow";
 import type { PartyMasterOption } from "./SalesOrderModule";
 import {
   calculateEditableBoundsForReceiptItem,
   calculateHistoryItemPendingBalance,
   calculatePendingBalanceAfterCurrent,
   calculateReceivingDashboardKPIs,
-  clampReceivedQty,
+  canSendReceiptToBill,
+  getAvailablePIsForReceiving,
   getPendingItemsForPI,
   getPendingPIRows,
-  getPendingReceivingMaterialRows,
-  getReceivedItemBreakdownRows,
-  isPIPendingReceiving,
+  isExtraReceiptItem,
+  isPIReadyForReceiving,
+  isReceiptReadyToSendBill,
+  sanitizeReceivedQty,
 } from "@/utils/receiving-balance";
 import {
   canEditGoodsReceiptQuantities,
+  roundCurrency,
   validateDirectShipmentReceipt,
   type ReceiptApprovalStatus,
   type ReceivingMode,
   type ShortageCreditNote,
+  type VendorBillRecord,
 } from "@/utils/sale-orders";
 
 export type GoodsReceiptItem = {
@@ -66,8 +93,10 @@ export type GoodsReceiptItem = {
   code: string;
   size?: string | undefined;
   uom?: string | undefined;
+  rate?: number | undefined;
   orderedQty: number;
   receivedQty: number;
+  isExtraItem?: boolean | undefined;
 };
 
 export type GoodsReceipt = {
@@ -80,6 +109,7 @@ export type GoodsReceipt = {
   receivingMode?: ReceivingMode | undefined;
   approvalStatus?: ReceiptApprovalStatus | undefined;
   creditNotes?: ShortageCreditNote[] | undefined;
+  vendorBill?: VendorBillRecord | undefined;
   targetPartyId?: string | undefined;
   targetPartyName?: string | undefined;
   partyConfirmationNote?: string | undefined;
@@ -95,6 +125,7 @@ type StackedPIItem = {
   code: string;
   size?: string | undefined;
   uom?: string | undefined;
+  rate?: number | undefined;
   orderedQty: number;
   previouslyReceivedQty: number;
   pendingQty: number;
@@ -106,6 +137,16 @@ type StackedPI = {
   supplierName: string;
   date: string;
   items: StackedPIItem[];
+};
+
+type StackedExtraItem = {
+  id: string;
+  itemName: string;
+  code: string;
+  size?: string | undefined;
+  uom: string;
+  receivedQty: number;
+  rate?: number | undefined;
 };
 
 function getNextReceivingNumber(existing: GoodsReceipt[]): string {
@@ -123,19 +164,21 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function formatInr(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `₹${safe.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 type ReceivingKpiFilter =
-  | "all"
-  | "total-grns"
-  | "available-pis"
-  | "received-items"
-  | "pending-material"
-  | "pending-pis"
-  | "pending-approvals";
+  "all" | "total-grns" | "available-pis" | "pending-approvals" | "pending-send-bill";
 
 export function PurchaseReceivingModule({
   purchaseOrders,
   goodsReceipts,
   partyOptions,
+  itemOptions = [],
+  uomOptions = [],
+  supplierOptions = [],
   isSaving,
   isRefreshing,
   onRefresh,
@@ -143,6 +186,8 @@ export function PurchaseReceivingModule({
   onUpdateReceivingQuantities,
   onApproveReceipt,
   onAddShortageCreditNote,
+  onSendBill,
+  onOpenSentBill,
   onSwitchToPI,
   onOpenSaleOrder,
   onSwitchToSaleOrders,
@@ -150,6 +195,9 @@ export function PurchaseReceivingModule({
   purchaseOrders: PurchaseOrder[];
   goodsReceipts: GoodsReceipt[];
   partyOptions: PartyMasterOption[];
+  itemOptions?: ItemMasterOption[];
+  uomOptions?: UomMasterOption[];
+  supplierOptions?: SupplierMasterOption[];
   isSaving: boolean;
   isRefreshing?: boolean;
   onRefresh?: () => Promise<void> | void;
@@ -177,6 +225,8 @@ export function PurchaseReceivingModule({
     shortageQty: number;
     reason: string;
   }) => Promise<boolean>;
+  onSendBill?: (receiptId: string) => Promise<boolean>;
+  onOpenSentBill?: (receiptId: string) => void;
   onSwitchToPI?: () => void;
   onOpenSaleOrder?: (saleOrderId: string) => void;
   onSwitchToSaleOrders?: () => void;
@@ -196,11 +246,24 @@ export function PurchaseReceivingModule({
   const [partyPopoverOpen, setPartyPopoverOpen] = useState(false);
   const [partySearch, setPartySearch] = useState("");
 
-  // Multi-PI Search & Stacked items
+  // Multi-PI Search, Vendor Display & Stacked / Extra items
   const [piSearchQuery, setPiSearchQuery] = useState("");
   const [piPickerOpen, setPiPickerOpen] = useState(false);
   const [selectedPIs, setSelectedPIs] = useState<StackedPI[]>([]);
+  const [manualVendorName, setManualVendorName] = useState("");
+  const [vendorPopoverOpen, setVendorPopoverOpen] = useState(false);
+  const [vendorSearch, setVendorSearch] = useState("");
+  const [extraItems, setExtraItems] = useState<StackedExtraItem[]>([]);
   const piPickerContainerRef = useRef<HTMLDivElement>(null);
+
+  // Add Extra Item modal state
+  const [extraModalOpen, setExtraModalOpen] = useState(false);
+  const [extraItemMasterCode, setExtraItemMasterCode] = useState("__custom__");
+  const [extraItemName, setExtraItemName] = useState("");
+  const [extraItemCode, setExtraItemCode] = useState("");
+  const [extraItemQty, setExtraItemQty] = useState("1");
+  const [extraItemUom, setExtraItemUom] = useState("SHEET");
+  const [extraItemRate, setExtraItemRate] = useState("");
 
   // Filter, Search & KPI Drill-down in Receiving Overview
   const [overviewSearch, setOverviewSearch] = useState("");
@@ -237,9 +300,9 @@ export function PurchaseReceivingModule({
     }
   }, [piPickerOpen]);
 
-  // Only PIs that still have at least one item with Pending Balance > 0
+  // Only PIs with status "Sent to Vendor" that still have at least one item with Pending Balance > 0
   const pendingPIs = useMemo(() => {
-    return purchaseOrders.filter((po) => isPIPendingReceiving(po, goodsReceipts));
+    return getAvailablePIsForReceiving(purchaseOrders, goodsReceipts);
   }, [purchaseOrders, goodsReceipts]);
 
   const kpis = useMemo(() => {
@@ -283,6 +346,44 @@ export function PurchaseReceivingModule({
     );
   }, [sortedParties, partySearch]);
 
+  const sortedVendors = useMemo(() => {
+    if (supplierOptions.length > 0) {
+      return [...supplierOptions].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return partyOptions
+      .filter((p) => p.partyType === "Vendor" || p.partyType === "Both")
+      .map((p) => ({ id: p.id, code: p.code, name: p.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [supplierOptions, partyOptions]);
+
+  const filteredVendors = useMemo(() => {
+    const q = vendorSearch.trim().toLowerCase();
+    if (!q) return sortedVendors;
+    return sortedVendors.filter(
+      (v) => v.name.toLowerCase().includes(q) || v.code.toLowerCase().includes(q),
+    );
+  }, [sortedVendors, vendorSearch]);
+
+  const uomChoiceList = useMemo(() => {
+    const defaults = ["SHEET", "PCS", "KG", "ROLL", "BOX", "PACK", "SET", "MTR"];
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const u of uomOptions) {
+      const code = u.code.trim().toUpperCase();
+      if (code && !seen.has(code)) {
+        seen.add(code);
+        list.push(code);
+      }
+    }
+    for (const d of defaults) {
+      if (!seen.has(d)) {
+        seen.add(d);
+        list.push(d);
+      }
+    }
+    return list;
+  }, [uomOptions]);
+
   // Overview list filtering
   const filteredReceipts = useMemo(() => {
     const q = overviewSearch.trim().toLowerCase();
@@ -300,19 +401,6 @@ export function PurchaseReceivingModule({
     );
   }, [goodsReceipts, overviewSearch]);
 
-  const pendingMaterialRows = useMemo(() => {
-    const rows = getPendingReceivingMaterialRows(purchaseOrders, goodsReceipts);
-    const q = overviewSearch.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (row) =>
-        row.piNumber.toLowerCase().includes(q) ||
-        row.supplierName.toLowerCase().includes(q) ||
-        row.itemName.toLowerCase().includes(q) ||
-        row.code.toLowerCase().includes(q),
-    );
-  }, [purchaseOrders, goodsReceipts, overviewSearch]);
-
   const pendingPIRows = useMemo(() => {
     const rows = getPendingPIRows(purchaseOrders, goodsReceipts);
     const q = overviewSearch.trim().toLowerCase();
@@ -328,23 +416,16 @@ export function PurchaseReceivingModule({
     );
   }, [purchaseOrders, goodsReceipts, overviewSearch]);
 
-  const receivedItemRows = useMemo(() => {
-    const rows = getReceivedItemBreakdownRows(goodsReceipts, purchaseOrders);
-    const q = overviewSearch.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (row) =>
-        row.grnNumber.toLowerCase().includes(q) ||
-        row.piNumber.toLowerCase().includes(q) ||
-        row.supplierName.toLowerCase().includes(q) ||
-        (row.targetPartyName ?? "").toLowerCase().includes(q) ||
-        row.itemName.toLowerCase().includes(q) ||
-        row.code.toLowerCase().includes(q),
-    );
-  }, [goodsReceipts, purchaseOrders, overviewSearch]);
+  const availablePIRows = useMemo(() => {
+    return pendingPIRows.filter((row) => row.piStatus.trim() === "Sent to Vendor");
+  }, [pendingPIRows]);
 
   const pendingApprovalReceipts = useMemo(() => {
     return filteredReceipts.filter((r) => r.approvalStatus !== "Approved");
+  }, [filteredReceipts]);
+
+  const pendingSendBillReceipts = useMemo(() => {
+    return filteredReceipts.filter((r) => isReceiptReadyToSendBill(r));
   }, [filteredReceipts]);
 
   const pendingApprovalPRs = useMemo(() => {
@@ -365,8 +446,11 @@ export function PurchaseReceivingModule({
     if (activeKpiFilter === "pending-approvals") {
       return pendingApprovalReceipts;
     }
+    if (activeKpiFilter === "pending-send-bill") {
+      return pendingSendBillReceipts;
+    }
     return filteredReceipts;
-  }, [activeKpiFilter, pendingApprovalReceipts, filteredReceipts]);
+  }, [activeKpiFilter, pendingApprovalReceipts, pendingSendBillReceipts, filteredReceipts]);
 
   function toggleKpiFilter(filterKey: Exclude<ReceivingKpiFilter, "all">) {
     setActiveKpiFilter((prev) => (prev === filterKey ? "all" : filterKey));
@@ -400,31 +484,44 @@ export function PurchaseReceivingModule({
     setPartyPopoverOpen(false);
     setPiSearchQuery("");
     setPiPickerOpen(false);
+    setManualVendorName("");
+    setVendorPopoverOpen(false);
+    setVendorSearch("");
+    setExtraItems([]);
+    setExtraModalOpen(false);
 
     if (preselectPO) {
-      const pendingItems = getPendingItemsForPI(preselectPO, goodsReceipts);
-      if (pendingItems.length > 0) {
-        setSelectedPIs([
-          {
-            piNumber: preselectPO.poNumber,
-            supplierName: preselectPO.supplierName,
-            date: preselectPO.date,
-            items: pendingItems.map((it) => ({
-              id: globalThis.crypto.randomUUID(),
-              piItemId: it.piItemId,
-              itemName: it.itemName,
-              code: it.code,
-              size: it.size,
-              uom: it.uom,
-              orderedQty: it.orderedQty,
-              previouslyReceivedQty: it.previouslyReceivedQty,
-              pendingQty: it.pendingQty,
-              receivedQty: it.pendingQty,
-            })),
-          },
-        ]);
-      } else {
+      if (!isPIReadyForReceiving(preselectPO)) {
+        toast.info(
+          `PI ${preselectPO.poNumber} has status "${preselectPO.status}". Only PIs with status "Sent to Vendor" can be received.`,
+        );
         setSelectedPIs([]);
+      } else {
+        const pendingItems = getPendingItemsForPI(preselectPO, goodsReceipts);
+        if (pendingItems.length > 0) {
+          setSelectedPIs([
+            {
+              piNumber: preselectPO.poNumber,
+              supplierName: preselectPO.supplierName,
+              date: preselectPO.date,
+              items: pendingItems.map((it) => ({
+                id: globalThis.crypto.randomUUID(),
+                piItemId: it.piItemId,
+                itemName: it.itemName,
+                code: it.code,
+                size: it.size,
+                uom: it.uom,
+                rate: it.rate,
+                orderedQty: it.orderedQty,
+                previouslyReceivedQty: it.previouslyReceivedQty,
+                pendingQty: it.pendingQty,
+                receivedQty: it.pendingQty,
+              })),
+            },
+          ]);
+        } else {
+          setSelectedPIs([]);
+        }
       }
     } else {
       setSelectedPIs([]);
@@ -435,6 +532,14 @@ export function PurchaseReceivingModule({
 
   // Handle selecting a PI and stacking only its pending items with remaining quantities
   function handleSelectPI(po: PurchaseOrder) {
+    if (!isPIReadyForReceiving(po)) {
+      toast.info(
+        `PI ${po.poNumber} has status "${po.status}". Only PIs with status "Sent to Vendor" can be selected.`,
+      );
+      setPiPickerOpen(false);
+      return;
+    }
+
     if (selectedPIs.some((p) => p.piNumber === po.poNumber)) {
       toast.info(`PI ${po.poNumber} is already added to this receiving.`);
       setPiPickerOpen(false);
@@ -443,7 +548,7 @@ export function PurchaseReceivingModule({
 
     const pendingItems = getPendingItemsForPI(po, goodsReceipts);
     if (pendingItems.length === 0) {
-      toast.info(`All items in ${po.poNumber} have already been fully received.`);
+      toast.info(`All items in ${po.poNumber} have already been received and closed.`);
       setPiPickerOpen(false);
       return;
     }
@@ -455,6 +560,7 @@ export function PurchaseReceivingModule({
       code: it.code,
       size: it.size,
       uom: it.uom,
+      rate: it.rate,
       orderedQty: it.orderedQty,
       previouslyReceivedQty: it.previouslyReceivedQty,
       pendingQty: it.pendingQty,
@@ -480,23 +586,15 @@ export function PurchaseReceivingModule({
     toast.info(`Removed ${piNumber} and its items.`);
   }
 
-  // Update received quantity for an item within a stacked PI (clamped to pendingQty)
+  // Update received quantity for an item within a stacked PI (over-quantity allowed)
   function handleQtyChange(piNumber: string, itemId: string, val: number) {
+    const safeQty = sanitizeReceivedQty(val);
     setSelectedPIs((prev) =>
       prev.map((pi) => {
         if (pi.piNumber !== piNumber) return pi;
         return {
           ...pi,
-          items: pi.items.map((it) => {
-            if (it.id !== itemId) return it;
-            const clamped = clampReceivedQty(val, it.pendingQty);
-            if (val > it.pendingQty) {
-              toast.warning(
-                `Cannot receive more than pending balance (${it.pendingQty}) for ${it.itemName}.`,
-              );
-            }
-            return { ...it, receivedQty: clamped };
-          }),
+          items: pi.items.map((it) => (it.id === itemId ? { ...it, receivedQty: safeQty } : it)),
         };
       }),
     );
@@ -529,6 +627,78 @@ export function PurchaseReceivingModule({
         })
         .filter((pi) => pi.items.length > 0),
     );
+  }
+
+  function openAddExtraModal() {
+    setExtraItemMasterCode("__custom__");
+    setExtraItemName("");
+    setExtraItemCode("");
+    setExtraItemQty("1");
+    setExtraItemUom(uomChoiceList[0] ?? "SHEET");
+    setExtraItemRate("");
+    setExtraModalOpen(true);
+  }
+
+  function handleSelectExtraMasterItem(masterCode: string) {
+    setExtraItemMasterCode(masterCode);
+    if (masterCode === "__custom__") return;
+    const found = itemOptions.find((i) => i.code === masterCode);
+    if (found) {
+      setExtraItemName(found.name);
+      setExtraItemCode(found.code);
+      if (found.uom && found.uom !== "—") {
+        setExtraItemUom(found.uom.toUpperCase());
+      }
+      if (found.rate !== undefined && Number.isFinite(found.rate)) {
+        setExtraItemRate(String(found.rate));
+      }
+    }
+  }
+
+  function handleAddExtraItemSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const desc = extraItemName.trim();
+    if (!desc) {
+      toast.error("Please enter an Item Description.");
+      return;
+    }
+    const qty = Number(extraItemQty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast.error("Please enter a valid Quantity greater than 0.");
+      return;
+    }
+    const uom = extraItemUom.trim() || "PCS";
+    const parsedRate = extraItemRate.trim() !== "" ? Number(extraItemRate) : undefined;
+    if (parsedRate !== undefined && (!Number.isFinite(parsedRate) || parsedRate < 0)) {
+      toast.error("Please enter a valid non-negative Rate.");
+      return;
+    }
+    const generatedCode =
+      extraItemCode.trim() || `EXT-${String(extraItems.length + 1).padStart(2, "0")}`;
+
+    const nextExtra: StackedExtraItem = {
+      id: globalThis.crypto.randomUUID(),
+      itemName: desc,
+      code: generatedCode,
+      uom,
+      receivedQty: qty,
+      rate: parsedRate !== undefined ? roundCurrency(parsedRate) : undefined,
+    };
+
+    setExtraItems((prev) => [...prev, nextExtra]);
+    setExtraModalOpen(false);
+    toast.success(`Added extra item "${desc}" (${qty} ${uom}) to receiving list.`);
+  }
+
+  function handleExtraQtyChange(itemId: string, val: number) {
+    const safeQty = sanitizeReceivedQty(val);
+    setExtraItems((prev) =>
+      prev.map((it) => (it.id === itemId ? { ...it, receivedQty: safeQty } : it)),
+    );
+  }
+
+  function removeExtraItem(itemId: string) {
+    setExtraItems((prev) => prev.filter((it) => it.id !== itemId));
   }
 
   // Toggle receipt card expansion in overview
@@ -638,19 +808,6 @@ export function PurchaseReceivingModule({
         return;
       }
 
-      const bounds = calculateEditableBoundsForReceiptItem(
-        rcv.id,
-        item,
-        goodsReceipts,
-        purchaseOrders,
-      );
-      if (parsed > bounds.maxAllowedQty) {
-        toast.error(
-          `Adjusted quantity (${parsed}) for ${item.itemName} exceeds allowed PI limit (${bounds.maxAllowedQty}).`,
-        );
-        return;
-      }
-
       updatedItems.push({
         ...item,
         receivedQty: parsed,
@@ -669,35 +826,53 @@ export function PurchaseReceivingModule({
   }
 
   // Summary calculations
-  const totalItemsCount = selectedPIs.reduce((sum, pi) => sum + pi.items.length, 0);
+  const derivedVendorNames = Array.from(new Set(selectedPIs.map((p) => p.supplierName)));
+  const resolvedVendorDisplay =
+    derivedVendorNames.length > 0 ? derivedVendorNames.join(", ") : manualVendorName.trim();
+
+  const totalItemsCount =
+    selectedPIs.reduce((sum, pi) => sum + pi.items.length, 0) + extraItems.length;
   const totalPendingUnits = selectedPIs.reduce(
     (sum, pi) => sum + pi.items.reduce((iSum, it) => iSum + it.pendingQty, 0),
     0,
   );
-  const totalReceivedUnits = selectedPIs.reduce(
-    (sum, pi) => sum + pi.items.reduce((iSum, it) => iSum + it.receivedQty, 0),
+  const totalReceivedUnits =
+    selectedPIs.reduce(
+      (sum, pi) => sum + pi.items.reduce((iSum, it) => iSum + it.receivedQty, 0),
+      0,
+    ) + extraItems.reduce((sum, it) => sum + it.receivedQty, 0);
+  const totalRemainingBalanceUnits = selectedPIs.reduce(
+    (sum, pi) =>
+      sum +
+      pi.items.reduce(
+        (iSum, it) => iSum + calculatePendingBalanceAfterCurrent(it.pendingQty, it.receivedQty),
+        0,
+      ),
     0,
   );
-  const totalRemainingBalanceUnits = Math.max(0, totalPendingUnits - totalReceivedUnits);
 
-  // Submit Receiving Form
+  // Submit Receiving Form (saved as Pending Approval; Send to Bill is gated until Approved & Locked)
   async function handleSubmitReceiving(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (selectedPIs.length === 0) {
-      toast.error("Please search and select at least one Purchase Request (PI).");
+    if (selectedPIs.length === 0 && extraItems.length === 0) {
+      toast.error(
+        "Please select at least one Purchase Request (PI) or add Extra Items to receive.",
+      );
       return;
     }
 
     if (totalItemsCount === 0) {
-      toast.error("No pending items found to receive. Please add at least one PI with items.");
+      toast.error("No items found to receive. Add a PI or an Extra Item.");
       return;
     }
 
-    // Flatten items for receipt, strictly enforcing receivedQty <= pendingQty
+    const fallbackSupplier = resolvedVendorDisplay || "Direct / Unlinked";
+
+    // Flatten PI items (over-quantity allowed) and direct extra items
     const finalItems: GoodsReceiptItem[] = [];
     for (const pi of selectedPIs) {
       for (const it of pi.items) {
-        const safeReceived = clampReceivedQty(it.receivedQty, it.pendingQty);
+        const safeReceived = sanitizeReceivedQty(it.receivedQty);
         if (safeReceived > 0) {
           finalItems.push({
             id: it.id,
@@ -708,10 +883,31 @@ export function PurchaseReceivingModule({
             code: it.code,
             size: it.size,
             uom: it.uom,
+            rate: it.rate,
             orderedQty: it.orderedQty,
             receivedQty: safeReceived,
           });
         }
+      }
+    }
+
+    for (const ex of extraItems) {
+      const safeReceived = sanitizeReceivedQty(ex.receivedQty);
+      if (safeReceived > 0) {
+        finalItems.push({
+          id: ex.id,
+          piNumber: "EXTRA",
+          piItemId: "",
+          supplierName: fallbackSupplier,
+          itemName: ex.itemName,
+          code: ex.code,
+          size: ex.size,
+          uom: ex.uom,
+          rate: ex.rate,
+          orderedQty: 0,
+          receivedQty: safeReceived,
+          isExtraItem: true,
+        });
       }
     }
 
@@ -733,8 +929,8 @@ export function PurchaseReceivingModule({
       }
     }
 
-    const poNumbers = selectedPIs.map((p) => p.piNumber);
-    const supplierNames = Array.from(new Set(selectedPIs.map((p) => p.supplierName)));
+    const poNumbers = selectedPIs.length > 0 ? selectedPIs.map((p) => p.piNumber) : ["EXTRA"];
+    const supplierNames = derivedVendorNames.length > 0 ? derivedVendorNames : [fallbackSupplier];
     const fullNotes = [
       vehicleChallanNo ? `Challan/Vehicle: ${vehicleChallanNo.trim()}` : null,
       receivingNotes.trim() ? receivingNotes.trim() : null,
@@ -1008,7 +1204,7 @@ export function PurchaseReceivingModule({
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="space-y-1.5">
                 <label htmlFor="rcv-number" className="text-xs font-medium text-foreground">
                   Receiving / GRN Number
@@ -1020,6 +1216,117 @@ export function PurchaseReceivingModule({
                   className="h-10 font-mono font-semibold text-foreground bg-background"
                   required
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="rcv-vendor" className="text-xs font-medium text-foreground">
+                    Vendor / Party Name
+                  </label>
+                  {derivedVendorNames.length > 0 && (
+                    <span className="text-[11px] font-medium text-primary">From selected PI</span>
+                  )}
+                </div>
+                {derivedVendorNames.length > 0 ? (
+                  <div
+                    id="rcv-vendor"
+                    aria-label="Vendor or Party Name"
+                    className="flex h-10 w-full items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-sm font-semibold text-foreground"
+                  >
+                    <Building2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <span className="truncate">{derivedVendorNames.join(", ")}</span>
+                  </div>
+                ) : (
+                  <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        id="rcv-vendor"
+                        type="button"
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={vendorPopoverOpen}
+                        className="h-10 w-full justify-between px-3 font-normal text-left bg-background cursor-pointer"
+                      >
+                        {manualVendorName ? (
+                          <span className="truncate font-medium text-foreground flex items-center gap-2">
+                            <Building2 className="size-3.5 shrink-0 text-primary" />
+                            {manualVendorName}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground truncate">
+                            Auto-filled on PI select or pick vendor...
+                          </span>
+                        )}
+                        <ChevronsUpDown
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="start"
+                      className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                    >
+                      <Command shouldFilter={false}>
+                        <CommandInput
+                          value={vendorSearch}
+                          onValueChange={setVendorSearch}
+                          placeholder="Search vendor or type party name..."
+                        />
+                        <CommandList>
+                          {filteredVendors.length === 0 && !vendorSearch.trim() && (
+                            <CommandEmpty>No vendors found in Masters.</CommandEmpty>
+                          )}
+                          {filteredVendors.length > 0 && (
+                            <CommandGroup heading="Vendors (Masters)">
+                              {filteredVendors.map((v) => (
+                                <CommandItem
+                                  key={v.id}
+                                  value={v.name}
+                                  onSelect={() => {
+                                    setManualVendorName(v.name);
+                                    setVendorSearch("");
+                                    setVendorPopoverOpen(false);
+                                  }}
+                                  className="flex items-center justify-between py-2 cursor-pointer"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-medium text-foreground truncate">{v.name}</p>
+                                    <p className="text-[11px] text-muted-foreground font-mono">
+                                      {v.code}
+                                    </p>
+                                  </div>
+                                  {manualVendorName === v.name && (
+                                    <Check className="size-4 text-primary shrink-0" />
+                                  )}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          )}
+                          {vendorSearch.trim() &&
+                            !sortedVendors.some(
+                              (v) => v.name.toLowerCase() === vendorSearch.trim().toLowerCase(),
+                            ) && (
+                              <CommandGroup heading="Custom Vendor">
+                                <CommandItem
+                                  value={vendorSearch.trim()}
+                                  onSelect={() => {
+                                    setManualVendorName(vendorSearch.trim());
+                                    setVendorSearch("");
+                                    setVendorPopoverOpen(false);
+                                  }}
+                                  className="cursor-pointer py-2"
+                                >
+                                  <Plus className="size-4 mr-1.5 text-primary" />
+                                  Use &ldquo;{vendorSearch.trim()}&rdquo;
+                                </CommandItem>
+                              </CommandGroup>
+                            )}
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -1035,7 +1342,9 @@ export function PurchaseReceivingModule({
                   required
                 />
               </div>
+            </div>
 
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="rcv-challan" className="text-xs font-medium text-foreground">
                   Challan / Vehicle No (Optional)
@@ -1196,17 +1505,17 @@ export function PurchaseReceivingModule({
                     <div className="px-4 py-6 text-center text-xs text-muted-foreground space-y-1">
                       <p className="font-medium text-foreground text-sm">
                         {piSearchQuery
-                          ? "No matching pending PIs found"
+                          ? "No matching Sent to Vendor PIs found"
                           : pendingPIs.length === 0
-                            ? "No pending PIs available"
-                            : "All pending PIs already added"}
+                            ? "No Sent to Vendor PIs available"
+                            : "All available PIs already added"}
                       </p>
                       <p>
                         {piSearchQuery
-                          ? `No pending purchase requests match "${piSearchQuery}".`
+                          ? `No "Sent to Vendor" purchase requests match "${piSearchQuery}".`
                           : pendingPIs.length === 0
-                            ? "All Purchase Requests have been 100% received."
-                            : "All available pending purchase requests have been appended to this receiving."}
+                            ? 'Only Purchase Requests with status "Sent to Vendor" and pending items can be selected for receiving.'
+                            : 'All available "Sent to Vendor" purchase requests have been appended to this receiving.'}
                       </p>
                     </div>
                   )}
@@ -1217,48 +1526,75 @@ export function PurchaseReceivingModule({
 
           {/* Section 3: Dynamic Item Listing & Stacking */}
           <section aria-label="Receiving Items" className="space-y-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
                   3. Stacked Receiving Items List
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Pending items from selected PIs stacked below. Received quantities cannot exceed
-                  remaining pending balances.
+                  Over-quantities are accepted. Accepting any quantity closes the item with zero
+                  remaining pending balance.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <span>
-                  Total Items: <strong className="text-foreground">{totalItemsCount}</strong>
-                </span>
-                <span>·</span>
-                <span>
-                  Pending: <strong className="text-foreground">{totalPendingUnits}</strong>
-                </span>
-                <span>·</span>
-                <span>
-                  Receiving Now: <strong className="text-success">{totalReceivedUnits}</strong>
-                </span>
-                <span>·</span>
-                <span>
-                  Remaining Balance:{" "}
-                  <strong className="text-amber-700">{totalRemainingBalanceUnits}</strong>
-                </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
+                  <span>
+                    Total Items: <strong className="text-foreground">{totalItemsCount}</strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Pending: <strong className="text-foreground">{totalPendingUnits}</strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Receiving Now: <strong className="text-success">{totalReceivedUnits}</strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Remaining Balance:{" "}
+                    <strong
+                      className={
+                        totalRemainingBalanceUnits === 0 ? "text-success" : "text-amber-700"
+                      }
+                    >
+                      {totalRemainingBalanceUnits}
+                    </strong>
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={openAddExtraModal}
+                  className="h-9 px-3 text-xs font-semibold border-primary/40 text-primary hover:bg-primary/5 cursor-pointer shrink-0"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  Add Extra Item
+                </Button>
               </div>
             </div>
 
-            {selectedPIs.length === 0 ? (
+            {selectedPIs.length === 0 && extraItems.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border bg-muted/20 px-6 py-12 text-center space-y-3">
                 <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary mx-auto">
                   <ArrowDownToLine className="size-6" aria-hidden="true" />
                 </div>
-                <div className="space-y-1 max-w-sm mx-auto">
-                  <p className="text-base font-semibold text-foreground">No PIs selected yet</p>
+                <div className="space-y-1 max-w-md mx-auto">
+                  <p className="text-base font-semibold text-foreground">No items added yet</p>
                   <p className="text-xs text-muted-foreground">
-                    Use the search box above to search and select Purchase Requests (PIs). Their
-                    pending items will stack here for quantity verification.
+                    Select one or more Purchase Requests (PIs) above, or add unlinked extra
+                    materials directly using Add Extra Item.
                   </p>
                 </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={openAddExtraModal}
+                  className="h-9 px-4 text-xs font-semibold cursor-pointer"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  Add Extra Item
+                </Button>
               </div>
             ) : (
               <div className="space-y-5">
@@ -1325,7 +1661,7 @@ export function PurchaseReceivingModule({
                             <th className="py-2.5 px-3 w-32 text-center">Receivable Qty</th>
                             <th className="py-2.5 px-3 w-48 text-center">Received Qty</th>
                             <th className="py-2.5 px-3 w-32 text-center">Pending Balance</th>
-                            <th className="py-2.5 px-3 w-32 text-center">Receipt Status</th>
+                            <th className="py-2.5 px-3 w-44 text-center">Receipt Status</th>
                             <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
                           </tr>
                         </thead>
@@ -1336,7 +1672,9 @@ export function PurchaseReceivingModule({
                               it.pendingQty,
                               it.receivedQty,
                             );
-                            const isFull = it.receivedQty === it.pendingQty;
+                            const overQty = Math.max(0, it.receivedQty - it.pendingQty);
+                            const isOver = it.receivedQty > it.pendingQty;
+                            const isFull = it.receivedQty === it.pendingQty && it.receivedQty > 0;
                             const isPartial = it.receivedQty > 0 && it.receivedQty < it.pendingQty;
                             const isZero = it.receivedQty === 0;
 
@@ -1390,8 +1728,7 @@ export function PurchaseReceivingModule({
                                     <Input
                                       type="number"
                                       min="0"
-                                      max={it.pendingQty}
-                                      step="1"
+                                      step="any"
                                       aria-label={`Received quantity for ${it.itemName}`}
                                       value={it.receivedQty}
                                       onChange={(e) =>
@@ -1408,7 +1745,6 @@ export function PurchaseReceivingModule({
                                       variant="outline"
                                       size="icon"
                                       aria-label={`Increase received quantity for ${it.itemName}`}
-                                      disabled={it.receivedQty >= it.pendingQty}
                                       onClick={() =>
                                         handleQtyChange(pi.piNumber, it.id, it.receivedQty + 1)
                                       }
@@ -1428,18 +1764,23 @@ export function PurchaseReceivingModule({
                                   </span>
                                 </td>
                                 <td className="py-3 px-3 text-center">
+                                  {isOver && (
+                                    <span className="inline-flex items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
+                                      Over-Qty (+{overQty}) · Closed
+                                    </span>
+                                  )}
                                   {isFull && (
-                                    <span className="inline-flex items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
-                                      Full
+                                    <span className="inline-flex items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success whitespace-nowrap">
+                                      Full · Closed
                                     </span>
                                   )}
                                   {isPartial && (
-                                    <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700">
-                                      Partial ({it.receivedQty}/{it.pendingQty})
+                                    <span className="inline-flex items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
+                                      Accepted ({it.receivedQty}/{it.pendingQty}) · Closed
                                     </span>
                                   )}
                                   {isZero && (
-                                    <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                    <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
                                       Not Received (0)
                                     </span>
                                   )}
@@ -1464,6 +1805,139 @@ export function PurchaseReceivingModule({
                     </div>
                   </article>
                 ))}
+
+                {extraItems.length > 0 && (
+                  <article className="rounded-xl border border-blue-200 bg-card overflow-hidden shadow-2xs">
+                    <div className="flex flex-col gap-3 bg-blue-50/60 px-5 py-3.5 border-b border-blue-200/80 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center rounded bg-blue-600 px-2 py-0.5 font-mono text-xs font-bold text-white">
+                          EXTRA
+                        </span>
+                        <span className="font-semibold text-foreground text-sm">
+                          Direct Extra Materials (Not Linked to PI)
+                        </span>
+                        <span className="rounded bg-background border border-blue-200 px-2 py-0.5 text-xs text-muted-foreground font-mono">
+                          {extraItems.length} {extraItems.length === 1 ? "item" : "items"}
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={openAddExtraModal}
+                        className="h-8 px-2.5 text-xs font-medium bg-background cursor-pointer"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Add More Extra
+                      </Button>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-muted/15 border-b border-border text-[11px] font-medium text-muted-foreground">
+                          <tr>
+                            <th className="py-2.5 pl-4 pr-2 w-10">#</th>
+                            <th className="py-2.5 px-3 min-w-[200px]">Item Description</th>
+                            <th className="py-2.5 px-3 w-28">UOM</th>
+                            <th className="py-2.5 px-3 w-28 text-center">Source</th>
+                            <th className="py-2.5 px-3 w-48 text-center">Received Qty</th>
+                            <th className="py-2.5 px-3 w-32 text-center">Pending Balance</th>
+                            <th className="py-2.5 px-3 w-40 text-center">Status</th>
+                            <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border bg-background">
+                          {extraItems.map((ex, idx) => (
+                            <tr key={ex.id} className="transition-colors hover:bg-muted/20">
+                              <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="space-y-0.5">
+                                  <p className="font-semibold text-foreground text-sm">
+                                    {ex.itemName}
+                                  </p>
+                                  <p className="font-mono text-xs text-muted-foreground">
+                                    {ex.code}
+                                    {ex.rate !== undefined ? ` · Rate ${formatInr(ex.rate)}` : ""}
+                                  </p>
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-xs font-medium text-foreground">
+                                {ex.uom}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <span className="inline-flex rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                  Direct Entry
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    aria-label={`Decrease quantity for ${ex.itemName}`}
+                                    disabled={ex.receivedQty <= 0}
+                                    onClick={() =>
+                                      handleExtraQtyChange(ex.id, Math.max(0, ex.receivedQty - 1))
+                                    }
+                                    className="size-8 shrink-0 cursor-pointer"
+                                  >
+                                    <Minus className="size-3.5" aria-hidden="true" />
+                                  </Button>
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    aria-label={`Received quantity for ${ex.itemName}`}
+                                    value={ex.receivedQty}
+                                    onChange={(e) =>
+                                      handleExtraQtyChange(ex.id, Number(e.target.value) || 0)
+                                    }
+                                    className="h-8 w-20 text-center font-mono font-semibold tabular-nums bg-background"
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    aria-label={`Increase quantity for ${ex.itemName}`}
+                                    onClick={() => handleExtraQtyChange(ex.id, ex.receivedQty + 1)}
+                                    className="size-8 shrink-0 cursor-pointer"
+                                  >
+                                    <Plus className="size-3.5" aria-hidden="true" />
+                                  </Button>
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <span className="font-mono text-sm font-semibold tabular-nums text-success">
+                                  0
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                <span className="inline-flex items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
+                                  Extra · Closed
+                                </span>
+                              </td>
+                              <td className="py-3 pl-2 pr-4 text-right">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Remove ${ex.itemName}`}
+                                  onClick={() => removeExtraItem(ex.id)}
+                                  className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </article>
+                )}
               </div>
             )}
           </section>
@@ -1477,6 +1951,11 @@ export function PurchaseReceivingModule({
                   {receivingMode === "Direct Shipment" ? "Direct Shipment" : "Warehouse"}
                 </strong>
               </span>
+              {resolvedVendorDisplay && (
+                <span className="text-muted-foreground">
+                  Vendor: <strong className="text-foreground">{resolvedVendorDisplay}</strong>
+                </span>
+              )}
               <span className="text-muted-foreground">
                 Stacked PIs: <strong className="text-foreground">{selectedPIs.length}</strong>
               </span>
@@ -1489,16 +1968,20 @@ export function PurchaseReceivingModule({
               </span>
               <span className="text-muted-foreground">
                 Pending Balance:{" "}
-                <strong className="text-amber-700">{totalRemainingBalanceUnits}</strong>
+                <strong
+                  className={totalRemainingBalanceUnits === 0 ? "text-success" : "text-amber-700"}
+                >
+                  {totalRemainingBalanceUnits}
+                </strong>
               </span>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setCreateViewOpen(false)}
-                className="h-11 px-5 cursor-pointer"
+                className="h-11 px-4 cursor-pointer"
               >
                 Cancel
               </Button>
@@ -1506,11 +1989,11 @@ export function PurchaseReceivingModule({
                 type="submit"
                 disabled={
                   isSaving ||
-                  selectedPIs.length === 0 ||
+                  (selectedPIs.length === 0 && extraItems.length === 0) ||
                   totalReceivedUnits === 0 ||
                   (receivingMode === "Direct Shipment" && !targetPartyName.trim())
                 }
-                className="h-11 px-6 font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+                className="h-11 px-5 font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
               >
                 {receivingMode === "Direct Shipment" ? (
                   <Truck className="size-4" aria-hidden="true" />
@@ -1526,6 +2009,139 @@ export function PurchaseReceivingModule({
             </div>
           </div>
         </form>
+
+        {/* Add Extra Item Dialog */}
+        <Dialog open={extraModalOpen} onOpenChange={setExtraModalOpen}>
+          <DialogContent className="sm:max-w-[460px]">
+            <DialogHeader>
+              <DialogTitle>Add Extra Material (Direct Entry)</DialogTitle>
+              <DialogDescription>
+                Add an item received directly without a Purchase Indent (PI). It will append to this
+                receiving list.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleAddExtraItemSubmit} className="space-y-4">
+              {itemOptions.length > 0 && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="extra-master-pick"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    Quick-Pick from Item Master (Optional)
+                  </label>
+                  <Select value={extraItemMasterCode} onValueChange={handleSelectExtraMasterItem}>
+                    <SelectTrigger id="extra-master-pick">
+                      <SelectValue placeholder="Custom item description..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__custom__">Enter Custom Description</SelectItem>
+                      {itemOptions.map((item) => (
+                        <SelectItem key={item.id} value={item.code}>
+                          {item.name} ({item.code})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="extra-item-desc" className="text-xs font-medium text-foreground">
+                  Item Description *
+                </label>
+                <Input
+                  id="extra-item-desc"
+                  placeholder="e.g. Corrugated Packing Box"
+                  value={extraItemName}
+                  onChange={(e) => setExtraItemName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="extra-item-qty" className="text-xs font-medium text-foreground">
+                    Quantity *
+                  </label>
+                  <Input
+                    id="extra-item-qty"
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    value={extraItemQty}
+                    onChange={(e) => setExtraItemQty(e.target.value)}
+                    className="font-mono font-semibold"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="extra-item-uom" className="text-xs font-medium text-foreground">
+                    UOM *
+                  </label>
+                  <Select value={extraItemUom} onValueChange={setExtraItemUom}>
+                    <SelectTrigger id="extra-item-uom">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {uomChoiceList.map((u) => (
+                        <SelectItem key={u} value={u}>
+                          {u}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="extra-item-code" className="text-xs font-medium text-foreground">
+                    Item Code (Optional)
+                  </label>
+                  <Input
+                    id="extra-item-code"
+                    placeholder={`Auto: EXT-${String(extraItems.length + 1).padStart(2, "0")}`}
+                    value={extraItemCode}
+                    onChange={(e) => setExtraItemCode(e.target.value)}
+                    className="font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="extra-item-rate" className="text-xs font-medium text-foreground">
+                    Rate ₹ (Optional)
+                  </label>
+                  <Input
+                    id="extra-item-rate"
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="0.00"
+                    value={extraItemRate}
+                    onChange={(e) => setExtraItemRate(e.target.value)}
+                    className="font-mono"
+                  />
+                </div>
+              </div>
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setExtraModalOpen(false)}
+                  className="cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" className="cursor-pointer font-semibold">
+                  <Plus className="size-4" aria-hidden="true" />
+                  Append to Receiving List
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
@@ -1550,14 +2166,6 @@ export function PurchaseReceivingModule({
       idleBorderClass: "border-border",
     },
     {
-      key: "pending-pis",
-      label: "Pending Purchase Indents (PIs)",
-      value: kpis.pendingPIsCount,
-      subtitle: "Pending balance",
-      valueColorClass: "text-amber-700",
-      idleBorderClass: "border-amber-200/90",
-    },
-    {
       key: "pending-approvals",
       label: "Pending Approvals",
       value: kpis.pendingReceiptApprovalsCount,
@@ -1568,16 +2176,6 @@ export function PurchaseReceivingModule({
       idleBorderClass: "border-blue-200/90",
     },
     {
-      key: "pending-material",
-      label: "Pending Receiving Material",
-      value: kpis.pendingMaterialUnits,
-      subtitle: `${kpis.pendingMaterialLines} ${
-        kpis.pendingMaterialLines === 1 ? "line" : "lines"
-      } waiting`,
-      valueColorClass: "text-amber-700",
-      idleBorderClass: "border-amber-200/90",
-    },
-    {
       key: "total-grns",
       label: "Total Goods Receipts (GRN)",
       value: kpis.totalReceiptsCount,
@@ -1586,12 +2184,12 @@ export function PurchaseReceivingModule({
       idleBorderClass: "border-border",
     },
     {
-      key: "received-items",
-      label: "Total Items Received (All-Time)",
-      value: kpis.totalReceivedUnits,
-      subtitle: "Cumulative units",
-      valueColorClass: "text-success",
-      idleBorderClass: "border-border",
+      key: "pending-send-bill",
+      label: "Pending Send a Bill",
+      value: kpis.pendingSendBillCount,
+      subtitle: `${kpis.pendingSendBillCount === 1 ? "GRN" : "GRNs"} ready to bill`,
+      valueColorClass: "text-emerald-700",
+      idleBorderClass: "border-emerald-200/90",
     },
   ];
 
@@ -1599,22 +2197,14 @@ export function PurchaseReceivingModule({
     activeKpiFilter === "total-grns"
       ? `All Goods Receipts (${displayedReceipts.length})`
       : activeKpiFilter === "available-pis"
-        ? `Available PIs to Receive (${pendingPIRows.length})`
-        : activeKpiFilter === "received-items"
-          ? `All-Time Received Items (${receivedItemRows.length} lines · ${receivedItemRows.reduce((s, r) => s + r.receivedQty, 0)} units)`
-          : activeKpiFilter === "pending-material"
-            ? `Pending Receiving Material (${pendingMaterialRows.length} ${pendingMaterialRows.length === 1 ? "line" : "lines"} · ${pendingMaterialRows.reduce((s, r) => s + r.pendingQty, 0)} units)`
-            : activeKpiFilter === "pending-pis"
-              ? `Pending Purchase Indents (${pendingPIRows.length})`
-              : activeKpiFilter === "pending-approvals"
-                ? `Pending Approvals (${pendingApprovalReceipts.length} GRNs${pendingApprovalPRs.length > 0 ? ` · ${pendingApprovalPRs.length} PRs` : ""})`
-                : null;
+        ? `Available PIs to Receive (${availablePIRows.length})`
+        : activeKpiFilter === "pending-approvals"
+          ? `Pending Approvals (${pendingApprovalReceipts.length} GRNs${pendingApprovalPRs.length > 0 ? ` · ${pendingApprovalPRs.length} PRs` : ""})`
+          : activeKpiFilter === "pending-send-bill"
+            ? `Pending Send a Bill (${pendingSendBillReceipts.length})`
+            : null;
 
-  const isTableDrilldown =
-    activeKpiFilter === "available-pis" ||
-    activeKpiFilter === "pending-pis" ||
-    activeKpiFilter === "pending-material" ||
-    activeKpiFilter === "received-items";
+  const isTableDrilldown = activeKpiFilter === "available-pis";
 
   return (
     <div className="space-y-6">
@@ -1682,7 +2272,7 @@ export function PurchaseReceivingModule({
 
       {/* Compact 1x1 Clickable Summary Metrics Bar */}
       <section aria-label="Receiving statistics" className="border-b border-border pb-4 space-y-2">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 max-w-[760px]">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 max-w-[504px]">
           {kpiCards.map((card) => {
             const isSelected = activeKpiFilter === card.key;
             return (
@@ -1717,7 +2307,7 @@ export function PurchaseReceivingModule({
         </div>
       </section>
 
-      {/* Drill-down / Search Bar */}
+      {/* Search Bar & Active Filter Header */}
       <section aria-label="Search receivings" className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1748,25 +2338,23 @@ export function PurchaseReceivingModule({
               type="search"
               value={overviewSearch}
               onChange={(e) => setOverviewSearch(e.target.value)}
-              placeholder="Search by RCV no, PI no, vendor, or item..."
+              placeholder="Search by RCV no, PI no, bill no, vendor..."
               className="h-10 pl-10 text-sm bg-background"
             />
           </div>
         </div>
       </section>
 
-      {/* Drill-Down Detailed Table Views for Material / PI / Received Breakdown */}
-      {(activeKpiFilter === "available-pis" || activeKpiFilter === "pending-pis") && (
+      {/* Drill-Down Detailed Table Views for Available PIs */}
+      {activeKpiFilter === "available-pis" && (
         <section
-          aria-label="Pending Purchase Indents drill-down"
+          aria-label="Available Purchase Indents drill-down"
           className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
-                {activeKpiFilter === "available-pis"
-                  ? "Available Purchase Indents (PIs) Ready for Receiving"
-                  : "Pending Purchase Indents (PIs) with Remaining Balance"}
+                Available Purchase Indents (PIs) Ready for Receiving
               </h2>
               <p className="text-xs text-muted-foreground">
                 Click Receive Now to launch Goods Receiving pre-loaded with a PI&rsquo;s remaining
@@ -1786,7 +2374,7 @@ export function PurchaseReceivingModule({
             )}
           </div>
 
-          {pendingPIRows.length > 0 ? (
+          {availablePIRows.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
@@ -1803,8 +2391,9 @@ export function PurchaseReceivingModule({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {pendingPIRows.map((row) => {
+                  {availablePIRows.map((row) => {
                     const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
+                    const canReceive = sourcePO ? isPIReadyForReceiving(sourcePO) : false;
                     return (
                       <tr key={row.piId} className="hover:bg-muted/20">
                         <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
@@ -1834,15 +2423,24 @@ export function PurchaseReceivingModule({
                           {row.pendingTotal}
                         </td>
                         <td className="py-3 pl-3 pr-4 text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => openCreateReceiving(sourcePO)}
-                            className="h-8 px-3 text-xs font-semibold cursor-pointer"
-                          >
-                            <Plus className="size-3.5" aria-hidden="true" />
-                            Receive Now
-                          </Button>
+                          {canReceive ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => openCreateReceiving(sourcePO)}
+                              className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                            >
+                              <Plus className="size-3.5" aria-hidden="true" />
+                              Receive Now
+                            </Button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center rounded border border-border bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
+                              title="Only Purchase Indents with status 'Sent to Vendor' can be received"
+                            >
+                              Send to Vendor First
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1853,197 +2451,11 @@ export function PurchaseReceivingModule({
           ) : (
             <div className="px-6 py-10 text-center space-y-2">
               <p className="text-sm font-semibold text-foreground">
-                No pending Purchase Indents found
+                No Sent to Vendor Purchase Indents ready for receiving
               </p>
               <p className="text-xs text-muted-foreground">
-                All existing Purchase Requests (PIs) have been fully received, or none match your
-                search.
-              </p>
-            </div>
-          )}
-        </section>
-      )}
-
-      {activeKpiFilter === "pending-material" && (
-        <section
-          aria-label="Pending Receiving Material drill-down"
-          className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                Pending Receiving Material Breakdown
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Individual line items waiting to be received across open Purchase Indents (PIs).
-              </p>
-            </div>
-          </div>
-
-          {pendingMaterialRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">PI Number</th>
-                    <th className="py-2.5 px-3">Vendor</th>
-                    <th className="py-2.5 px-3">Item Description</th>
-                    <th className="py-2.5 px-3">Size / Unit</th>
-                    <th className="py-2.5 px-3 text-right">Ordered</th>
-                    <th className="py-2.5 px-3 text-right">Received</th>
-                    <th className="py-2.5 px-3 text-right">Pending Qty</th>
-                    <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {pendingMaterialRows.map((row) => {
-                    const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
-                    return (
-                      <tr key={`${row.piId}-${row.piItemId}`} className="hover:bg-muted/20">
-                        <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
-                          {row.piNumber}
-                        </td>
-                        <td className="py-3 px-3 font-medium text-foreground">
-                          {row.supplierName}
-                        </td>
-                        <td className="py-3 px-3">
-                          <p className="font-medium text-foreground">{row.itemName}</p>
-                          <p className="font-mono text-[11px] text-muted-foreground">{row.code}</p>
-                        </td>
-                        <td className="py-3 px-3 text-muted-foreground">
-                          {row.size || row.uom || "—"}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-muted-foreground">
-                          {row.orderedQty}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-success">
-                          {row.previouslyReceivedQty}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-amber-700">
-                          {row.pendingQty}
-                        </td>
-                        <td className="py-3 pl-3 pr-4 text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => openCreateReceiving(sourcePO)}
-                            className="h-8 px-3 text-xs font-semibold cursor-pointer"
-                          >
-                            <Plus className="size-3.5" aria-hidden="true" />
-                            Receive
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="px-6 py-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-foreground">No pending material waiting</p>
-              <p className="text-xs text-muted-foreground">
-                Every ordered item across open Purchase Indents has been fully received.
-              </p>
-            </div>
-          )}
-        </section>
-      )}
-
-      {activeKpiFilter === "received-items" && (
-        <section
-          aria-label="Total Items Received drill-down"
-          className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                All-Time Received Items Breakdown
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Line-by-line receiving log across all Goods Receipts (GRN). Click any GRN to inspect
-                its full receipt record.
-              </p>
-            </div>
-          </div>
-
-          {receivedItemRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">GRN No</th>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">PI Number</th>
-                    <th className="py-2.5 px-3">Item Description</th>
-                    <th className="py-2.5 px-3">Vendor / Target Party</th>
-                    <th className="py-2.5 px-3 text-right">Ordered</th>
-                    <th className="py-2.5 px-3 text-right">Received Qty</th>
-                    <th className="py-2.5 px-3 text-right">Pending Bal.</th>
-                    <th className="py-2.5 pl-3 pr-4 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {receivedItemRows.map((row) => (
-                    <tr key={`${row.receiptId}-${row.itemId}`} className="hover:bg-muted/20">
-                      <td className="py-2.5 pl-4 pr-3 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveKpiFilter("total-grns");
-                            setExpandedReceiptIds((prev) => {
-                              const next = new Set(prev);
-                              next.add(row.receiptId);
-                              return next;
-                            });
-                          }}
-                          className="font-mono font-bold text-primary hover:underline cursor-pointer whitespace-nowrap"
-                        >
-                          {row.grnNumber}
-                        </button>
-                      </td>
-                      <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
-                        {row.date}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-semibold text-foreground whitespace-nowrap">
-                        {row.piNumber}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <p className="font-medium text-foreground">{row.itemName}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">{row.code}</p>
-                      </td>
-                      <td className="py-2.5 px-3 text-foreground">
-                        {row.supplierName}
-                        {row.receivingMode === "Direct Shipment" && row.targetPartyName
-                          ? ` → ${row.targetPartyName}`
-                          : ""}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-muted-foreground whitespace-nowrap">
-                        {row.orderedQty}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-success whitespace-nowrap">
-                        {row.receivedQty}
-                      </td>
-                      <td
-                        className={`py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                          row.pendingBalance === 0 ? "text-success" : "text-amber-700"
-                        }`}
-                      >
-                        {row.pendingBalance}
-                      </td>
-                      <td className="py-2.5 pl-3 pr-4 text-right text-xs text-muted-foreground whitespace-nowrap">
-                        {row.approvalStatus}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="px-6 py-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-foreground">No received items found</p>
-              <p className="text-xs text-muted-foreground">
-                Record a Goods Receipt or clear your active search filter to view items.
+                Only Purchase Requests with status &lsquo;Sent to Vendor&rsquo; and open pending
+                items appear here.
               </p>
             </div>
           )}
@@ -2123,17 +2535,12 @@ export function PurchaseReceivingModule({
             const totalUnitsInReceipt = rcv.items.reduce((sum, it) => sum + it.receivedQty, 0);
             const isDirectShipment = rcv.receivingMode === "Direct Shipment";
             const creditNotes = rcv.creditNotes ?? [];
+            const vendorBill = rcv.vendorBill;
 
             const hasEditErrors = isEditing
               ? rcv.items.some((it) => {
                   const val = Number(editedQtyMap[it.id] ?? it.receivedQty);
-                  const bounds = calculateEditableBoundsForReceiptItem(
-                    rcv.id,
-                    it,
-                    goodsReceipts,
-                    purchaseOrders,
-                  );
-                  return !Number.isFinite(val) || val < 0 || val > bounds.maxAllowedQty;
+                  return !Number.isFinite(val) || val < 0;
                 })
               : false;
 
@@ -2198,6 +2605,21 @@ export function PurchaseReceivingModule({
                         Direct Ship → {rcv.linkedSaleOrderNumber}
                       </button>
                     )}
+                    {vendorBill && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
+                          vendorBill.paymentStatus === "Paid"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : vendorBill.paymentStatus === "Partial"
+                              ? "border-blue-200 bg-blue-50 text-blue-800"
+                              : "border-amber-300 bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        <IndianRupee className="size-3" aria-hidden="true" />
+                        {vendorBill.billNumber} · {formatInr(vendorBill.totalAmount)} ·{" "}
+                        {vendorBill.paymentStatus}
+                      </span>
+                    )}
                     <span className="text-xs text-muted-foreground hidden lg:inline">
                       {rcv.date}
                     </span>
@@ -2239,35 +2661,48 @@ export function PurchaseReceivingModule({
                       </Button>
                     )}
 
-                    {isApproved && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled
-                          aria-label={`Quantity editing locked for ${rcv.grnNumber}`}
-                          title="Approved GRN is locked. Use Credit / Shortage Note for post-approval shortages."
-                          className="h-8 px-2.5 text-xs font-medium opacity-60 cursor-not-allowed flex items-center gap-1.5"
-                        >
-                          <Lock className="size-3 shrink-0" aria-hidden="true" />
-                          <span>Locked</span>
-                        </Button>
-                        {onAddShortageCreditNote && !isAddingCreditNote && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={isSaving}
-                            onClick={() => openCreditNotePanel(rcv)}
-                            aria-label={`Record credit or shortage note for ${rcv.grnNumber}`}
-                            className="h-8 px-2.5 text-xs font-medium text-blue-700 border-blue-200 bg-blue-50/70 hover:bg-blue-100 cursor-pointer flex items-center gap-1.5"
-                          >
-                            <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span>Credit / Shortage Note</span>
-                          </Button>
-                        )}
-                      </>
+                    {isApproved && onAddShortageCreditNote && !isAddingCreditNote && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isSaving}
+                        onClick={() => openCreditNotePanel(rcv)}
+                        aria-label={`Record credit or shortage note for ${rcv.grnNumber}`}
+                        className="h-8 px-2.5 text-xs font-medium text-blue-700 border-blue-200 bg-blue-50/70 hover:bg-blue-100 cursor-pointer flex items-center gap-1.5"
+                      >
+                        <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Credit / Shortage Note</span>
+                      </Button>
+                    )}
+
+                    {onSendBill && !isEditing && canSendReceiptToBill(rcv) && (
+                      <Button
+                        type="button"
+                        variant={vendorBill ? "outline" : "default"}
+                        size="sm"
+                        disabled={isSaving}
+                        onClick={() =>
+                          vendorBill && onOpenSentBill
+                            ? onOpenSentBill(rcv.id)
+                            : void onSendBill(rcv.id)
+                        }
+                        aria-label={
+                          vendorBill
+                            ? `View sent bill ${vendorBill.billNumber} for ${rcv.grnNumber}`
+                            : `Send to Bill for ${rcv.grnNumber}`
+                        }
+                        className={`h-8 px-3 text-xs font-semibold cursor-pointer flex items-center gap-1.5 ${
+                          vendorBill
+                            ? "border-emerald-200 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100"
+                            : "bg-emerald-600 text-white hover:bg-emerald-700"
+                        }`}
+                      >
+                        <CreditCard className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {vendorBill ? `Bill Sent (${vendorBill.billNumber})` : "Send to Bill"}
+                        </span>
+                      </Button>
                     )}
 
                     <Button
@@ -2493,6 +2928,7 @@ export function PurchaseReceivingModule({
                         </thead>
                         <tbody className="divide-y divide-border">
                           {rcv.items.map((it, idx) => {
+                            const isExtra = isExtraReceiptItem(it);
                             const balanceInfo = calculateHistoryItemPendingBalance(
                               it,
                               goodsReceipts,
@@ -2511,21 +2947,17 @@ export function PurchaseReceivingModule({
                               : String(it.receivedQty);
                             const draftNum = Number(draftRaw);
                             const isInvalidDraft =
-                              isEditing &&
-                              editBounds !== null &&
-                              (!Number.isFinite(draftNum) ||
-                                draftNum < 0 ||
-                                draftNum > editBounds.maxAllowedQty);
+                              isEditing && (!Number.isFinite(draftNum) || draftNum < 0);
                             const livePendingBalance =
                               isEditing && editBounds !== null
-                                ? Math.max(
-                                    0,
-                                    editBounds.orderedQty -
-                                      (editBounds.otherReceiptsQty +
-                                        (Number.isFinite(draftNum) && draftNum >= 0
-                                          ? draftNum
-                                          : 0)),
-                                  )
+                                ? isExtra
+                                  ? 0
+                                  : Number.isFinite(draftNum) && draftNum > 0
+                                    ? 0
+                                    : Math.max(
+                                        0,
+                                        editBounds.orderedQty - editBounds.otherReceiptsQty,
+                                      )
                                 : balanceInfo.pendingBalance;
 
                             return (
@@ -2534,7 +2966,13 @@ export function PurchaseReceivingModule({
                                   {idx + 1}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-semibold text-foreground">
-                                  {it.piNumber}
+                                  {isExtra ? (
+                                    <span className="inline-flex rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                                      EXTRA
+                                    </span>
+                                  ) : (
+                                    it.piNumber
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-3 font-medium text-foreground">
                                   {it.itemName}
@@ -2546,7 +2984,7 @@ export function PurchaseReceivingModule({
                                   {it.size || it.uom || "—"}
                                 </td>
                                 <td className="py-2.5 px-3 text-center font-mono tabular-nums text-muted-foreground">
-                                  {balanceInfo.orderedQty}
+                                  {isExtra ? "—" : balanceInfo.orderedQty}
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-success">
                                   {isEditing && editBounds ? (
@@ -2571,8 +3009,7 @@ export function PurchaseReceivingModule({
                                         <Input
                                           type="number"
                                           min="0"
-                                          max={editBounds.maxAllowedQty}
-                                          step="1"
+                                          step="any"
                                           aria-label={`Adjusted quantity for ${it.itemName}`}
                                           value={draftRaw}
                                           onChange={(e) =>
@@ -2592,19 +3029,10 @@ export function PurchaseReceivingModule({
                                           variant="outline"
                                           size="icon"
                                           aria-label={`Increase quantity for ${it.itemName}`}
-                                          disabled={
-                                            Number.isFinite(draftNum) &&
-                                            draftNum >= editBounds.maxAllowedQty
-                                          }
                                           onClick={() =>
                                             setEditedQtyMap((prev) => ({
                                               ...prev,
-                                              [it.id]: String(
-                                                Math.min(
-                                                  editBounds.maxAllowedQty,
-                                                  (draftNum || 0) + 1,
-                                                ),
-                                              ),
+                                              [it.id]: String((draftNum || 0) + 1),
                                             }))
                                           }
                                           className="size-7 cursor-pointer"
@@ -2620,12 +3048,21 @@ export function PurchaseReceivingModule({
                                         }`}
                                       >
                                         {isInvalidDraft
-                                          ? `Max allowed: ${editBounds.maxAllowedQty}`
-                                          : `Orig ${it.receivedQty} · Max ${editBounds.maxAllowedQty}`}
+                                          ? "Must be >= 0"
+                                          : `Orig ${it.receivedQty} (Over-qty allowed)`}
                                       </span>
                                     </div>
                                   ) : (
-                                    it.receivedQty
+                                    <span>
+                                      {it.receivedQty}
+                                      {!isExtra &&
+                                        balanceInfo.orderedQty > 0 &&
+                                        it.receivedQty > balanceInfo.orderedQty && (
+                                          <span className="ml-1 text-[10px] font-medium text-emerald-700">
+                                            (+{it.receivedQty - balanceInfo.orderedQty})
+                                          </span>
+                                        )}
+                                    </span>
                                   )}
                                 </td>
                                 <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums">
@@ -2634,7 +3071,7 @@ export function PurchaseReceivingModule({
                                       livePendingBalance === 0 ? "text-success" : "text-amber-700"
                                     }
                                   >
-                                    {livePendingBalance}
+                                    {livePendingBalance === 0 ? "0 · Closed" : livePendingBalance}
                                   </span>
                                 </td>
                               </tr>
@@ -2643,6 +3080,40 @@ export function PurchaseReceivingModule({
                         </tbody>
                       </table>
                     </div>
+
+                    {vendorBill && (
+                      <div className="rounded-md border border-emerald-200/80 bg-emerald-50/40 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <CreditCard className="size-3.5 text-emerald-700" aria-hidden="true" />
+                          <span className="font-semibold text-foreground">
+                            Vendor Bill {vendorBill.billNumber}
+                          </span>
+                          <span className="text-muted-foreground">· {vendorBill.billDate}</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            Total {formatInr(vendorBill.totalAmount)}
+                          </span>
+                          <span className="font-mono text-emerald-700">
+                            Paid {formatInr(vendorBill.paidAmount)}
+                          </span>
+                          {vendorBill.paymentReference && (
+                            <span className="text-muted-foreground">
+                              Ref: {vendorBill.paymentReference}
+                            </span>
+                          )}
+                        </div>
+                        {onOpenSentBill && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onOpenSentBill(rcv.id)}
+                            className="h-7 px-2.5 text-xs bg-background cursor-pointer"
+                          >
+                            Open in Vendor Bills &amp; Payments
+                          </Button>
+                        )}
+                      </div>
+                    )}
 
                     {creditNotes.length > 0 && (
                       <div className="rounded-md border border-blue-200/80 bg-blue-50/40 p-3 space-y-2">
@@ -2693,16 +3164,20 @@ export function PurchaseReceivingModule({
                 <p className="text-base font-semibold text-foreground">
                   {activeKpiFilter === "pending-approvals"
                     ? "No Goods Receipts awaiting approval"
-                    : goodsReceipts.length === 0
-                      ? "No Goods Receipts created yet"
-                      : "No matching Goods Receipts"}
+                    : activeKpiFilter === "pending-send-bill"
+                      ? "No Approved GRNs pending Send to Bill"
+                      : goodsReceipts.length === 0
+                        ? "No Goods Receipts created yet"
+                        : "No matching Goods Receipts"}
                 </p>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                   {activeKpiFilter === "pending-approvals"
                     ? "All recorded Goods Receipts are currently Approved & Locked."
-                    : goodsReceipts.length === 0
-                      ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Requests (PI).'
-                      : "Try adjusting your search query."}
+                    : activeKpiFilter === "pending-send-bill"
+                      ? "Only Approved & Locked Goods Receipts that have not yet been sent to billing appear here."
+                      : goodsReceipts.length === 0
+                        ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Requests (PI).'
+                        : "Try adjusting your search query."}
                 </p>
               </div>
               {activeKpiFilter !== "all" || overviewSearch.trim() !== "" ? (

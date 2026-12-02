@@ -2,13 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildLinkedSaleOrderFromDirectShipment,
+  buildVendorBillFromReceipt,
+  calculateVendorBillTotals,
   canEditGoodsReceiptQuantities,
   getAvailableStockForItem,
   getEligiblePIsForSaleOrder,
   getNextCreditNoteNumber,
   getNextSaleOrderNumber,
+  getNextVendorBillNumber,
+  getSentVendorBillsReceipts,
   mergeSaleOrdersWithReceipts,
   parseReceiptNotes,
+  resolveItemRateForGrnLine,
   serializeReceiptNotes,
   syncLinkedSaleOrderWithAdjustedReceipt,
   validateDirectShipmentReceipt,
@@ -177,7 +182,7 @@ test("getAvailableStockForItem reserves open Stock SOs without double-counting D
   assert.equal(getAvailableStockForItem("MUBO", inventory, existingSOs), 0);
 });
 
-test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock bounds", () => {
+test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce unreceived PI and Stock bounds", () => {
   const purchaseOrders = [
     {
       id: "po-1",
@@ -200,19 +205,11 @@ test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock
     },
   ];
 
+  // MAGNET has received 50 (closed), MUDA BOARD has not been received yet (0).
   const goodsReceipts = [
     {
       id: "grn-1",
       items: [
-        {
-          id: "ri-1",
-          piNumber: "PI-101",
-          piItemId: "pi-1",
-          itemName: "MUDA BOARD",
-          code: "MUBO",
-          orderedQty: 100,
-          receivedQty: 40,
-        },
         {
           id: "ri-2",
           piNumber: "PI-101",
@@ -227,29 +224,7 @@ test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock
   ];
 
   const existingSOs: SaleOrder[] = [
-    // Direct Shipment SO linked to grn-1 should NOT be double-subtracted
-    {
-      id: "so-ds",
-      soNumber: "SO-101",
-      partyName: "Direct Party",
-      date: "2026-11-30",
-      status: "Confirmed",
-      backingSource: "Direct Shipment",
-      sourceGrnId: "grn-1",
-      sourceGrnNumber: "RCV-001",
-      items: [
-        {
-          id: "soi-1",
-          itemName: "MUDA BOARD",
-          code: "MUBO",
-          qty: 40,
-          piNumber: "PI-101",
-          piItemId: "pi-1",
-          backingSource: "Direct Shipment",
-        },
-      ],
-    },
-    // Manual PI-backed SO reserving 25 units from remaining 60
+    // Manual PI-backed SO reserving 25 units from 100 pending MUDA BOARD
     {
       id: "so-man",
       soNumber: "SO-102",
@@ -275,13 +250,13 @@ test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock
   assert.equal(eligible.length, 1);
   assert.equal(eligible[0]?.poNumber, "PI-101");
   assert.equal(eligible[0]?.items.length, 1); // MAGNET (50/50 received) excluded
-  assert.equal(eligible[0]?.items[0]?.availableForSOQty, 35); // 100 - 40 received - 25 manual SO = 35
+  assert.equal(eligible[0]?.items[0]?.availableForSOQty, 75); // 100 - 25 manual SO = 75
 
-  // Exceeding 35 fails
+  // Exceeding 75 fails
   const overPi = validateSaleOrderDraft({
     backingSource: "PI",
     items: [
-      { itemName: "MUDA BOARD", code: "MUBO", qty: 36, piNumber: "PI-101", piItemId: "pi-1" },
+      { itemName: "MUDA BOARD", code: "MUBO", qty: 76, piNumber: "PI-101", piItemId: "pi-1" },
     ],
     purchaseOrders,
     goodsReceipts,
@@ -290,11 +265,11 @@ test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock
   });
   assert.equal(overPi.valid, false);
 
-  // Within 35 succeeds
+  // Within 75 succeeds
   const validPi = validateSaleOrderDraft({
     backingSource: "PI",
     items: [
-      { itemName: "MUDA BOARD", code: "MUBO", qty: 35, piNumber: "PI-101", piItemId: "pi-1" },
+      { itemName: "MUDA BOARD", code: "MUBO", qty: 75, piNumber: "PI-101", piItemId: "pi-1" },
     ],
     purchaseOrders,
     goodsReceipts,
@@ -315,7 +290,7 @@ test("getEligiblePIsForSaleOrder and validateSaleOrderDraft enforce PI and Stock
   assert.equal(zeroStock.valid, false);
 });
 
-test("validateDirectShipmentReceipt enforces existing PI and pending receiving balance", () => {
+test("validateDirectShipmentReceipt enforces existing PI when linked and allows over-quantity & extra items", () => {
   const purchaseOrders = [
     {
       id: "po-1",
@@ -326,39 +301,6 @@ test("validateDirectShipmentReceipt enforces existing PI and pending receiving b
       items: [{ id: "pi-1", itemName: "MUDA BOARD", code: "MUBO", expectedQty: 50 }],
     },
   ];
-  const goodsReceipts = [
-    {
-      id: "grn-1",
-      items: [
-        {
-          id: "ri-1",
-          piNumber: "PI-101",
-          piItemId: "pi-1",
-          itemName: "MUDA BOARD",
-          code: "MUBO",
-          orderedQty: 50,
-          receivedQty: 20,
-        },
-      ],
-    },
-  ];
-
-  // 31 exceeds remaining 30
-  const overShip = validateDirectShipmentReceipt({
-    targetPartyName: "Customer A",
-    items: [
-      {
-        piNumber: "PI-101",
-        piItemId: "pi-1",
-        itemName: "MUDA BOARD",
-        code: "MUBO",
-        receivedQty: 31,
-      },
-    ],
-    purchaseOrders,
-    goodsReceipts,
-  });
-  assert.equal(overShip.valid, false);
 
   // Missing PI fails
   const missingPi = validateDirectShipmentReceipt({
@@ -373,12 +315,12 @@ test("validateDirectShipmentReceipt enforces existing PI and pending receiving b
       },
     ],
     purchaseOrders,
-    goodsReceipts,
+    goodsReceipts: [],
   });
   assert.equal(missingPi.valid, false);
 
-  // Valid 30 passes
-  const validShip = validateDirectShipmentReceipt({
+  // Over-quantity on active PI + extra unlinked item passes
+  const overAndExtra = validateDirectShipmentReceipt({
     targetPartyName: "Customer A",
     items: [
       {
@@ -386,13 +328,21 @@ test("validateDirectShipmentReceipt enforces existing PI and pending receiving b
         piItemId: "pi-1",
         itemName: "MUDA BOARD",
         code: "MUBO",
-        receivedQty: 30,
+        receivedQty: 65,
+      },
+      {
+        piNumber: "EXTRA",
+        piItemId: "",
+        itemName: "CORRUGATED SHEET",
+        code: "EXT-01",
+        receivedQty: 10,
+        isExtraItem: true,
       },
     ],
     purchaseOrders,
-    goodsReceipts,
+    goodsReceipts: [],
   });
-  assert.equal(validShip.valid, true);
+  assert.equal(overAndExtra.valid, true);
 });
 
 test("syncLinkedSaleOrderWithAdjustedReceipt updates Direct Shipment SO quantities on shortage adjustment", () => {
@@ -504,4 +454,169 @@ test("GRN approvalStatus and ShortageCreditNote round-trip and lock quantity edi
   assert.equal(parsed.creditNotes.length, 1);
   assert.equal(parsed.creditNotes[0]?.shortageQty, 2);
   assert.equal(parsed.displayNotes, "Received in good order");
+});
+
+test("Vendor Bill rate resolution, totals calculation, and GRN notes round-trip", () => {
+  assert.equal(getNextVendorBillNumber([]), "BILL-001");
+  assert.equal(getNextVendorBillNumber([{ billNumber: "BILL-004" }]), "BILL-005");
+
+  const purchaseOrders = [
+    {
+      id: "po-1",
+      poNumber: "PI-101",
+      supplierName: "RATAN PAPER",
+      date: "2026-11-30",
+      status: "Sent to Vendor",
+      items: [{ id: "pi-1", itemName: "MUDA BOARD", code: "MUBO", expectedQty: 50, rate: 82.5 }],
+    },
+  ];
+  const masterRateMap = new Map<string, number>([["itm-01", 20.3]]);
+
+  assert.equal(
+    resolveItemRateForGrnLine(
+      { piNumber: "PI-101", piItemId: "pi-1", code: "MUBO", itemName: "MUDA BOARD" },
+      purchaseOrders,
+      masterRateMap,
+    ),
+    82.5,
+  );
+  assert.equal(
+    resolveItemRateForGrnLine(
+      { piNumber: "EXTRA", piItemId: "", code: "ITM-01", itemName: "KAPPA BOARD" },
+      purchaseOrders,
+      masterRateMap,
+    ),
+    20.3,
+  );
+
+  const totals = calculateVendorBillTotals(
+    [
+      { receivedQty: 10, rate: 100 },
+      { receivedQty: 5, rate: 40 },
+    ],
+    18,
+    1416,
+  );
+  assert.equal(totals.subtotal, 1200);
+  assert.equal(totals.taxAmount, 216);
+  assert.equal(totals.totalAmount, 1416);
+  assert.equal(totals.balanceDue, 0);
+  assert.equal(totals.paymentStatus, "Paid");
+
+  const serialized = serializeReceiptNotes("RCV-020", "Checked OK", {
+    mode: "Warehouse",
+    approvalStatus: "Approved",
+    vendorBill: {
+      id: "vb-1",
+      billNumber: "BILL-001",
+      billDate: "2026-12-01",
+      vendorName: "RATAN PAPER",
+      grnId: "grn-20",
+      grnNumber: "RCV-020",
+      lines: [
+        {
+          itemId: "it-1",
+          itemName: "MUDA BOARD",
+          code: "MUBO",
+          piNumber: "PI-101",
+          uom: "SHEET",
+          receivedQty: 10,
+          rate: 100,
+          amount: 1000,
+        },
+      ],
+      subtotal: 1000,
+      taxPercent: 18,
+      taxAmount: 180,
+      totalAmount: 1180,
+      paidAmount: 500,
+      paymentStatus: "Partial",
+      paymentMode: "Bank Transfer (NEFT/RTGS)",
+      paymentReference: "UTR-991",
+      paymentDate: "2026-12-01",
+    },
+  });
+
+  const parsed = parseReceiptNotes(serialized, "grn-20");
+  assert.equal(parsed.vendorBill?.billNumber, "BILL-001");
+  assert.equal(parsed.vendorBill?.totalAmount, 1180);
+  assert.equal(parsed.vendorBill?.paidAmount, 500);
+  assert.equal(parsed.vendorBill?.paymentStatus, "Partial");
+  assert.equal(parsed.vendorBill?.paymentReference, "UTR-991");
+});
+
+test("Action-gated getSentVendorBillsReceipts and buildVendorBillFromReceipt exclude unsent GRNs", () => {
+  const purchaseOrders = [
+    {
+      id: "po-1",
+      poNumber: "PI-105",
+      supplierName: "RATAN PAPER",
+      date: "2026-12-01",
+      status: "Sent to Vendor",
+      items: [{ id: "pi-1", itemName: "MUDA BOARD", code: "MUBO", expectedQty: 20, rate: 50 }],
+    },
+  ];
+  const masterRateMap = new Map<string, number>([["ext-01", 30]]);
+
+  const draftGrn = {
+    id: "grn-draft",
+    grnNumber: "RCV-030",
+    supplierNames: ["RATAN PAPER"],
+    date: "2026-12-01",
+    approvalStatus: "Pending Approval" as const,
+    items: [
+      {
+        id: "it-1",
+        piNumber: "PI-105",
+        piItemId: "pi-1",
+        itemName: "MUDA BOARD",
+        code: "MUBO",
+        uom: "SHEET",
+        receivedQty: 25,
+      },
+      {
+        id: "it-2",
+        piNumber: "EXTRA",
+        piItemId: "",
+        itemName: "PACKING BOX",
+        code: "EXT-01",
+        uom: "PCS",
+        receivedQty: 10,
+      },
+    ],
+  };
+
+  const approvedWithoutSendBill = {
+    id: "grn-approved-unsent",
+    grnNumber: "RCV-031",
+    supplierNames: ["RATAN PAPER"],
+    date: "2026-12-01",
+    approvalStatus: "Approved" as const,
+    items: [],
+  };
+
+  // Before clicking "Send Bill", neither draft nor approved unsent GRNs appear in Vendor Bills
+  assert.equal(getSentVendorBillsReceipts([draftGrn, approvedWithoutSendBill]).length, 0);
+
+  // Clicking "Send Bill" creates and attaches VendorBillRecord (over-qty + extra item included)
+  const sentBill = buildVendorBillFromReceipt({
+    receipt: draftGrn,
+    purchaseOrders,
+    itemRateByCodeOrName: masterRateMap,
+    existingBills: [],
+    billDate: "2026-12-01",
+  });
+
+  assert.equal(sentBill.billNumber, "BILL-001");
+  assert.equal(sentBill.vendorName, "RATAN PAPER");
+  assert.equal(sentBill.lines.length, 2);
+  assert.equal(sentBill.lines[0]?.amount, 1250); // 25 * 50 (over-qty accepted)
+  assert.equal(sentBill.lines[1]?.amount, 300); // 10 * 30 (extra unlinked item)
+  assert.equal(sentBill.totalAmount, 1550);
+  assert.equal(sentBill.paymentStatus, "Unpaid");
+
+  const updatedGrn = { ...draftGrn, approvalStatus: "Approved" as const, vendorBill: sentBill };
+  const visibleInBills = getSentVendorBillsReceipts([updatedGrn, approvedWithoutSendBill]);
+  assert.equal(visibleInBills.length, 1);
+  assert.equal(visibleInBills[0]?.grnNumber, "RCV-030");
 });

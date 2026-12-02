@@ -572,6 +572,7 @@ export function validateDirectShipmentReceipt(params: {
     itemName: string;
     code: string;
     receivedQty: number;
+    isExtraItem?: boolean | undefined;
   }>;
   purchaseOrders: PurchaseOrderLike[];
   goodsReceipts: ReceiptRecordLike[];
@@ -588,14 +589,9 @@ export function validateDirectShipmentReceipt(params: {
   if (items.length === 0) {
     return {
       valid: false,
-      error: "Direct Shipment requires at least one item backed by an existing PI.",
+      error: "Direct Shipment requires at least one item.",
     };
   }
-
-  const totalsByPiItem = new Map<
-    string,
-    { qty: number; itemName: string; piNumber: string; pendingQty: number }
-  >();
 
   for (const item of items) {
     if (!Number.isFinite(item.receivedQty) || item.receivedQty <= 0) {
@@ -603,6 +599,10 @@ export function validateDirectShipmentReceipt(params: {
         valid: false,
         error: `Enter a valid shipped quantity (> 0) for ${item.itemName}.`,
       };
+    }
+
+    if (item.isExtraItem || item.piNumber.trim().toUpperCase() === "EXTRA") {
+      continue;
     }
 
     const matchingPO = purchaseOrders.find(
@@ -635,24 +635,6 @@ export function validateDirectShipmentReceipt(params: {
         error: `${item.itemName} has 0 pending balance remaining on ${matchingPO.poNumber}.`,
       };
     }
-
-    const key = `${matchingPO.poNumber.toLowerCase()}::${matchingPending.piItemId || matchingPending.code.toLowerCase()}`;
-    const prev = totalsByPiItem.get(key);
-    totalsByPiItem.set(key, {
-      qty: (prev?.qty ?? 0) + item.receivedQty,
-      itemName: item.itemName,
-      piNumber: matchingPO.poNumber,
-      pendingQty: matchingPending.pendingQty,
-    });
-  }
-
-  for (const entry of totalsByPiItem.values()) {
-    if (entry.qty > entry.pendingQty) {
-      return {
-        valid: false,
-        error: `Direct Shipment quantity (${entry.qty}) for ${entry.itemName} exceeds pending balance (${entry.pendingQty}) on ${entry.piNumber}.`,
-      };
-    }
   }
 
   return { valid: true };
@@ -672,10 +654,44 @@ export type ShortageCreditNote = {
   reason: string;
 };
 
+export type VendorBillPaymentStatus = "Unpaid" | "Partial" | "Paid";
+
+export type VendorBillLine = {
+  itemId: string;
+  itemName: string;
+  code: string;
+  piNumber: string;
+  uom?: string | undefined;
+  receivedQty: number;
+  rate: number;
+  amount: number;
+};
+
+export type VendorBillRecord = {
+  id: string;
+  billNumber: string;
+  billDate: string;
+  vendorName: string;
+  grnId: string;
+  grnNumber: string;
+  lines: VendorBillLine[];
+  subtotal: number;
+  taxPercent: number;
+  taxAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: VendorBillPaymentStatus;
+  paymentDate?: string | undefined;
+  paymentMode?: string | undefined;
+  paymentReference?: string | undefined;
+  notes?: string | undefined;
+};
+
 export type ReceiptMetadata = {
   mode: ReceivingMode;
   approvalStatus?: ReceiptApprovalStatus | undefined;
   creditNotes?: ShortageCreditNote[] | undefined;
+  vendorBill?: VendorBillRecord | undefined;
   targetPartyId?: string | undefined;
   targetPartyName?: string | undefined;
   partyConfirmationNote?: string | undefined;
@@ -710,6 +726,207 @@ export function getNextCreditNoteNumber(existingNotes: ShortageCreditNote[]): st
   return `CN-${String(maxNum + 1).padStart(3, "0")}`;
 }
 
+export function getNextVendorBillNumber(existingBills: Array<{ billNumber: string }>): string {
+  let maxNum = 0;
+  for (const bill of existingBills) {
+    const match = bill.billNumber.match(/BILL-(\d+)/i);
+    if (match?.[1]) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) {
+        maxNum = n;
+      }
+    }
+  }
+  return `BILL-${String(maxNum + 1).padStart(3, "0")}`;
+}
+
+export function roundCurrency(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+export function resolveItemRateForGrnLine(
+  item: {
+    piNumber: string;
+    piItemId: string;
+    code: string;
+    itemName: string;
+    rate?: number | undefined;
+  },
+  purchaseOrders: PurchaseOrderLike[],
+  itemRateByCodeOrName: Map<string, number>,
+): number {
+  if (item.rate !== undefined && Number.isFinite(item.rate) && item.rate >= 0) {
+    return roundCurrency(item.rate);
+  }
+  const matchingPO = purchaseOrders.find(
+    (po) => po.poNumber.trim().toLowerCase() === item.piNumber.trim().toLowerCase(),
+  );
+  const matchingPOItem = matchingPO?.items.find((poItem) =>
+    matchesPIItem(item, matchingPO.poNumber, poItem),
+  );
+  if (
+    matchingPOItem?.rate !== undefined &&
+    Number.isFinite(matchingPOItem.rate) &&
+    matchingPOItem.rate >= 0
+  ) {
+    return roundCurrency(matchingPOItem.rate);
+  }
+  const byCode = item.code.trim().toLowerCase();
+  if (byCode && itemRateByCodeOrName.has(byCode)) {
+    return roundCurrency(itemRateByCodeOrName.get(byCode) ?? 0);
+  }
+  const byName = item.itemName.trim().toLowerCase();
+  if (byName && itemRateByCodeOrName.has(byName)) {
+    return roundCurrency(itemRateByCodeOrName.get(byName) ?? 0);
+  }
+  return 0;
+}
+
+export function calculateVendorBillTotals(
+  lines: Array<{ receivedQty: number; rate: number }>,
+  taxPercent: number,
+  paidAmount: number,
+): {
+  lineAmounts: number[];
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  balanceDue: number;
+  paymentStatus: VendorBillPaymentStatus;
+} {
+  const lineAmounts = lines.map((line) => {
+    const qty = Math.max(0, Number.isFinite(line.receivedQty) ? line.receivedQty : 0);
+    const rate = Math.max(0, Number.isFinite(line.rate) ? line.rate : 0);
+    return roundCurrency(qty * rate);
+  });
+  const subtotal = roundCurrency(lineAmounts.reduce((sum, amt) => sum + amt, 0));
+  const safeTaxPct = Math.max(0, Number.isFinite(taxPercent) ? taxPercent : 0);
+  const taxAmount = roundCurrency((subtotal * safeTaxPct) / 100);
+  const totalAmount = roundCurrency(subtotal + taxAmount);
+  const safePaid = Math.max(0, Math.min(totalAmount, Number.isFinite(paidAmount) ? paidAmount : 0));
+  const balanceDue = roundCurrency(Math.max(0, totalAmount - safePaid));
+
+  let paymentStatus: VendorBillPaymentStatus = "Unpaid";
+  if (totalAmount > 0 && safePaid >= totalAmount) {
+    paymentStatus = "Paid";
+  } else if (safePaid > 0) {
+    paymentStatus = "Partial";
+  }
+
+  return {
+    lineAmounts,
+    subtotal,
+    taxAmount,
+    totalAmount,
+    balanceDue,
+    paymentStatus,
+  };
+}
+
+export function getSentVendorBillsReceipts<T extends { vendorBill?: VendorBillRecord | undefined }>(
+  receipts: T[],
+): T[] {
+  return receipts.filter((rcv) => Boolean(rcv.vendorBill));
+}
+
+export function buildVendorBillFromReceipt(params: {
+  receipt: {
+    id: string;
+    grnNumber: string;
+    supplierNames: string[];
+    date?: string | undefined;
+    vendorBill?: VendorBillRecord | undefined;
+    items: Array<{
+      id: string;
+      piNumber: string;
+      piItemId: string;
+      itemName: string;
+      code: string;
+      uom?: string | undefined;
+      rate?: number | undefined;
+      receivedQty: number;
+    }>;
+  };
+  purchaseOrders: PurchaseOrderLike[];
+  itemRateByCodeOrName: Map<string, number>;
+  existingBills: Array<{ billNumber: string }>;
+  billDate?: string | undefined;
+  billId?: string | undefined;
+}): VendorBillRecord {
+  const { receipt, purchaseOrders, itemRateByCodeOrName, existingBills } = params;
+  const existingBill = receipt.vendorBill;
+
+  const billItems = receipt.items.filter((it) => it.receivedQty > 0);
+  const sourceItems = billItems.length > 0 ? billItems : receipt.items;
+
+  const rateList = sourceItems.map((item) => {
+    const existingLine = existingBill?.lines.find((ln) => ln.itemId === item.id);
+    if (
+      existingLine !== undefined &&
+      Number.isFinite(existingLine.rate) &&
+      existingLine.rate >= 0
+    ) {
+      return roundCurrency(existingLine.rate);
+    }
+    return resolveItemRateForGrnLine(item, purchaseOrders, itemRateByCodeOrName);
+  });
+
+  const taxPercent = existingBill?.taxPercent ?? 0;
+  const existingPaid = existingBill?.paidAmount ?? 0;
+
+  const totals = calculateVendorBillTotals(
+    sourceItems.map((it, idx) => ({
+      receivedQty: it.receivedQty,
+      rate: rateList[idx] ?? 0,
+    })),
+    taxPercent,
+    existingPaid,
+  );
+
+  const lines: VendorBillLine[] = sourceItems.map((item, idx) => ({
+    itemId: item.id,
+    itemName: item.itemName,
+    code: item.code,
+    piNumber: item.piNumber,
+    uom: item.uom,
+    receivedQty: item.receivedQty,
+    rate: rateList[idx] ?? 0,
+    amount: totals.lineAmounts[idx] ?? 0,
+  }));
+
+  const fallbackDate =
+    params.billDate ||
+    existingBill?.billDate ||
+    receipt.date ||
+    new Date().toISOString().slice(0, 10);
+
+  const vendorName =
+    existingBill?.vendorName ||
+    receipt.supplierNames.filter((s) => s.trim().length > 0).join(", ") ||
+    "Direct / Unlinked";
+
+  return {
+    id: existingBill?.id ?? params.billId ?? `vb-${receipt.id}`,
+    billNumber: existingBill?.billNumber ?? getNextVendorBillNumber(existingBills),
+    billDate: fallbackDate,
+    vendorName,
+    grnId: receipt.id,
+    grnNumber: receipt.grnNumber,
+    lines,
+    subtotal: totals.subtotal,
+    taxPercent,
+    taxAmount: totals.taxAmount,
+    totalAmount: totals.totalAmount,
+    paidAmount: Math.min(totals.totalAmount, roundCurrency(existingPaid)),
+    paymentStatus: totals.paymentStatus,
+    paymentDate: totals.paymentStatus !== "Unpaid" ? existingBill?.paymentDate : undefined,
+    paymentMode: existingBill?.paymentMode,
+    paymentReference: existingBill?.paymentReference,
+    notes: existingBill?.notes,
+  };
+}
+
 export function serializeReceiptNotes(
   grnNumber: string,
   userNotes: string,
@@ -717,8 +934,12 @@ export function serializeReceiptNotes(
 ): string {
   const parts: string[] = [`GRN: ${grnNumber}`];
   const hasCreditNotes = Boolean(meta.creditNotes && meta.creditNotes.length > 0);
+  const hasVendorBill = Boolean(meta.vendorBill);
   const needsMetaBlock =
-    meta.mode === "Direct Shipment" || meta.approvalStatus === "Approved" || hasCreditNotes;
+    meta.mode === "Direct Shipment" ||
+    meta.approvalStatus === "Approved" ||
+    hasCreditNotes ||
+    hasVendorBill;
 
   if (needsMetaBlock) {
     const compactMeta: Record<string, unknown> = {
@@ -729,6 +950,9 @@ export function serializeReceiptNotes(
     }
     if (hasCreditNotes && meta.creditNotes) {
       compactMeta["creditNotes"] = meta.creditNotes;
+    }
+    if (meta.vendorBill) {
+      compactMeta["vendorBill"] = meta.vendorBill;
     }
     if (meta.mode === "Direct Shipment") {
       if (meta.targetPartyId) compactMeta["targetPartyId"] = meta.targetPartyId;
@@ -757,6 +981,7 @@ export function parseReceiptNotes(
   receivingMode: ReceivingMode;
   approvalStatus: ReceiptApprovalStatus;
   creditNotes: ShortageCreditNote[];
+  vendorBill?: VendorBillRecord | undefined;
   targetPartyId?: string | undefined;
   targetPartyName?: string | undefined;
   partyConfirmationNote?: string | undefined;
@@ -770,6 +995,7 @@ export function parseReceiptNotes(
   let receivingMode: ReceivingMode = "Warehouse";
   let approvalStatus: ReceiptApprovalStatus = "Pending Approval";
   let creditNotes: ShortageCreditNote[] = [];
+  let vendorBill: VendorBillRecord | undefined;
   let targetPartyId: string | undefined;
   let targetPartyName: string | undefined;
   let partyConfirmationNote: string | undefined;
@@ -797,6 +1023,45 @@ export function parseReceiptNotes(
             shortageQty: Math.max(0, Number(cn["shortageQty"] ?? 0)),
             reason: String(cn["reason"] ?? ""),
           }));
+      }
+      const rawBill = parsed["vendorBill"];
+      if (rawBill && typeof rawBill === "object") {
+        const b = rawBill as Record<string, unknown>;
+        const rawLines = Array.isArray(b["lines"])
+          ? (b["lines"] as Array<Record<string, unknown>>)
+          : [];
+        const lines: VendorBillLine[] = rawLines.map((ln) => ({
+          itemId: String(ln["itemId"] ?? ""),
+          itemName: String(ln["itemName"] ?? ""),
+          code: String(ln["code"] ?? ""),
+          piNumber: String(ln["piNumber"] ?? ""),
+          uom: ln["uom"] ? String(ln["uom"]) : undefined,
+          receivedQty: Math.max(0, Number(ln["receivedQty"] ?? 0)),
+          rate: Math.max(0, Number(ln["rate"] ?? 0)),
+          amount: Math.max(0, Number(ln["amount"] ?? 0)),
+        }));
+        const rawStatus = String(b["paymentStatus"] ?? "Unpaid");
+        const paymentStatus: VendorBillPaymentStatus =
+          rawStatus === "Paid" || rawStatus === "Partial" ? rawStatus : "Unpaid";
+        vendorBill = {
+          id: String(b["id"] ?? ""),
+          billNumber: String(b["billNumber"] ?? "BILL-001"),
+          billDate: String(b["billDate"] ?? ""),
+          vendorName: String(b["vendorName"] ?? ""),
+          grnId: String(b["grnId"] ?? fallbackId),
+          grnNumber: String(b["grnNumber"] ?? grnNumber),
+          lines,
+          subtotal: Math.max(0, Number(b["subtotal"] ?? 0)),
+          taxPercent: Math.max(0, Number(b["taxPercent"] ?? 0)),
+          taxAmount: Math.max(0, Number(b["taxAmount"] ?? 0)),
+          totalAmount: Math.max(0, Number(b["totalAmount"] ?? 0)),
+          paidAmount: Math.max(0, Number(b["paidAmount"] ?? 0)),
+          paymentStatus,
+          paymentDate: b["paymentDate"] ? String(b["paymentDate"]) : undefined,
+          paymentMode: b["paymentMode"] ? String(b["paymentMode"]) : undefined,
+          paymentReference: b["paymentReference"] ? String(b["paymentReference"]) : undefined,
+          notes: b["notes"] ? String(b["notes"]) : undefined,
+        };
       }
       if (parsed["mode"] === "Direct Shipment") {
         receivingMode = "Direct Shipment";
@@ -831,6 +1096,7 @@ export function parseReceiptNotes(
     receivingMode,
     approvalStatus,
     creditNotes,
+    vendorBill,
     targetPartyId,
     targetPartyName,
     partyConfirmationNote,

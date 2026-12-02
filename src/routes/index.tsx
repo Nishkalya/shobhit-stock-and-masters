@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   Copy,
   Database,
+  IndianRupee,
   Plus,
   RefreshCw,
   Search,
@@ -38,16 +39,15 @@ import {
   type GoodsReceiptItem,
 } from "@/components/PurchaseReceivingModule";
 import { SalesOrderModule } from "@/components/SalesOrderModule";
+import { VendorBillsModule } from "@/components/VendorBillsModule";
 import {
   validatePurchaseRequestEditMutation,
   validatePurchaseRequestReopen,
 } from "@/utils/procurement-lock";
-import {
-  calculateEditableBoundsForReceiptItem,
-  getPendingItemsForPI,
-} from "@/utils/receiving-balance";
+import { getPendingItemsForPI } from "@/utils/receiving-balance";
 import {
   buildLinkedSaleOrderFromDirectShipment,
+  buildVendorBillFromReceipt,
   canEditGoodsReceiptQuantities,
   getNextCreditNoteNumber,
   getNextSaleOrderNumber,
@@ -62,7 +62,16 @@ import {
   type SaleOrderItem,
   type SaleOrderStatus,
   type ShortageCreditNote,
+  type VendorBillRecord,
 } from "@/utils/sale-orders";
+
+import {
+  validatePIStatusTransition,
+  validateGRNReceiptEligibility,
+  validateSendBillEligibility,
+  findActiveMasterVendor,
+  findActiveMasterItem,
+} from "@/utils/workflow-integrity";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -86,7 +95,7 @@ import {
 type MasterCategory = "Items" | "Party" | "UoM" | "Category";
 type PartyType = "Customer" | "Vendor" | "Both";
 type RecordStatus = "Active" | "Inactive";
-type Module = "masters" | "inventory" | "procurement" | "receiving" | "sales";
+type Module = "masters" | "inventory" | "procurement" | "receiving" | "sales" | "vendor-bills";
 type MovementDirection = "Receive" | "Issue";
 
 type MasterRecord = {
@@ -128,6 +137,7 @@ const navigation = [
   { id: "procurement", label: "Purchase Requests (PI)", icon: ClipboardCheck },
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
   { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
+  { id: "vendor-bills", label: "Vendor Bills & Payments", icon: IndianRupee },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -340,6 +350,7 @@ function ErpApplication() {
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [saleOrders, setSaleOrders] = useState<SaleOrder[]>(() => loadStoredSaleOrders());
   const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
+  const [focusedVendorBillReceiptId, setFocusedVendorBillReceiptId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
   const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
   const [masterStatusFilter, setMasterStatusFilter] = useState<
@@ -612,7 +623,7 @@ function ErpApplication() {
   async function syncMissingSeedsToSupabase(seeds: MasterRecord[]) {
     if (!isSupabaseConfigured || seeds.length === 0) return;
     try {
-      const payload = seeds.map((s) => ({
+      const fullPayload = seeds.map((s) => ({
         id: s.id,
         code: s.code,
         name: s.name,
@@ -625,17 +636,34 @@ function ErpApplication() {
         updated_at: s.updatedAt,
         status: s.status,
       }));
-      const { error } = await supabase.from("masters").upsert(payload, { onConflict: "id" });
+      const { error } = await supabase.from("masters").upsert(fullPayload, { onConflict: "id" });
       if (error && isMissingOptionalColumnError(error)) {
-        const fallback = seeds.map((s) => ({
+        const withoutRatePayload = seeds.map((s) => ({
           id: s.id,
           code: s.code,
           name: s.name,
           category: s.category,
+          size: s.size ?? null,
+          item_category: s.itemCategory ?? null,
+          party_type: s.partyType ?? null,
+          uom: s.uom ?? null,
           updated_at: s.updatedAt,
           status: s.status,
         }));
-        await supabase.from("masters").upsert(fallback, { onConflict: "id" });
+        const { error: secondErr } = await supabase
+          .from("masters")
+          .upsert(withoutRatePayload, { onConflict: "id" });
+        if (secondErr && isMissingOptionalColumnError(secondErr)) {
+          const minimalFallback = seeds.map((s) => ({
+            id: s.id,
+            code: s.code,
+            name: s.name,
+            category: s.category,
+            updated_at: s.updatedAt,
+            status: s.status,
+          }));
+          await supabase.from("masters").upsert(minimalFallback, { onConflict: "id" });
+        }
       }
     } catch (err) {
       console.warn("[Supabase] Seed sync note:", err);
@@ -686,6 +714,10 @@ function ErpApplication() {
       const loadErrors: string[] = [];
       const missing: string[] = [];
 
+      const seedByCode = new Map(
+        INITIAL_MASTER_RECORDS.map((s) => [s.code.trim().toLowerCase(), s]),
+      );
+
       if (mastersRes.error) {
         if (isMissingTableError(mastersRes.error)) {
           missing.push("masters");
@@ -694,9 +726,17 @@ function ErpApplication() {
           loadErrors.push(`masters (${mastersRes.error.message})`);
         }
       } else {
-        const loadedMasters = (mastersRes.data ?? []).map((m) =>
-          mapMasterRow(m as Record<string, unknown>),
-        );
+        const loadedMasters = (mastersRes.data ?? []).map((m) => {
+          const mapped = mapMasterRow(m as Record<string, unknown>);
+          const seed = seedByCode.get(mapped.code.trim().toLowerCase());
+          if (!seed) return mapped;
+          return {
+            ...mapped,
+            size: mapped.size ?? seed.size,
+            rate: mapped.rate ?? seed.rate,
+            uom: mapped.uom ?? seed.uom,
+          };
+        });
         if (loadedMasters.length === 0) {
           setMasterRecords(INITIAL_MASTER_RECORDS);
           void syncMissingSeedsToSupabase(INITIAL_MASTER_RECORDS);
@@ -790,6 +830,14 @@ function ErpApplication() {
               it["expectedQty"] ?? it["packedQty"] ?? it["indentQty"] ?? 0,
             );
             const indentQty = it["indentQty"] !== undefined ? Number(it["indentQty"]) : expectedQty;
+            const rawRate = it["rate"];
+            const rate =
+              rawRate !== undefined &&
+              rawRate !== null &&
+              rawRate !== "" &&
+              Number.isFinite(Number(rawRate))
+                ? Number(rawRate)
+                : undefined;
             return {
               id: String(it["id"] ?? globalThis.crypto.randomUUID()),
               itemName: String(it["itemName"] ?? ""),
@@ -798,6 +846,7 @@ function ErpApplication() {
               indentQty,
               indentSize: it["indentSize"] ? String(it["indentSize"]) : undefined,
               uom: it["uom"] ? String(it["uom"]) : undefined,
+              rate,
             };
           });
           return {
@@ -824,18 +873,31 @@ function ErpApplication() {
           const rawItems = Array.isArray(r.items)
             ? (r.items as unknown as Array<Record<string, unknown>>)
             : [];
-          const items: GoodsReceiptItem[] = rawItems.map((it) => ({
-            id: String(it["id"] ?? globalThis.crypto.randomUUID()),
-            piNumber: String(it["piNumber"] ?? r.po_number ?? ""),
-            piItemId: String(it["piItemId"] ?? ""),
-            supplierName: String(it["supplierName"] ?? r.supplier_name ?? ""),
-            itemName: String(it["itemName"] ?? ""),
-            code: String(it["code"] ?? ""),
-            size: it["size"] ? String(it["size"]) : undefined,
-            uom: it["uom"] ? String(it["uom"]) : undefined,
-            orderedQty: Number(it["orderedQty"] ?? 0),
-            receivedQty: Number(it["receivedQty"] ?? 0),
-          }));
+          const items: GoodsReceiptItem[] = rawItems.map((it) => {
+            const rawRate = it["rate"];
+            const rate =
+              rawRate !== undefined &&
+              rawRate !== null &&
+              rawRate !== "" &&
+              Number.isFinite(Number(rawRate))
+                ? Number(rawRate)
+                : undefined;
+            const piNum = String(it["piNumber"] ?? r.po_number ?? "");
+            return {
+              id: String(it["id"] ?? globalThis.crypto.randomUUID()),
+              piNumber: piNum,
+              piItemId: String(it["piItemId"] ?? ""),
+              supplierName: String(it["supplierName"] ?? r.supplier_name ?? ""),
+              itemName: String(it["itemName"] ?? ""),
+              code: String(it["code"] ?? ""),
+              size: it["size"] ? String(it["size"]) : undefined,
+              uom: it["uom"] ? String(it["uom"]) : undefined,
+              rate,
+              orderedQty: Number(it["orderedQty"] ?? 0),
+              receivedQty: Number(it["receivedQty"] ?? 0),
+              isExtraItem: Boolean(it["isExtraItem"] || piNum.trim().toUpperCase() === "EXTRA"),
+            };
+          });
 
           const poNumbers = r.po_number
             ? r.po_number
@@ -863,6 +925,7 @@ function ErpApplication() {
             receivingMode: parsedMeta.receivingMode,
             approvalStatus: parsedMeta.approvalStatus,
             creditNotes: parsedMeta.creditNotes,
+            vendorBill: parsedMeta.vendorBill,
             targetPartyId: parsedMeta.targetPartyId,
             targetPartyName: parsedMeta.targetPartyName,
             partyConfirmationNote: parsedMeta.partyConfirmationNote,
@@ -1675,6 +1738,14 @@ function ErpApplication() {
 
   async function handleApprovePurchaseRequest(orderId: string): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
+    const targetOrder = purchaseOrders.find((o) => o.id === orderId);
+    if (targetOrder) {
+      const transitionCheck = validatePIStatusTransition(targetOrder.status, "Approved");
+      if (!transitionCheck.allowed) {
+        toast.error(transitionCheck.error);
+        return false;
+      }
+    }
     setIsSavingProcurement(true);
     try {
       const { error } = await supabase
@@ -1706,6 +1777,14 @@ function ErpApplication() {
 
   async function handleSendToVendor(orderId: string): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
+    const targetOrder = purchaseOrders.find((o) => o.id === orderId);
+    if (targetOrder) {
+      const transitionCheck = validatePIStatusTransition(targetOrder.status, "Sent to Vendor");
+      if (!transitionCheck.allowed) {
+        toast.error(transitionCheck.error);
+        return false;
+      }
+    }
     setIsSavingProcurement(true);
     try {
       const { error } = await supabase
@@ -1748,6 +1827,12 @@ function ErpApplication() {
     items: GoodsReceiptItem[];
   }): Promise<boolean> {
     if (!ensureDatabaseConfigured()) return false;
+    const grnEligibility = validateGRNReceiptEligibility(receipt.poNumbers, purchaseOrders);
+    if (!grnEligibility.allowed) {
+      toast.error(grnEligibility.error);
+      return false;
+    }
+
     const isDirectShipment = receipt.receivingMode === "Direct Shipment";
 
     if (isDirectShipment) {
@@ -1773,6 +1858,7 @@ function ErpApplication() {
       mode: receipt.receivingMode,
       approvalStatus: "Pending Approval",
       creditNotes: [],
+      vendorBill: undefined,
       targetPartyId: receipt.targetPartyId,
       targetPartyName: receipt.targetPartyName,
       partyConfirmationNote: receipt.partyConfirmationNote,
@@ -1792,6 +1878,7 @@ function ErpApplication() {
       receivingMode: receipt.receivingMode,
       approvalStatus: "Pending Approval",
       creditNotes: [],
+      vendorBill: undefined,
       targetPartyId: receipt.targetPartyId,
       targetPartyName: receipt.targetPartyName,
       partyConfirmationNote: receipt.partyConfirmationNote,
@@ -1997,23 +2084,10 @@ function ErpApplication() {
       return false;
     }
 
-    // Validate all adjusted quantities against PI ordered balance minus other receipts
+    // Validate non-negative quantities (over-quantity receiving allowed on Draft GRNs)
     for (const newItem of payload.updatedItems) {
-      const origItem = existingReceipt.items.find((it) => it.id === newItem.id) ?? newItem;
-      const bounds = calculateEditableBoundsForReceiptItem(
-        existingReceipt.id,
-        origItem,
-        goodsReceipts,
-        purchaseOrders,
-      );
-      if (
-        !Number.isFinite(newItem.receivedQty) ||
-        newItem.receivedQty < 0 ||
-        newItem.receivedQty > bounds.maxAllowedQty
-      ) {
-        toast.error(
-          `Adjusted quantity for ${newItem.itemName} must be between 0 and ${bounds.maxAllowedQty}.`,
-        );
+      if (!Number.isFinite(newItem.receivedQty) || newItem.receivedQty < 0) {
+        toast.error(`Adjusted quantity for ${newItem.itemName} must be 0 or greater.`);
         return false;
       }
     }
@@ -2070,6 +2144,7 @@ function ErpApplication() {
       mode: existingReceipt.receivingMode ?? "Warehouse",
       approvalStatus: existingReceipt.approvalStatus ?? "Pending Approval",
       creditNotes: existingReceipt.creditNotes,
+      vendorBill: existingReceipt.vendorBill,
       targetPartyId: existingReceipt.targetPartyId,
       targetPartyName: existingReceipt.targetPartyName,
       partyConfirmationNote: existingReceipt.partyConfirmationNote,
@@ -2319,6 +2394,7 @@ function ErpApplication() {
           mode: existingReceipt.receivingMode ?? "Warehouse",
           approvalStatus: "Approved",
           creditNotes: existingReceipt.creditNotes,
+          vendorBill: existingReceipt.vendorBill,
           targetPartyId: existingReceipt.targetPartyId,
           targetPartyName: existingReceipt.targetPartyName,
           partyConfirmationNote: existingReceipt.partyConfirmationNote,
@@ -2346,6 +2422,145 @@ function ErpApplication() {
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
       toast.error(`Failed to approve Goods Receipt: ${message}`);
+      return false;
+    } finally {
+      setIsSavingReceiving(false);
+    }
+  }
+
+  async function handleSaveVendorBill(
+    receiptId: string,
+    vendorBill: VendorBillRecord,
+  ): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingReceipt = goodsReceipts.find((r) => r.id === receiptId);
+    if (!existingReceipt) {
+      toast.error("Goods Receipt not found.");
+      return false;
+    }
+
+    setIsSavingReceiving(true);
+    try {
+      const fullNotes = serializeReceiptNotes(
+        existingReceipt.grnNumber,
+        existingReceipt.notes ?? "",
+        {
+          mode: existingReceipt.receivingMode ?? "Warehouse",
+          approvalStatus: existingReceipt.approvalStatus ?? "Approved",
+          creditNotes: existingReceipt.creditNotes,
+          vendorBill,
+          targetPartyId: existingReceipt.targetPartyId,
+          targetPartyName: existingReceipt.targetPartyName,
+          partyConfirmationNote: existingReceipt.partyConfirmationNote,
+          linkedSaleOrderId: existingReceipt.linkedSaleOrderId,
+          linkedSaleOrderNumber: existingReceipt.linkedSaleOrderNumber,
+        },
+      );
+
+      const { error } = await supabase
+        .from("goods_receipts")
+        .update({ notes: fullNotes })
+        .eq("id", existingReceipt.id);
+
+      if (error) {
+        console.warn("[Supabase] Vendor bill save failed:", error);
+        toast.error(formatWriteError("goods_receipts", error));
+        return false;
+      }
+
+      setGoodsReceipts((prev) => prev.map((r) => (r.id === receiptId ? { ...r, vendorBill } : r)));
+      toast.success(
+        `Vendor Bill ${vendorBill.billNumber} saved for ${existingReceipt.grnNumber} (${vendorBill.paymentStatus}).`,
+      );
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to save Vendor Bill: ${message}`);
+      return false;
+    } finally {
+      setIsSavingReceiving(false);
+    }
+  }
+
+  async function handleSendBillFromReceipt(receiptId: string): Promise<boolean> {
+    if (!ensureDatabaseConfigured()) return false;
+
+    const existingReceipt = goodsReceipts.find((r) => r.id === receiptId);
+    if (!existingReceipt) {
+      toast.error("Goods Receipt not found.");
+      return false;
+    }
+
+    const sendBillCheck = validateSendBillEligibility(existingReceipt);
+    if (!sendBillCheck.allowed) {
+      toast.error(sendBillCheck.error);
+      return false;
+    }
+
+    setIsSavingReceiving(true);
+    try {
+      const rateMap = new Map<string, number>();
+      for (const rec of masterRecords) {
+        if (rec.category === "Items" && rec.rate !== undefined && Number.isFinite(rec.rate)) {
+          if (rec.code) rateMap.set(rec.code.trim().toLowerCase(), rec.rate);
+          if (rec.name) rateMap.set(rec.name.trim().toLowerCase(), rec.rate);
+        }
+      }
+      const existingBills = goodsReceipts
+        .map((r) => r.vendorBill)
+        .filter((b): b is VendorBillRecord => Boolean(b));
+
+      const bill = buildVendorBillFromReceipt({
+        receipt: existingReceipt,
+        purchaseOrders,
+        itemRateByCodeOrName: rateMap,
+        existingBills,
+        billDate: new Date().toISOString().slice(0, 10),
+        billId: existingReceipt.vendorBill?.id ?? globalThis.crypto.randomUUID(),
+      });
+
+      const fullNotes = serializeReceiptNotes(
+        existingReceipt.grnNumber,
+        existingReceipt.notes ?? "",
+        {
+          mode: existingReceipt.receivingMode ?? "Warehouse",
+          approvalStatus: "Approved",
+          creditNotes: existingReceipt.creditNotes,
+          vendorBill: bill,
+          targetPartyId: existingReceipt.targetPartyId,
+          targetPartyName: existingReceipt.targetPartyName,
+          partyConfirmationNote: existingReceipt.partyConfirmationNote,
+          linkedSaleOrderId: existingReceipt.linkedSaleOrderId,
+          linkedSaleOrderNumber: existingReceipt.linkedSaleOrderNumber,
+        },
+      );
+
+      const { error } = await supabase
+        .from("goods_receipts")
+        .update({ notes: fullNotes })
+        .eq("id", existingReceipt.id);
+
+      if (error) {
+        console.warn("[Supabase] Send bill failed:", error);
+        toast.error(formatWriteError("goods_receipts", error));
+        return false;
+      }
+
+      setGoodsReceipts((prev) =>
+        prev.map((r) =>
+          r.id === receiptId ? { ...r, approvalStatus: "Approved", vendorBill: bill } : r,
+        ),
+      );
+      setFocusedVendorBillReceiptId(receiptId);
+      setActiveModule("vendor-bills");
+      toast.success(
+        `Bill ${bill.billNumber} sent for ${existingReceipt.grnNumber} to Vendor Bills & Payments.`,
+      );
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to send Vendor Bill: ${message}`);
       return false;
     } finally {
       setIsSavingReceiving(false);
@@ -2413,6 +2628,7 @@ function ErpApplication() {
           mode: existingReceipt.receivingMode ?? "Warehouse",
           approvalStatus: existingReceipt.approvalStatus ?? "Approved",
           creditNotes: nextCreditNotes,
+          vendorBill: existingReceipt.vendorBill,
           targetPartyId: existingReceipt.targetPartyId,
           targetPartyName: existingReceipt.targetPartyName,
           partyConfirmationNote: existingReceipt.partyConfirmationNote,
@@ -2631,10 +2847,10 @@ function ErpApplication() {
                       closeEditMasterPage();
                       setMobileSidebarOpen(false);
                     }}
-                    className="h-12 justify-start gap-3 px-3 text-sm"
+                    className="h-11 justify-start gap-2.5 px-3 text-sm"
                   >
-                    <Icon aria-hidden="true" className="size-5" />
-                    {item.label}
+                    <Icon aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
                   </Button>
                 );
               })}
@@ -2678,10 +2894,10 @@ function ErpApplication() {
                   setMasterCreatePageOpen(false);
                   closeEditMasterPage();
                 }}
-                className="h-12 justify-start gap-3 px-3 text-sm sm:text-base cursor-pointer"
+                className="h-11 justify-start gap-2.5 px-3 text-sm cursor-pointer"
               >
-                <Icon aria-hidden="true" className="size-5" />
-                {item.label}
+                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </Button>
             );
           })}
@@ -4498,7 +4714,13 @@ function ErpApplication() {
                 code: i.code,
                 name: i.name,
                 size: i.size,
+                rate: i.rate,
                 uom: i.uom,
+              }))}
+              uomOptions={uomMasterOptions.map((u) => ({
+                id: u.id,
+                code: u.code,
+                name: u.name,
               }))}
               isSaving={isSavingProcurement}
               onCreateIndent={handleCreateIndent}
@@ -4513,6 +4735,24 @@ function ErpApplication() {
               purchaseOrders={purchaseOrders}
               goodsReceipts={goodsReceipts}
               partyOptions={partySaleOptions}
+              itemOptions={itemProcurementOptions.map((i) => ({
+                id: i.id,
+                code: i.code,
+                name: i.name,
+                size: i.size,
+                rate: i.rate,
+                uom: i.uom,
+              }))}
+              uomOptions={uomMasterOptions.map((u) => ({
+                id: u.id,
+                code: u.code,
+                name: u.name,
+              }))}
+              supplierOptions={vendorProcurementOptions.map((v) => ({
+                id: v.id,
+                code: v.code,
+                name: v.name,
+              }))}
               isSaving={isSavingReceiving}
               isRefreshing={isLoadingData}
               onRefresh={async () => {
@@ -4525,12 +4765,42 @@ function ErpApplication() {
               onUpdateReceivingQuantities={handleUpdateReceivingQuantities}
               onApproveReceipt={handleApproveReceipt}
               onAddShortageCreditNote={handleAddShortageCreditNote}
+              onSendBill={handleSendBillFromReceipt}
+              onOpenSentBill={(receiptId) => {
+                setFocusedVendorBillReceiptId(receiptId);
+                setActiveModule("vendor-bills");
+              }}
               onSwitchToPI={() => setActiveModule("procurement")}
               onOpenSaleOrder={(soId) => {
                 setFocusedSaleOrderId(soId);
                 setActiveModule("sales");
               }}
               onSwitchToSaleOrders={() => setActiveModule("sales")}
+            />
+          ) : activeModule === "vendor-bills" ? (
+            <VendorBillsModule
+              goodsReceipts={goodsReceipts}
+              purchaseOrders={purchaseOrders}
+              itemOptions={itemProcurementOptions.map((i) => ({
+                id: i.id,
+                code: i.code,
+                name: i.name,
+                size: i.size,
+                rate: i.rate,
+                uom: i.uom,
+              }))}
+              focusedReceiptId={focusedVendorBillReceiptId}
+              onClearFocusedReceipt={() => setFocusedVendorBillReceiptId(null)}
+              isSaving={isSavingReceiving}
+              isRefreshing={isLoadingData}
+              onRefresh={async () => {
+                const ok = await fetchAllSupabaseData(true);
+                if (ok) {
+                  toast.success("Vendor Bills data refreshed.");
+                }
+              }}
+              onSaveVendorBill={handleSaveVendorBill}
+              onSwitchToReceiving={() => setActiveModule("receiving")}
             />
           ) : (
             <SalesOrderModule
