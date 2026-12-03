@@ -664,7 +664,7 @@ export function ItemLedgerView({
                   <th className="px-3 py-2.5 font-medium">Date</th>
                   <th className="px-3 py-2.5 font-medium">GRN Ref</th>
                   <th className="px-3 py-2.5 font-medium">Supplier Name</th>
-                  <th className="px-3 py-2.5 font-medium">PI Ref</th>
+                  <th className="px-3 py-2.5 font-medium">PO Ref</th>
                   <th className="px-3 py-2.5 text-right font-medium">Received Qty</th>
                   <th className="px-3 py-2.5 text-right font-medium">Rate</th>
                 </tr>
@@ -808,7 +808,7 @@ export function ItemLedgerView({
                   </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Order No / PI</p>
+                  <p className="text-muted-foreground">Order No / PO</p>
                   <p className="mt-0.5 font-mono font-semibold text-foreground">
                     {activeRowDetail.orderNo}
                   </p>
@@ -859,7 +859,7 @@ export function ItemLedgerView({
                   }`}
                 >
                   {activeRowDetail.crossVerified
-                    ? "Indent Clearance — Cross-Verified with PI"
+                    ? "Order Clearance — Cross-Verified with PO"
                     : activeRowDetail.details.approvalStatus || "Standard Ledger Entry"}
                 </span>
               </div>

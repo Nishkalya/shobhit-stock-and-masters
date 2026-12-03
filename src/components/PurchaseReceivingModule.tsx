@@ -59,6 +59,7 @@ import type {
   SupplierMasterOption,
   UomMasterOption,
 } from "./ProcurementWorkflow";
+import { getProcurementStatusLabel } from "@/utils/procurement-lock";
 import type { PartyMasterOption } from "./SalesOrderModule";
 import {
   calculateEditableBoundsForReceiptItem,
@@ -493,7 +494,7 @@ export function PurchaseReceivingModule({
     if (preselectPO) {
       if (!isPIReadyForReceiving(preselectPO)) {
         toast.info(
-          `PI ${preselectPO.poNumber} has status "${preselectPO.status}". Only PIs with status "Sent to Vendor" can be received.`,
+          `PO ${preselectPO.poNumber} has status "${getProcurementStatusLabel(preselectPO.status)}". Only POs with status "Sent to Vendor" can be received.`,
         );
         setSelectedPIs([]);
       } else {
@@ -534,14 +535,14 @@ export function PurchaseReceivingModule({
   function handleSelectPI(po: PurchaseOrder) {
     if (!isPIReadyForReceiving(po)) {
       toast.info(
-        `PI ${po.poNumber} has status "${po.status}". Only PIs with status "Sent to Vendor" can be selected.`,
+        `PO ${po.poNumber} has status "${getProcurementStatusLabel(po.status)}". Only POs with status "Sent to Vendor" can be selected.`,
       );
       setPiPickerOpen(false);
       return;
     }
 
     if (selectedPIs.some((p) => p.piNumber === po.poNumber)) {
-      toast.info(`PI ${po.poNumber} is already added to this receiving.`);
+      toast.info(`PO ${po.poNumber} is already added to this receiving.`);
       setPiPickerOpen(false);
       return;
     }
@@ -855,14 +856,12 @@ export function PurchaseReceivingModule({
   async function handleSubmitReceiving(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (selectedPIs.length === 0 && extraItems.length === 0) {
-      toast.error(
-        "Please select at least one Purchase Request (PI) or add Extra Items to receive.",
-      );
+      toast.error("Please select at least one Purchase Order (PO) or add Extra Items to receive.");
       return;
     }
 
     if (totalItemsCount === 0) {
-      toast.error("No items found to receive. Add a PI or an Extra Item.");
+      toast.error("No items found to receive. Add a PO or an Extra Item.");
       return;
     }
 
@@ -987,7 +986,7 @@ export function PurchaseReceivingModule({
                 Create Goods Receiving (GRN)
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Select one or multiple Purchase Requests (PI) for standard warehouse receiving or
+                Select one or multiple Purchase Orders (PO) for standard warehouse receiving or
                 Party-to-Party Direct Shipment.
               </p>
             </div>
@@ -1224,7 +1223,7 @@ export function PurchaseReceivingModule({
                     Vendor / Party Name
                   </label>
                   {derivedVendorNames.length > 0 && (
-                    <span className="text-[11px] font-medium text-primary">From selected PI</span>
+                    <span className="text-[11px] font-medium text-primary">From selected PO</span>
                   )}
                 </div>
                 {derivedVendorNames.length > 0 ? (
@@ -1254,7 +1253,7 @@ export function PurchaseReceivingModule({
                           </span>
                         ) : (
                           <span className="text-muted-foreground truncate">
-                            Auto-filled on PI select or pick vendor...
+                            Auto-filled on PO select or pick vendor...
                           </span>
                         )}
                         <ChevronsUpDown
@@ -1377,30 +1376,30 @@ export function PurchaseReceivingModule({
             </div>
           </section>
 
-          {/* Section 2: Multi-PI Search & Selector */}
+          {/* Section 2: Multi-PO Search & Selector */}
           <section
-            aria-label="Select Purchase Indents"
+            aria-label="Select Purchase Orders"
             className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-4 shadow-2xs"
           >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
-                  2. Search &amp; Select Purchase Indents (PI)
+                  2. Search &amp; Select Purchase Orders (PO)
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Search and pick one or more PIs. Each selected PI&rsquo;s items will stack below
+                  Search and pick one or more POs. Each selected PO&rsquo;s items will stack below
                   automatically.
                 </p>
               </div>
               <span className="text-xs font-mono font-medium text-muted-foreground">
-                {selectedPIs.length} {selectedPIs.length === 1 ? "PI" : "PIs"} selected
+                {selectedPIs.length} {selectedPIs.length === 1 ? "PO" : "POs"} selected
               </span>
             </div>
 
-            {/* Selected PI Chips at top */}
+            {/* Selected PO Chips at top */}
             {selectedPIs.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs font-medium text-muted-foreground">Selected PIs:</span>
+                <span className="text-xs font-medium text-muted-foreground">Selected POs:</span>
                 {selectedPIs.map((pi) => (
                   <span
                     key={pi.piNumber}
@@ -1424,7 +1423,7 @@ export function PurchaseReceivingModule({
               </div>
             )}
 
-            {/* Multi-PI Search Input with Dropdown right below */}
+            {/* Multi-PO Search Input with Dropdown right below */}
             <div className="relative w-full" ref={piPickerContainerRef}>
               <div className="relative">
                 <Search
@@ -1440,7 +1439,7 @@ export function PurchaseReceivingModule({
                   }}
                   onFocus={() => setPiPickerOpen(true)}
                   onClick={() => setPiPickerOpen(true)}
-                  placeholder="Type PI number (e.g. PI-001) or vendor name to search and add..."
+                  placeholder="Type PO number (e.g. PO-101) or vendor name to search and add..."
                   className="h-11 pl-10 pr-10 text-sm bg-background"
                 />
                 {piSearchQuery && (
@@ -1461,7 +1460,7 @@ export function PurchaseReceivingModule({
                   {availablePIs.length > 0 ? (
                     <div>
                       <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Available Purchase Requests ({availablePIs.length})
+                        Available Purchase Orders ({availablePIs.length})
                       </p>
                       <div className="divide-y divide-border/40">
                         {availablePIs.map((po) => {
@@ -1483,7 +1482,7 @@ export function PurchaseReceivingModule({
                                     {po.poNumber}
                                   </span>
                                   <span className="inline-flex rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
-                                    {po.status}
+                                    {getProcurementStatusLabel(po.status)}
                                   </span>
                                 </div>
                                 <p className="text-xs text-muted-foreground truncate mt-0.5">
@@ -1494,7 +1493,7 @@ export function PurchaseReceivingModule({
                               </div>
                               <span className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shrink-0">
                                 <Plus className="size-3.5" aria-hidden="true" />
-                                Select PI
+                                Select PO
                               </span>
                             </button>
                           );
@@ -1505,17 +1504,17 @@ export function PurchaseReceivingModule({
                     <div className="px-4 py-6 text-center text-xs text-muted-foreground space-y-1">
                       <p className="font-medium text-foreground text-sm">
                         {piSearchQuery
-                          ? "No matching Sent to Vendor PIs found"
+                          ? "No matching Sent to Vendor POs found"
                           : pendingPIs.length === 0
-                            ? "No Sent to Vendor PIs available"
-                            : "All available PIs already added"}
+                            ? "No Sent to Vendor POs available"
+                            : "All available POs already added"}
                       </p>
                       <p>
                         {piSearchQuery
-                          ? `No "Sent to Vendor" purchase requests match "${piSearchQuery}".`
+                          ? `No "Sent to Vendor" purchase orders match "${piSearchQuery}".`
                           : pendingPIs.length === 0
-                            ? 'Only Purchase Requests with status "Sent to Vendor" and pending items can be selected for receiving.'
-                            : 'All available "Sent to Vendor" purchase requests have been appended to this receiving.'}
+                            ? 'Only Purchase Orders with status "Sent to Vendor" and pending items can be selected for receiving.'
+                            : 'All available "Sent to Vendor" purchase orders have been appended to this receiving.'}
                       </p>
                     </div>
                   )}
@@ -1582,8 +1581,8 @@ export function PurchaseReceivingModule({
                 <div className="space-y-1 max-w-md mx-auto">
                   <p className="text-base font-semibold text-foreground">No items added yet</p>
                   <p className="text-xs text-muted-foreground">
-                    Select one or more Purchase Requests (PIs) above, or add unlinked extra
-                    materials directly using Add Extra Item.
+                    Select one or more Purchase Orders (POs) above, or add unlinked extra materials
+                    directly using Add Extra Item.
                   </p>
                 </div>
                 <Button
@@ -1645,7 +1644,7 @@ export function PurchaseReceivingModule({
                           className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
-                          Remove PI
+                          Remove PO
                         </Button>
                       </div>
                     </div>
@@ -1814,7 +1813,7 @@ export function PurchaseReceivingModule({
                           EXTRA
                         </span>
                         <span className="font-semibold text-foreground text-sm">
-                          Direct Extra Materials (Not Linked to PI)
+                          Direct Extra Materials (Not Linked to PO)
                         </span>
                         <span className="rounded bg-background border border-blue-200 px-2 py-0.5 text-xs text-muted-foreground font-mono">
                           {extraItems.length} {extraItems.length === 1 ? "item" : "items"}
@@ -1957,7 +1956,7 @@ export function PurchaseReceivingModule({
                 </span>
               )}
               <span className="text-muted-foreground">
-                Stacked PIs: <strong className="text-foreground">{selectedPIs.length}</strong>
+                Stacked POs: <strong className="text-foreground">{selectedPIs.length}</strong>
               </span>
               <span className="text-muted-foreground">
                 Total Items: <strong className="text-foreground">{totalItemsCount}</strong>
@@ -2016,7 +2015,7 @@ export function PurchaseReceivingModule({
             <DialogHeader>
               <DialogTitle>Add Extra Material (Direct Entry)</DialogTitle>
               <DialogDescription>
-                Add an item received directly without a Purchase Indent (PI). It will append to this
+                Add an item received directly without a Purchase Order (PO). It will append to this
                 receiving list.
               </DialogDescription>
             </DialogHeader>
@@ -2159,7 +2158,7 @@ export function PurchaseReceivingModule({
   }> = [
     {
       key: "available-pis",
-      label: "Available PIs to Receive",
+      label: "Available POs to Receive",
       value: kpis.availablePIsCount,
       subtitle: "Open for receiving",
       valueColorClass: "text-foreground",
@@ -2170,7 +2169,7 @@ export function PurchaseReceivingModule({
       label: "Pending Approvals",
       value: kpis.pendingReceiptApprovalsCount,
       subtitle: `${kpis.pendingReceiptApprovalsCount === 1 ? "GRN" : "GRNs"} awaiting lock${
-        kpis.pendingPRApprovalsCount > 0 ? ` · ${kpis.pendingPRApprovalsCount} PR` : ""
+        kpis.pendingPRApprovalsCount > 0 ? ` · ${kpis.pendingPRApprovalsCount} PO` : ""
       }`,
       valueColorClass: "text-blue-700",
       idleBorderClass: "border-blue-200/90",
@@ -2197,9 +2196,9 @@ export function PurchaseReceivingModule({
     activeKpiFilter === "total-grns"
       ? `All Goods Receipts (${displayedReceipts.length})`
       : activeKpiFilter === "available-pis"
-        ? `Available PIs to Receive (${availablePIRows.length})`
+        ? `Available POs to Receive (${availablePIRows.length})`
         : activeKpiFilter === "pending-approvals"
-          ? `Pending Approvals (${pendingApprovalReceipts.length} GRNs${pendingApprovalPRs.length > 0 ? ` · ${pendingApprovalPRs.length} PRs` : ""})`
+          ? `Pending Approvals (${pendingApprovalReceipts.length} GRNs${pendingApprovalPRs.length > 0 ? ` · ${pendingApprovalPRs.length} POs` : ""})`
           : activeKpiFilter === "pending-send-bill"
             ? `Pending Send a Bill (${pendingSendBillReceipts.length})`
             : null;
@@ -2245,7 +2244,7 @@ export function PurchaseReceivingModule({
               className="h-10 px-3.5 text-sm font-medium whitespace-nowrap cursor-pointer"
             >
               <FileText className="size-4" aria-hidden="true" />
-              View Purchase Requests (PI)
+              View Purchase Orders (PO)
             </Button>
           )}
           {onSwitchToSaleOrders && (
@@ -2338,26 +2337,26 @@ export function PurchaseReceivingModule({
               type="search"
               value={overviewSearch}
               onChange={(e) => setOverviewSearch(e.target.value)}
-              placeholder="Search by RCV no, PI no, bill no, vendor..."
+              placeholder="Search by RCV no, PO no, bill no, vendor..."
               className="h-10 pl-10 text-sm bg-background"
             />
           </div>
         </div>
       </section>
 
-      {/* Drill-Down Detailed Table Views for Available PIs */}
+      {/* Drill-Down Detailed Table Views for Available POs */}
       {activeKpiFilter === "available-pis" && (
         <section
-          aria-label="Available Purchase Indents drill-down"
+          aria-label="Available Purchase Orders drill-down"
           className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
-                Available Purchase Indents (PIs) Ready for Receiving
+                Available Purchase Orders (POs) Ready for Receiving
               </h2>
               <p className="text-xs text-muted-foreground">
-                Click Receive Now to launch Goods Receiving pre-loaded with a PI&rsquo;s remaining
+                Click Receive Now to launch Goods Receiving pre-loaded with a PO&rsquo;s remaining
                 items.
               </p>
             </div>
@@ -2369,7 +2368,7 @@ export function PurchaseReceivingModule({
                 onClick={onSwitchToPI}
                 className="h-8 px-3 text-xs cursor-pointer"
               >
-                Open Purchase Requests
+                Open Purchase Orders
               </Button>
             )}
           </div>
@@ -2379,7 +2378,7 @@ export function PurchaseReceivingModule({
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                   <tr>
-                    <th className="py-2.5 pl-4 pr-3">PI Number</th>
+                    <th className="py-2.5 pl-4 pr-3">PO Number</th>
                     <th className="py-2.5 px-3">Vendor</th>
                     <th className="py-2.5 px-3">Date</th>
                     <th className="py-2.5 px-3">Status</th>
@@ -2406,7 +2405,7 @@ export function PurchaseReceivingModule({
                           {row.piDate}
                         </td>
                         <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
-                          {row.piStatus}
+                          {getProcurementStatusLabel(row.piStatus)}
                         </td>
                         <td className="py-3 px-3 text-xs text-muted-foreground">
                           {row.pendingItems
@@ -2436,7 +2435,7 @@ export function PurchaseReceivingModule({
                           ) : (
                             <span
                               className="inline-flex items-center rounded border border-border bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
-                              title="Only Purchase Indents with status 'Sent to Vendor' can be received"
+                              title="Only Purchase Orders with status 'Sent to Vendor' can be received"
                             >
                               Send to Vendor First
                             </span>
@@ -2451,11 +2450,11 @@ export function PurchaseReceivingModule({
           ) : (
             <div className="px-6 py-10 text-center space-y-2">
               <p className="text-sm font-semibold text-foreground">
-                No Sent to Vendor Purchase Indents ready for receiving
+                No Sent to Vendor Purchase Orders ready for receiving
               </p>
               <p className="text-xs text-muted-foreground">
-                Only Purchase Requests with status &lsquo;Sent to Vendor&rsquo; and open pending
-                items appear here.
+                Only Purchase Orders with status &lsquo;Sent to Vendor&rsquo; and open pending items
+                appear here.
               </p>
             </div>
           )}
@@ -2464,16 +2463,16 @@ export function PurchaseReceivingModule({
 
       {activeKpiFilter === "pending-approvals" && pendingApprovalPRs.length > 0 && (
         <section
-          aria-label="Purchase Requests awaiting approval"
+          aria-label="Purchase Orders awaiting approval"
           className="rounded-xl border border-blue-200/80 bg-card overflow-hidden shadow-2xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-blue-50/50 px-4 py-3">
             <div>
               <h2 className="text-sm font-semibold text-foreground">
-                Purchase Requests (PI) Awaiting Approval ({pendingApprovalPRs.length})
+                Purchase Orders (PO) Awaiting Approval ({pendingApprovalPRs.length})
               </h2>
               <p className="text-xs text-muted-foreground">
-                These PRs are currently pending approval in the Purchase Requests module.
+                These POs are currently pending approval in the Purchase Orders module.
               </p>
             </div>
             {onSwitchToPI && (
@@ -2484,7 +2483,7 @@ export function PurchaseReceivingModule({
                 onClick={onSwitchToPI}
                 className="h-8 px-3 text-xs font-medium cursor-pointer"
               >
-                Review in Purchase Requests
+                Review in Purchase Orders
               </Button>
             )}
           </div>
@@ -2492,7 +2491,7 @@ export function PurchaseReceivingModule({
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                 <tr>
-                  <th className="py-2 pl-4 pr-3">PI Number</th>
+                  <th className="py-2 pl-4 pr-3">PO Number</th>
                   <th className="py-2 px-3">Vendor</th>
                   <th className="py-2 px-3">Date</th>
                   <th className="py-2 px-3 text-right">Line Items</th>
@@ -2773,8 +2772,8 @@ export function PurchaseReceivingModule({
                             {isDirectShipment
                               ? `Correct shortage or dispatch quantities below. Linked Sale Order ${
                                   rcv.linkedSaleOrderNumber || ""
-                                } and PI pending balances will update automatically.`
-                              : "Correct shortage or received quantities below. Warehouse inventory stock and PI pending balances will update automatically."}
+                                } and PO pending balances will update automatically.`
+                              : "Correct shortage or received quantities below. Warehouse inventory stock and PO pending balances will update automatically."}
                           </p>
                         </div>
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
@@ -2909,7 +2908,7 @@ export function PurchaseReceivingModule({
                         <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                           <tr>
                             <th className="py-2.5 pl-3 pr-2 w-10">#</th>
-                            <th className="py-2.5 px-3">PI Number</th>
+                            <th className="py-2.5 px-3">PO Number</th>
                             <th className="py-2.5 px-3">Item</th>
                             <th className="py-2.5 px-3 w-32">Code</th>
                             <th className="py-2.5 px-3 w-28">Size / Unit</th>
@@ -3089,6 +3088,9 @@ export function PurchaseReceivingModule({
                             Vendor Bill {vendorBill.billNumber}
                           </span>
                           <span className="text-muted-foreground">· {vendorBill.billDate}</span>
+                          <span className="font-mono text-muted-foreground">
+                            GST {vendorBill.taxPercent}% ({formatInr(vendorBill.taxAmount)})
+                          </span>
                           <span className="font-mono font-semibold text-foreground">
                             Total {formatInr(vendorBill.totalAmount)}
                           </span>
@@ -3176,7 +3178,7 @@ export function PurchaseReceivingModule({
                     : activeKpiFilter === "pending-send-bill"
                       ? "Only Approved & Locked Goods Receipts that have not yet been sent to billing appear here."
                       : goodsReceipts.length === 0
-                        ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Requests (PI).'
+                        ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Orders (PO).'
                         : "Try adjusting your search query."}
                 </p>
               </div>

@@ -20,6 +20,9 @@ export type DirectPaymentEntry = {
   date: string;
   counterpartyName: string;
   referenceDoc: string;
+  subtotal?: number | undefined;
+  taxPercent?: number | undefined;
+  taxAmount?: number | undefined;
   totalAmount: number;
   settledAmount: number;
   paymentStatus: VendorBillPaymentStatus;
@@ -40,6 +43,8 @@ export type VendorPaymentRow = {
   dateIso: string;
   vendorName: string;
   sourceRef: string;
+  taxPercent: number;
+  taxAmount: number;
   totalAmount: number;
   paidAmount: number;
   balanceDue: number;
@@ -64,6 +69,8 @@ export type SalesInvoicePaymentRow = {
   dateIso: string;
   partyName: string;
   sourceRef: string;
+  taxPercent: number;
+  taxAmount: number;
   totalAmount: number;
   receivedAmount: number;
   balanceDue: number;
@@ -85,6 +92,8 @@ export type MixedPaymentRow = {
   sourceRef: string;
   date: string;
   dateIso: string;
+  taxPercent: number;
+  taxAmount: number;
   totalAmount: number;
   settledAmount: number;
   balanceDue: number;
@@ -287,6 +296,8 @@ export function buildVendorPaymentRows(
       vendorName: bill.vendorName || rcv.supplierNames.join(", ") || "Direct Vendor",
       sourceRef:
         rcv.poNumbers.length > 0 ? `${rcv.grnNumber} (${rcv.poNumbers.join(", ")})` : rcv.grnNumber,
+      taxPercent: roundCurrency(bill.taxPercent ?? 0),
+      taxAmount: roundCurrency(bill.taxAmount ?? 0),
       totalAmount,
       paidAmount,
       balanceDue,
@@ -313,6 +324,8 @@ export function buildVendorPaymentRows(
       dateIso: normalizePaymentDate(entry.date, fallbackToday),
       vendorName: entry.counterpartyName,
       sourceRef: entry.referenceDoc || "Direct Vendor Voucher",
+      taxPercent: roundCurrency(entry.taxPercent ?? 0),
+      taxAmount: roundCurrency(entry.taxAmount ?? 0),
       totalAmount,
       paidAmount,
       balanceDue,
@@ -366,6 +379,8 @@ export function buildSalesInvoicePaymentRows(
       dateIso: normalizePaymentDate(invoice.invoiceDate || so.date, fallbackToday),
       partyName: invoice.partyName || so.partyName,
       sourceRef: sourceParts.join(" · "),
+      taxPercent: roundCurrency(invoice.taxPercent ?? 0),
+      taxAmount: roundCurrency(invoice.taxAmount ?? 0),
       totalAmount,
       receivedAmount,
       balanceDue,
@@ -393,6 +408,8 @@ export function buildSalesInvoicePaymentRows(
       dateIso: normalizePaymentDate(entry.date, fallbackToday),
       partyName: entry.counterpartyName,
       sourceRef: entry.referenceDoc || "Direct Sales Receipt",
+      taxPercent: roundCurrency(entry.taxPercent ?? 0),
+      taxAmount: roundCurrency(entry.taxAmount ?? 0),
       totalAmount,
       receivedAmount,
       balanceDue,
@@ -436,6 +453,8 @@ export function buildMixedPaymentLedger(
       sourceRef: v.sourceRef,
       date: v.date,
       dateIso: v.dateIso,
+      taxPercent: v.taxPercent,
+      taxAmount: v.taxAmount,
       totalAmount: v.totalAmount,
       settledAmount: v.paidAmount,
       balanceDue: v.balanceDue,
@@ -459,6 +478,8 @@ export function buildMixedPaymentLedger(
       sourceRef: s.sourceRef,
       date: s.date,
       dateIso: s.dateIso,
+      taxPercent: s.taxPercent,
+      taxAmount: s.taxAmount,
       totalAmount: s.totalAmount,
       settledAmount: s.receivedAmount,
       balanceDue: s.balanceDue,

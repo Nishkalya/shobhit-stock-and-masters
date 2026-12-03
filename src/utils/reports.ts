@@ -69,6 +69,8 @@ export type SalesReportRow = {
   backingSource: string;
   orderStatus: string;
   totalUnits: number;
+  taxPercent: number;
+  taxAmount: number;
   invoiceTotal: number;
   receivedAmount: number;
   balanceDue: number;
@@ -231,6 +233,8 @@ export function buildSalesReportRows(
       backingSource,
       orderStatus: row.saleOrder.status,
       totalUnits,
+      taxPercent: row.taxPercent,
+      taxAmount: row.taxAmount,
       invoiceTotal: row.totalAmount,
       receivedAmount: row.receivedAmount,
       balanceDue: row.balanceDue,

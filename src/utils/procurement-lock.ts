@@ -11,6 +11,19 @@ export type PurchaseRequestLockState = {
   canReopen: boolean;
 };
 
+export function getProcurementStatusLabel(status: string): string {
+  if (status === "Purchase Request Created" || status === "Purchase Order Created") {
+    return "Purchase Order Created";
+  }
+  return status;
+}
+
+export function canDownloadPurchaseOrderPdf(status: string): boolean {
+  return (
+    status === "Approved" || status === "Sent to Vendor" || status === "Completed / Fully Received"
+  );
+}
+
 export function findDownstreamLinksForPR(
   poNumber: string,
   goodsReceipts: Array<
@@ -82,7 +95,7 @@ export function getPurchaseRequestLockState(
 
   const reasons: string[] = [];
   if (!isPendingApproval) {
-    reasons.push(`Status is ${order.status}`);
+    reasons.push(`Status is ${getProcurementStatusLabel(order.status)}`);
   }
   if (linkedGrnNumbers.length > 0) {
     reasons.push(`Linked to GRN (${linkedGrnNumbers.join(", ")})`);
@@ -138,7 +151,7 @@ export function validatePurchaseRequestReopen(params: {
     return {
       allowed: false,
       error:
-        "Only an authorized role (Procurement Manager / Admin) can reopen an approved Purchase Request.",
+        "Only an authorized role (Procurement Manager / Admin) can reopen an approved Purchase Order.",
     };
   }
 

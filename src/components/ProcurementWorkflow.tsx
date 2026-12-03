@@ -8,13 +8,14 @@ import {
   ChevronUp,
   ChevronsUpDown,
   ClipboardCheck,
+  Eye,
   FileDown,
   History,
   Lock,
   LockOpen,
-  Minus,
   Pencil,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Trash2,
@@ -48,7 +49,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getPurchaseRequestLockState } from "@/utils/procurement-lock";
+import {
+  canDownloadPurchaseOrderPdf,
+  getProcurementStatusLabel,
+  getPurchaseRequestLockState,
+} from "@/utils/procurement-lock";
+import {
+  calculatePurchaseLineAmounts,
+  calculatePurchaseOrderTotals,
+  GST_RATE_OPTIONS,
+  normalizeGstPercent,
+} from "@/utils/procurement-totals";
 import { getItemPurchaseRateHistory } from "@/utils/purchase-rate-history";
 import type { ReceiptRecordLike } from "@/utils/receiving-balance";
 import type { SaleOrder } from "@/utils/sale-orders";
@@ -65,6 +76,7 @@ export type POItem = {
   indentSize?: string | undefined;
   uom?: string | undefined;
   rate?: number | undefined;
+  gstPercent?: number | undefined;
 };
 
 export type PurchaseOrder = {
@@ -160,7 +172,17 @@ function getNextPurchaseRequestNumber(existingOrders: PurchaseOrder[]): string {
       }
     }
   }
-  return `PI-${maxNum + 1}`;
+  return `PO-${maxNum + 1}`;
+}
+
+function formatInr(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `₹${safe.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatPdfRs(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `Rs. ${safe.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function generatePurchaseRequestPdf(order: PurchaseOrder) {
@@ -182,48 +204,50 @@ function generatePurchaseRequestPdf(order: PurchaseOrder) {
   doc.setTextColor(17, 24, 39);
   doc.text("SHOBHIT SALES AGENCIES", margin, y);
 
-  doc.setFontSize(13);
-  doc.text("PURCHASE REQUEST (PI)", pageWidth - margin, y, { align: "right" });
+  doc.setFontSize(12.5);
+  doc.text("PURCHASE ORDER", pageWidth - margin, y, { align: "right" });
 
   y += 4;
   doc.setDrawColor(212, 212, 216);
   doc.setLineWidth(0.4);
   doc.line(margin, y, pageWidth - margin, y);
 
-  // Purchase Request Metadata Box
-  y += 8;
+  // PO Metadata Box
+  y += 6;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
   doc.roundedRect(margin, y, contentWidth, 24, 2, 2, "FD");
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
-  doc.text("PI Number", margin + 5, y + 7);
-  doc.text("Purchase Request Date", margin + 56, y + 7);
-  doc.text("Vendor / Supplier", margin + 108, y + 7);
+  doc.text("PO Number", margin + 5, y + 6.5);
+  doc.text("Order Date", margin + 52, y + 6.5);
+  doc.text("Vendor / Supplier", margin + 96, y + 6.5);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(order.poNumber || "PI", margin + 5, y + 14);
-  doc.text(order.date || "Today", margin + 56, y + 14);
+  doc.text(order.poNumber || "PO", margin + 5, y + 13.5);
+  doc.text(order.date || "Today", margin + 52, y + 13.5);
 
-  const vendorLines = doc.splitTextToSize(order.supplierName || "Vendor", contentWidth - 113);
-  doc.text(vendorLines[0] ?? order.supplierName, margin + 108, y + 14);
+  const vendorLines = doc.splitTextToSize(order.supplierName || "Vendor", contentWidth - 102);
+  doc.text(vendorLines[0] ?? order.supplierName, margin + 96, y + 13.5);
   if (vendorLines[1]) {
-    doc.setFontSize(9.5);
-    doc.text(vendorLines[1], margin + 108, y + 19.5);
+    doc.setFontSize(9);
+    doc.text(vendorLines[1], margin + 96, y + 19);
   }
 
-  // Table Header
-  y += 33;
+  // Table Header (Total width = 180mm: # 10 | Item/Size 58 | UOM 18 | Qty 16 | Rate 24 | GST 18 | Amount 36)
+  y += 30;
   const colX = {
     num: margin,
-    code: margin + 12,
-    name: margin + 40,
-    size: margin + 125,
-    qty: pageWidth - margin,
+    desc: margin + 10,
+    uom: margin + 68,
+    qty: margin + 102,
+    rate: margin + 126,
+    gst: margin + 144,
+    amount: pageWidth - margin,
   };
 
   function drawTableHeader(topY: number) {
@@ -231,30 +255,39 @@ function generatePurchaseRequestPdf(order: PurchaseOrder) {
     doc.setDrawColor(203, 213, 225);
     doc.rect(margin, topY, contentWidth, 9, "FD");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(51, 65, 85);
-    doc.text("#", colX.num + 3, topY + 6);
-    doc.text("Code", colX.code + 2, topY + 6);
-    doc.text("Item Description", colX.name + 2, topY + 6);
-    doc.text("Size / Unit", colX.size + 2, topY + 6);
-    doc.text("Quantity", colX.qty - 3, topY + 6, { align: "right" });
+    doc.text("#", colX.num + 2.5, topY + 6);
+    doc.text("Item Description / Size", colX.desc + 2, topY + 6);
+    doc.text("UOM", colX.uom + 2, topY + 6);
+    doc.text("Qty", colX.qty - 2, topY + 6, { align: "right" });
+    doc.text("Rate", colX.rate - 2, topY + 6, { align: "right" });
+    doc.text("GST", colX.gst - 2, topY + 6, { align: "right" });
+    doc.text("Amount", colX.amount - 2.5, topY + 6, { align: "right" });
   }
 
   drawTableHeader(y);
   y += 9;
 
   // Table Rows
-  let totalQty = 0;
+  const summary = calculatePurchaseOrderTotals(order.items);
   order.items.forEach((item, index) => {
     const qty = Number(item.indentQty ?? item.expectedQty ?? 0);
-    totalQty += qty;
+    const calc = calculatePurchaseLineAmounts({
+      qty,
+      rate: item.rate ?? 0,
+      gstPercent: item.gstPercent ?? 0,
+    });
 
     const itemNameText = item.itemName || "Unnamed Item";
-    const wrappedName = doc.splitTextToSize(itemNameText, 82) as string[];
-    const sizeText = item.indentSize || item.uom || "—";
-    const rowHeight = Math.max(9, wrappedName.length * 4.8 + 4);
+    const metaParts = [item.code || "ITM"];
+    if (item.indentSize && item.indentSize !== "—") {
+      metaParts.push(`Size: ${item.indentSize}`);
+    }
+    const wrappedName = doc.splitTextToSize(itemNameText, 54) as string[];
+    const rowHeight = Math.max(11, wrappedName.length * 4.5 + 6);
 
-    if (y + rowHeight > pageHeight - 34) {
+    if (y + rowHeight > pageHeight - 48) {
       doc.addPage();
       y = 20;
       drawTableHeader(y);
@@ -265,43 +298,61 @@ function generatePurchaseRequestPdf(order: PurchaseOrder) {
     doc.rect(margin, y, contentWidth, rowHeight, "S");
 
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(9.5);
-    doc.setTextColor(15, 23, 42);
-    doc.text(String(index + 1), colX.num + 3, y + 6);
-
-    doc.setFont("courier", "normal");
     doc.setFontSize(9);
-    doc.text(item.code || "ITM", colX.code + 2, y + 6);
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9.5);
-    doc.text(wrappedName, colX.name + 2, y + 5.8);
-
-    doc.text(String(sizeText).slice(0, 22), colX.size + 2, y + 6);
+    doc.setTextColor(15, 23, 42);
+    doc.text(String(index + 1), colX.num + 2.5, y + 6);
 
     doc.setFont("helvetica", "bold");
-    doc.text(String(qty), colX.qty - 3, y + 6, { align: "right" });
+    doc.text(wrappedName, colX.desc + 2, y + 5.2);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(metaParts.join(" · "), colX.desc + 2, y + 5.2 + wrappedName.length * 4.3);
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text((item.uom || "—").slice(0, 10), colX.uom + 2, y + 6);
+    doc.text(String(calc.qty), colX.qty - 2, y + 6, { align: "right" });
+    doc.text(calc.rate > 0 ? formatPdfRs(calc.rate) : "—", colX.rate - 2, y + 6, {
+      align: "right",
+    });
+    doc.text(`${calc.gstPercent}%`, colX.gst - 2, y + 6, { align: "right" });
+    doc.setFont("helvetica", "bold");
+    doc.text(formatPdfRs(calc.lineTotal), colX.amount - 2.5, y + 6, { align: "right" });
 
     y += rowHeight;
   });
 
-  // Total Bar
-  if (y + 28 > pageHeight - 20) {
+  // Totals Block
+  if (y + 38 > pageHeight - 25) {
     doc.addPage();
     y = 20;
   }
 
+  y += 4;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.rect(margin, y, contentWidth, 10, "FD");
+  doc.roundedRect(margin, y, contentWidth, 26, 2, 2, "FD");
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Line Items: ${order.items.length}`, margin + 5, y + 7);
+  doc.text(`Total Quantity: ${summary.totalQty}`, margin + 5, y + 13.5);
+  doc.text(`Status: ${getProcurementStatusLabel(order.status)}`, margin + 5, y + 20);
+
+  doc.text("Subtotal (Excl. GST):", pageWidth - margin - 46, y + 7, { align: "right" });
+  doc.text("Total GST:", pageWidth - margin - 46, y + 13.5, { align: "right" });
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
+  doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Total Line Items: ${order.items.length}`, margin + 4, y + 6.5);
-  doc.text(`Total Quantity: ${totalQty}`, colX.qty - 3, y + 6.5, { align: "right" });
+  doc.text(formatPdfRs(summary.subtotal), pageWidth - margin - 4, y + 7, { align: "right" });
+  doc.text(formatPdfRs(summary.gstAmount), pageWidth - margin - 4, y + 13.5, { align: "right" });
+  doc.text("Grand Total:", pageWidth - margin - 46, y + 21, { align: "right" });
+  doc.text(formatPdfRs(summary.grandTotal), pageWidth - margin - 4, y + 21, { align: "right" });
 
   // Footer & Signature
-  const footerY = Math.max(y + 28, pageHeight - 28);
+  const footerY = Math.max(y + 36, pageHeight - 28);
   doc.setDrawColor(212, 212, 216);
   doc.line(pageWidth - margin - 55, footerY, pageWidth - margin, footerY);
 
@@ -313,14 +364,251 @@ function generatePurchaseRequestPdf(order: PurchaseOrder) {
       month: "short",
       day: "numeric",
       year: "numeric",
-    })} · Purchase Request (PI)`,
+    })} · Purchase Order (PO)`,
     margin,
     footerY + 5,
   );
   doc.text("Authorized Signatory", pageWidth - margin, footerY + 5, { align: "right" });
 
-  const safeFileSlug = (order.poNumber || "PI").replace(/[^a-zA-Z0-9_-]+/g, "-");
-  doc.save(`Purchase-Request-${safeFileSlug}.pdf`);
+  const safeFileSlug = (order.poNumber || "PO").replace(/[^a-zA-Z0-9_-]+/g, "-");
+  doc.save(`Purchase-Order-${safeFileSlug}.pdf`);
+}
+
+function PurchaseOrderFormatDialog({
+  order,
+  onClose,
+}: {
+  order: PurchaseOrder | null;
+  onClose: () => void;
+}) {
+  const totals = useMemo(() => (order ? calculatePurchaseOrderTotals(order.items) : null), [order]);
+
+  return (
+    <Dialog
+      open={Boolean(order)}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-4xl">
+        {order && totals && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Eye className="size-5 text-primary" aria-hidden="true" />
+                Purchase Order Format View — {order.poNumber}
+              </DialogTitle>
+              <DialogDescription>
+                Structured PO preview with item rates, GST slabs, tax amounts, and order grand
+                total.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="rounded-xl border border-border bg-white p-5 sm:p-6 space-y-5 text-slate-900 shadow-2xs">
+              {/* Company Letterhead */}
+              <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                    SHOBHIT SALES AGENCIES
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">Official Purchase Order Document</p>
+                </div>
+                <div className="sm:text-right">
+                  <span className="inline-flex rounded-md border border-slate-300 bg-slate-100 px-2.5 py-1 text-xs font-bold tracking-wide text-slate-800 uppercase">
+                    Purchase Order
+                  </span>
+                  <p className="mt-1.5 font-mono text-sm font-bold text-slate-900">
+                    {order.poNumber}
+                  </p>
+                </div>
+              </div>
+
+              {/* Metadata Grid */}
+              <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-3 text-xs">
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                    Vendor / Supplier
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {order.supplierName || "Not selected"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                    PO Date
+                  </p>
+                  <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
+                    {order.date}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                    Status &amp; Summary
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {getProcurementStatusLabel(order.status)}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {order.items.length} {order.items.length === 1 ? "item" : "items"} ·{" "}
+                    {totals.totalQty} total units
+                  </p>
+                </div>
+              </div>
+
+              {/* PO Line Items Table */}
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-100 text-[11px] font-semibold text-slate-600">
+                    <tr>
+                      <th className="py-2.5 pl-3 pr-2 w-10">#</th>
+                      <th className="py-2.5 px-2.5 min-w-[200px]">Item Description / Size</th>
+                      <th className="py-2.5 px-2.5 w-20">UOM</th>
+                      <th className="py-2.5 px-2.5 text-right w-16">Qty</th>
+                      <th className="py-2.5 px-2.5 text-right w-24">Rate</th>
+                      <th className="py-2.5 px-2.5 text-right w-16">GST %</th>
+                      <th className="py-2.5 px-2.5 text-right w-24">GST Amt</th>
+                      <th className="py-2.5 pl-2.5 pr-3 text-right w-28">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {order.items.map((item, idx) => {
+                      const qty = item.indentQty ?? item.expectedQty ?? 0;
+                      const calc = calculatePurchaseLineAmounts({
+                        qty,
+                        rate: item.rate ?? 0,
+                        gstPercent: item.gstPercent ?? 0,
+                      });
+                      const metaParts = [item.code];
+                      if (item.indentSize && item.indentSize !== "—") {
+                        metaParts.push(`Size: ${item.indentSize}`);
+                      }
+
+                      return (
+                        <tr key={item.id}>
+                          <td className="py-2.5 pl-3 pr-2 font-mono text-slate-500 tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2.5 px-2.5">
+                            <p className="font-semibold text-slate-900">{item.itemName}</p>
+                            <p className="font-mono text-[11px] text-slate-500">
+                              {metaParts.filter(Boolean).join(" · ")}
+                            </p>
+                          </td>
+                          <td className="py-2.5 px-2.5 text-slate-600">{item.uom || "—"}</td>
+                          <td className="py-2.5 px-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
+                            {calc.qty}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-900">
+                            {calc.rate > 0 ? formatInr(calc.rate) : "—"}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                            {calc.gstPercent}%
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-600">
+                            {formatInr(calc.gstAmount)}
+                          </td>
+                          <td className="py-2.5 pl-2.5 pr-3 text-right font-mono font-semibold tabular-nums text-slate-900">
+                            {formatInr(calc.lineTotal)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* PO Totals & Terms */}
+              <div className="grid gap-4 border-t border-slate-200 pt-4 sm:grid-cols-12 sm:items-end">
+                <div className="sm:col-span-7 space-y-2 text-xs text-slate-600">
+                  <p className="font-semibold text-slate-800">Terms &amp; Instructions</p>
+                  <p>
+                    1. Please reference PO Number{" "}
+                    <span className="font-mono font-semibold text-slate-900">{order.poNumber}</span>{" "}
+                    on your delivery challan and GST tax invoice.
+                  </p>
+                  <p>2. Material must match approved item specifications, size, and quantity.</p>
+                </div>
+
+                <div className="sm:col-span-5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Subtotal (Taxable)</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {formatInr(totals.subtotal)}
+                    </span>
+                  </div>
+                  {totals.breakdownByGst
+                    .filter((b) => b.gstPercent > 0)
+                    .map((b) => (
+                      <div
+                        key={b.gstPercent}
+                        className="flex items-center justify-between text-[11px] text-slate-500"
+                      >
+                        <span>
+                          GST {b.gstPercent}% on {formatInr(b.taxableAmount)}
+                        </span>
+                        <span className="font-mono tabular-nums">{formatInr(b.taxAmount)}</span>
+                      </div>
+                    ))}
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Total GST</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {formatInr(totals.gstAmount)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
+                    <span>Grand Total</span>
+                    <span className="font-mono text-primary tabular-nums">
+                      {formatInr(totals.grandTotal)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-dashed border-slate-200 pt-4 text-xs text-slate-500">
+                <span>Prepared via Shobhit Sales Agencies ERP</span>
+                <span className="font-semibold text-slate-700">Authorized Signatory</span>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:items-center">
+              {!canDownloadPurchaseOrderPdf(order.status) && (
+                <span className="text-xs text-amber-700 font-medium sm:mr-auto">
+                  Approve this Purchase Order to unlock Print &amp; PDF Download.
+                </span>
+              )}
+              <Button type="button" variant="outline" onClick={onClose} className="cursor-pointer">
+                Close
+              </Button>
+              {canDownloadPurchaseOrderPdf(order.status) && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => window.print()}
+                    className="cursor-pointer"
+                  >
+                    <Printer className="size-4" aria-hidden="true" />
+                    Print PO
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      generatePurchaseRequestPdf(order);
+                      toast.success(`PO Format PDF downloaded for ${order.poNumber}.`);
+                    }}
+                    className="cursor-pointer font-semibold"
+                  >
+                    <FileDown className="size-4" aria-hidden="true" />
+                    Download PO PDF
+                  </Button>
+                </>
+              )}
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 type IndentDraftRow = {
@@ -330,6 +618,7 @@ type IndentDraftRow = {
   code: string;
   indentSize: string;
   rate: string;
+  gstPercent: string;
   uom: string;
   indentQty: string;
 };
@@ -410,6 +699,9 @@ export function ProcurementWorkflow({
   const [itemPickerOpen, setItemPickerOpen] = useState(false);
   const [itemPickerSearch, setItemPickerSearch] = useState("");
   const [openRateHistoryRowId, setOpenRateHistoryRowId] = useState<string | null>(null);
+  const [openRowItemPopoverId, setOpenRowItemPopoverId] = useState<string | null>(null);
+  const [rowItemSearch, setRowItemSearch] = useState("");
+  const [poPreviewOrder, setPoPreviewOrder] = useState<PurchaseOrder | null>(null);
 
   const counts = useMemo(() => {
     let created = 0;
@@ -464,6 +756,18 @@ export function ProcurementWorkflow({
         (item.uom ?? "").toLowerCase().includes(q),
     );
   }, [itemOptions, itemPickerSearch]);
+
+  const filteredRowMasterItems = useMemo(() => {
+    const q = rowItemSearch.trim().toLowerCase();
+    if (!q) return itemOptions;
+    return itemOptions.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.code.toLowerCase().includes(q) ||
+        (item.size ?? "").toLowerCase().includes(q) ||
+        (item.uom ?? "").toLowerCase().includes(q),
+    );
+  }, [itemOptions, rowItemSearch]);
 
   const selectedVendorOption = supplierOptions.find((s) => s.name === indentSupplier);
   const itemPickerContainerRef = useRef<HTMLDivElement>(null);
@@ -526,6 +830,7 @@ export function ProcurementWorkflow({
           code: item.code,
           indentSize: item.size || "—",
           rate: item.rate !== undefined && Number.isFinite(item.rate) ? String(item.rate) : "",
+          gstPercent: "0",
           uom: item.uom || "",
           indentQty: "1",
         },
@@ -558,6 +863,7 @@ export function ProcurementWorkflow({
           code: `ITM-${Math.floor(100 + Math.random() * 900)}`,
           indentSize: "—",
           rate: "",
+          gstPercent: "0",
           uom: "",
           indentQty: "1",
         },
@@ -566,6 +872,45 @@ export function ProcurementWorkflow({
     }
     setItemPickerSearch("");
     setItemPickerOpen(false);
+  }
+
+  function replaceRowWithMasterItem(rowId: string, item: ItemMasterOption) {
+    setIndentRows((rows) =>
+      rows.map((r) =>
+        r.id === rowId
+          ? {
+              ...r,
+              masterId: item.id,
+              itemName: item.name,
+              code: item.code,
+              indentSize: item.size || "—",
+              rate: item.rate !== undefined && Number.isFinite(item.rate) ? String(item.rate) : "",
+              uom: item.uom || r.uom || "",
+            }
+          : r,
+      ),
+    );
+    setOpenRowItemPopoverId(null);
+    setRowItemSearch("");
+  }
+
+  function replaceRowWithCustomName(rowId: string, name: string) {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    setIndentRows((rows) =>
+      rows.map((r) =>
+        r.id === rowId
+          ? {
+              ...r,
+              masterId: "",
+              itemName: cleanName,
+              indentSize: "—",
+            }
+          : r,
+      ),
+    );
+    setOpenRowItemPopoverId(null);
+    setRowItemSearch("");
   }
 
   function openNewIndentPage() {
@@ -579,6 +924,8 @@ export function ProcurementWorkflow({
     setItemPickerSearch("");
     setItemPickerOpen(false);
     setOpenRateHistoryRowId(null);
+    setOpenRowItemPopoverId(null);
+    setRowItemSearch("");
     setIndentPageOpen(true);
   }
 
@@ -613,6 +960,7 @@ export function ProcurementWorkflow({
           code: item.code,
           indentSize: item.indentSize || matchedMaster?.size || "—",
           rate: resolvedRate,
+          gstPercent: String(normalizeGstPercent(item.gstPercent ?? 0)),
           uom: item.uom || matchedMaster?.uom || "",
           indentQty: String(Math.max(1, Number(item.indentQty ?? item.expectedQty ?? 1))),
         };
@@ -623,18 +971,9 @@ export function ProcurementWorkflow({
     setItemPickerSearch("");
     setItemPickerOpen(false);
     setOpenRateHistoryRowId(null);
+    setOpenRowItemPopoverId(null);
+    setRowItemSearch("");
     setIndentPageOpen(true);
-  }
-
-  function adjustRowQty(rowId: string, delta: number) {
-    setIndentRows((rows) =>
-      rows.map((r) => {
-        if (r.id !== rowId) return r;
-        const current = Math.max(1, Number(r.indentQty) || 1);
-        const next = Math.max(1, current + delta);
-        return { ...r, indentQty: String(next) };
-      }),
-    );
   }
 
   async function submitIndentForm(event: FormEvent<HTMLFormElement>) {
@@ -674,6 +1013,7 @@ export function ProcurementWorkflow({
         indentSize: cleanSize && cleanSize !== "—" ? cleanSize : undefined,
         uom: cleanUom && cleanUom !== "—" ? cleanUom : undefined,
         rate: parsedRate,
+        gstPercent: normalizeGstPercent(row.gstPercent),
       });
     }
 
@@ -718,7 +1058,7 @@ export function ProcurementWorkflow({
     }
 
     if (order.status === "Sent to Vendor") {
-      toast.success(`Purchase Request (PI) PDF downloaded for ${order.poNumber}.`);
+      toast.success(`Purchase Order (PO) PDF downloaded for ${order.poNumber}.`);
       return;
     }
 
@@ -740,10 +1080,11 @@ export function ProcurementWorkflow({
       (i) => i.name.toLowerCase() === trimmedItemSearch.toLowerCase(),
     );
     const isEditing = Boolean(editingOrderId);
+    const draftTotals = calculatePurchaseOrderTotals(indentRows);
 
     return (
       <div className="space-y-6">
-        <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
           <div className="space-y-2">
             <Button
               type="button"
@@ -759,34 +1100,32 @@ export function ProcurementWorkflow({
             </Button>
             <div>
               <p className="text-sm font-medium text-muted-foreground">
-                Workspace / Procurement / Purchase Request (PI)
+                Workspace / Procurement / Purchase Order (PO)
               </p>
               <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
-                {isEditing
-                  ? `Edit Purchase Request (${indentNumber})`
-                  : "Create New Purchase Request"}
+                {isEditing ? `Edit Purchase Order (${indentNumber})` : "Create New Purchase Order"}
               </h1>
               <p className="mt-1.5 text-sm text-muted-foreground">
                 {isEditing
-                  ? "Update vendor, date, line items, or quantities while this Purchase Request is Pending Approval."
-                  : "Create a Purchase Request (PI) for your vendor. Once approved, line items and quantities are locked."}
+                  ? "Update vendor, date, line items, GST, or quantities while this Purchase Order is Pending Approval."
+                  : "Create a Purchase Order (PO) with item rates and GST slabs."}
               </p>
             </div>
           </div>
         </header>
 
         <form onSubmit={submitIndentForm} className="space-y-6">
-          {/* Section 1: Purchase Request (PI) & Vendor Details */}
+          {/* Section 1: Purchase Order (PO) & Vendor Details */}
           <section
-            aria-label="Purchase Request details"
+            aria-label="Purchase Order details"
             className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5"
           >
             <div>
               <h2 className="text-base font-semibold text-foreground">
-                1. Purchase Request (PI) & Vendor Details
+                1. Purchase Order (PO) & Vendor Details
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                PI number is generated automatically. Search and select a vendor from your contacts.
+                PO number is generated automatically. Search and select a vendor from your contacts.
               </p>
             </div>
 
@@ -794,7 +1133,7 @@ export function ProcurementWorkflow({
               <div className="space-y-1.5 md:col-span-3">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="indent-number" className="text-sm font-medium text-foreground">
-                    PI Number
+                    PO Number
                   </label>
                   <span className="text-[11px] font-medium text-muted-foreground">
                     Auto-generated
@@ -915,7 +1254,7 @@ export function ProcurementWorkflow({
 
               <div className="space-y-1.5 md:col-span-3">
                 <label htmlFor="indent-date" className="text-sm font-medium text-foreground">
-                  Purchase Request Date
+                  Purchase Order Date
                 </label>
                 <Input
                   id="indent-date"
@@ -931,7 +1270,7 @@ export function ProcurementWorkflow({
 
           {/* Section 2: Simplified Item Selection */}
           <section
-            aria-label="Purchase Request items"
+            aria-label="Purchase Order items"
             className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1064,7 +1403,7 @@ export function ProcurementWorkflow({
                     <div className="px-4 py-8 text-center space-y-1">
                       <p className="text-sm font-medium text-foreground">No items in Masters yet</p>
                       <p className="text-xs text-muted-foreground">
-                        Type an item name above to add it directly to this Purchase Request.
+                        Type an item name above to add it directly to this Purchase Order.
                       </p>
                     </div>
                   )}
@@ -1092,13 +1431,16 @@ export function ProcurementWorkflow({
                 <table className="w-full text-left text-sm">
                   <thead className="bg-muted/40 border-b border-border text-xs text-muted-foreground">
                     <tr>
-                      <th className="py-3 pl-4 pr-2 font-medium w-10">#</th>
-                      <th className="py-3 px-3 font-medium min-w-[200px]">Item Description</th>
-                      <th className="py-3 px-3 font-medium w-36">Size / Unit</th>
-                      <th className="py-3 px-3 font-medium w-36">Rate</th>
-                      <th className="py-3 px-3 font-medium w-36">Unit/UOM</th>
-                      <th className="py-3 px-3 font-medium w-44">Quantity</th>
-                      <th className="py-3 pl-2 pr-4 font-medium w-14 text-right">Remove</th>
+                      <th className="py-3 pl-3 pr-1.5 font-medium w-8">#</th>
+                      <th className="py-3 px-2 font-medium min-w-[190px]">
+                        Item Description / Size
+                      </th>
+                      <th className="py-3 px-2 font-medium w-24">Rate</th>
+                      <th className="py-3 px-2 font-medium w-24">GST</th>
+                      <th className="py-3 px-2 font-medium w-24">Unit/UOM</th>
+                      <th className="py-3 px-2 font-medium w-20">Quantity</th>
+                      <th className="py-3 px-2 font-medium w-28 text-right">Amount</th>
+                      <th className="py-3 pl-1.5 pr-3 font-medium w-12 text-right">Remove</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-background">
@@ -1115,28 +1457,150 @@ export function ProcurementWorkflow({
                         !availableUomNames.some(
                           (u) => u.toLowerCase() === row.uom.trim().toLowerCase(),
                         );
+                      const lineAmounts = calculatePurchaseLineAmounts({
+                        qty: row.indentQty,
+                        rate: row.rate,
+                        gstPercent: row.gstPercent,
+                      });
 
                       return (
                         <tr key={row.id}>
-                          <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground tabular-nums">
+                          <td className="py-3 pl-3 pr-1.5 font-mono text-xs text-muted-foreground tabular-nums">
                             {idx + 1}
                           </td>
-                          <td className="py-3 px-3">
-                            <div className="space-y-0.5">
-                              <p className="font-semibold text-foreground text-sm">
-                                {row.itemName}
-                              </p>
-                              {row.code && (
-                                <p className="font-mono text-xs text-muted-foreground">
-                                  Code: {row.code}
-                                </p>
-                              )}
-                            </div>
+                          <td className="py-3 px-2">
+                            <Popover
+                              open={openRowItemPopoverId === row.id}
+                              onOpenChange={(open) => {
+                                if (open) {
+                                  setRowItemSearch("");
+                                  setOpenRowItemPopoverId(row.id);
+                                } else {
+                                  setOpenRowItemPopoverId((prev) =>
+                                    prev === row.id ? null : prev,
+                                  );
+                                  setRowItemSearch("");
+                                }
+                              }}
+                            >
+                              <PopoverTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  role="combobox"
+                                  aria-expanded={openRowItemPopoverId === row.id}
+                                  aria-label={`Change item ${idx + 1}: ${row.itemName}`}
+                                  className="h-auto min-h-11 w-full max-w-[270px] justify-between gap-1.5 bg-background px-2.5 py-2 text-left font-normal cursor-pointer"
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <p className="truncate font-semibold text-foreground text-sm">
+                                      {row.itemName}
+                                    </p>
+                                    {(row.code || (row.indentSize && row.indentSize !== "—")) && (
+                                      <p className="truncate font-mono text-xs text-muted-foreground">
+                                        {row.code ? `Code: ${row.code}` : ""}
+                                        {row.indentSize && row.indentSize !== "—"
+                                          ? `${row.code ? " · " : ""}Size: ${row.indentSize}`
+                                          : ""}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <ChevronsUpDown
+                                    className="size-4 shrink-0 text-muted-foreground"
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent
+                                align="start"
+                                className="w-(--radix-popover-trigger-width) min-w-[320px] p-0"
+                              >
+                                <Command shouldFilter={false}>
+                                  <CommandInput
+                                    value={rowItemSearch}
+                                    onValueChange={setRowItemSearch}
+                                    placeholder="Search item by name, code, or size..."
+                                  />
+                                  <CommandList>
+                                    {filteredRowMasterItems.length === 0 &&
+                                      !rowItemSearch.trim() && (
+                                        <CommandEmpty>No items in Masters yet.</CommandEmpty>
+                                      )}
+                                    {filteredRowMasterItems.length > 0 && (
+                                      <CommandGroup heading="Select Item">
+                                        {filteredRowMasterItems.map((item) => {
+                                          const isSelected =
+                                            row.masterId === item.id ||
+                                            (Boolean(item.code) && row.code === item.code);
+                                          const sizeOrUom = [item.size, item.uom]
+                                            .filter(Boolean)
+                                            .join(" · ");
+                                          return (
+                                            <CommandItem
+                                              key={item.id}
+                                              value={`${item.id}-${item.code}-${item.name}`}
+                                              onSelect={() =>
+                                                replaceRowWithMasterItem(row.id, item)
+                                              }
+                                              className="flex items-center justify-between gap-2 py-2 cursor-pointer"
+                                            >
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <Check
+                                                  className={`size-4 shrink-0 ${
+                                                    isSelected
+                                                      ? "opacity-100 text-primary"
+                                                      : "opacity-0"
+                                                  }`}
+                                                  aria-hidden="true"
+                                                />
+                                                <div className="min-w-0">
+                                                  <p className="truncate font-medium text-foreground text-sm">
+                                                    {item.name}
+                                                  </p>
+                                                  <p className="truncate font-mono text-xs text-muted-foreground">
+                                                    {item.code}
+                                                    {sizeOrUom ? ` · ${sizeOrUom}` : ""}
+                                                  </p>
+                                                </div>
+                                              </div>
+                                              {item.rate !== undefined && (
+                                                <span className="font-mono text-xs text-muted-foreground shrink-0 tabular-nums">
+                                                  ₹{item.rate}
+                                                </span>
+                                              )}
+                                            </CommandItem>
+                                          );
+                                        })}
+                                      </CommandGroup>
+                                    )}
+                                    {rowItemSearch.trim() &&
+                                      !itemOptions.some(
+                                        (i) =>
+                                          i.name.toLowerCase() ===
+                                          rowItemSearch.trim().toLowerCase(),
+                                      ) && (
+                                        <CommandGroup heading="Custom Item">
+                                          <CommandItem
+                                            value={`custom-${rowItemSearch.trim()}`}
+                                            onSelect={() =>
+                                              replaceRowWithCustomName(row.id, rowItemSearch)
+                                            }
+                                            className="py-2 cursor-pointer"
+                                          >
+                                            <Plus
+                                              className="size-4 text-primary"
+                                              aria-hidden="true"
+                                            />
+                                            <span>Use &ldquo;{rowItemSearch.trim()}&rdquo;</span>
+                                          </CommandItem>
+                                        </CommandGroup>
+                                      )}
+                                  </CommandList>
+                                </Command>
+                              </PopoverContent>
+                            </Popover>
                           </td>
-                          <td className="py-3 px-3 text-sm text-foreground">
-                            {row.indentSize && row.indentSize !== "—" ? row.indentSize : "—"}
-                          </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2">
                             <Popover
                               open={openRateHistoryRowId === row.id}
                               onOpenChange={(open) => {
@@ -1149,7 +1613,7 @@ export function ProcurementWorkflow({
                             >
                               <PopoverAnchor asChild>
                                 <div className="relative" data-rate-row-id={row.id}>
-                                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
+                                  <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
                                     ₹
                                   </span>
                                   <Input
@@ -1174,7 +1638,7 @@ export function ProcurementWorkflow({
                                         ),
                                       )
                                     }
-                                    className="h-9 w-28 pl-6 pr-2 bg-background font-mono text-right tabular-nums cursor-pointer"
+                                    className="h-9 w-24 pl-5 pr-2 bg-background font-mono text-right tabular-nums cursor-pointer"
                                   />
                                 </div>
                               </PopoverAnchor>
@@ -1292,7 +1756,40 @@ export function ProcurementWorkflow({
                               </PopoverContent>
                             </Popover>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2">
+                            <Select
+                              value={String(normalizeGstPercent(row.gstPercent))}
+                              onValueChange={(value) =>
+                                setIndentRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id ? { ...r, gstPercent: value } : r,
+                                  ),
+                                )
+                              }
+                            >
+                              <SelectTrigger
+                                aria-label={`Item ${idx + 1} GST rate`}
+                                className="h-9 w-[88px] bg-background text-xs font-mono font-medium cursor-pointer"
+                              >
+                                <SelectValue placeholder="0%" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {!GST_RATE_OPTIONS.some(
+                                  (slab) => slab === normalizeGstPercent(row.gstPercent),
+                                ) && (
+                                  <SelectItem value={String(normalizeGstPercent(row.gstPercent))}>
+                                    {normalizeGstPercent(row.gstPercent)}%
+                                  </SelectItem>
+                                )}
+                                {GST_RATE_OPTIONS.map((slab) => (
+                                  <SelectItem key={slab} value={String(slab)}>
+                                    {slab}% GST
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </td>
+                          <td className="py-3 px-2">
                             <Select
                               value={row.uom && row.uom !== "—" ? row.uom : "__NONE__"}
                               onValueChange={(value) =>
@@ -1307,7 +1804,7 @@ export function ProcurementWorkflow({
                             >
                               <SelectTrigger
                                 aria-label={`Item ${idx + 1} unit of measurement`}
-                                className="h-9 w-32 bg-background text-xs font-medium cursor-pointer"
+                                className="h-9 w-[92px] bg-background text-xs font-medium cursor-pointer"
                               >
                                 <SelectValue placeholder="Select UOM" />
                               </SelectTrigger>
@@ -1324,18 +1821,8 @@ export function ProcurementWorkflow({
                               </SelectContent>
                             </Select>
                           </td>
-                          <td className="py-3 px-3">
+                          <td className="py-3 px-2">
                             <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                aria-label={`Decrease quantity for item ${idx + 1}`}
-                                onClick={() => adjustRowQty(row.id, -1)}
-                                className="size-9 shrink-0 cursor-pointer"
-                              >
-                                <Minus className="size-3.5" aria-hidden="true" />
-                              </Button>
                               <Input
                                 aria-label={`Item ${idx + 1} quantity`}
                                 type="number"
@@ -1349,22 +1836,22 @@ export function ProcurementWorkflow({
                                     ),
                                   )
                                 }
-                                className="h-9 w-20 text-center bg-background font-mono tabular-nums"
+                                className="h-9 w-[72px] text-center bg-background font-mono tabular-nums"
                                 required
                               />
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                aria-label={`Increase quantity for item ${idx + 1}`}
-                                onClick={() => adjustRowQty(row.id, 1)}
-                                className="size-9 shrink-0 cursor-pointer"
-                              >
-                                <Plus className="size-3.5" aria-hidden="true" />
-                              </Button>
                             </div>
                           </td>
-                          <td className="py-3 pl-2 pr-4 text-right">
+                          <td className="py-3 px-2 text-right whitespace-nowrap">
+                            <p className="font-mono text-sm font-semibold tabular-nums text-foreground">
+                              {formatInr(lineAmounts.lineTotal)}
+                            </p>
+                            <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                              {lineAmounts.gstPercent > 0
+                                ? `Base ${formatInr(lineAmounts.baseAmount)} + ${formatInr(lineAmounts.gstAmount)}`
+                                : `Base ${formatInr(lineAmounts.baseAmount)}`}
+                            </p>
+                          </td>
+                          <td className="py-3 pl-1.5 pr-3 text-right">
                             <Button
                               type="button"
                               variant="ghost"
@@ -1372,9 +1859,10 @@ export function ProcurementWorkflow({
                               aria-label={`Remove item ${idx + 1}`}
                               onClick={() => {
                                 setOpenRateHistoryRowId((prev) => (prev === row.id ? null : prev));
+                                setOpenRowItemPopoverId((prev) => (prev === row.id ? null : prev));
                                 setIndentRows((rows) => rows.filter((r) => r.id !== row.id));
                               }}
-                              className="size-9 text-muted-foreground hover:text-destructive cursor-pointer"
+                              className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
                             >
                               <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
@@ -1384,6 +1872,41 @@ export function ProcurementWorkflow({
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {indentRows.length > 0 && (
+              <div className="rounded-lg border border-border bg-muted/25 px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>
+                    Items:{" "}
+                    <strong className="font-mono text-foreground">{indentRows.length}</strong>
+                  </span>
+                  <span>
+                    Total Qty:{" "}
+                    <strong className="font-mono text-foreground">{draftTotals.totalQty}</strong>
+                  </span>
+                  <span>
+                    Subtotal:{" "}
+                    <strong className="font-mono text-foreground">
+                      {formatInr(draftTotals.subtotal)}
+                    </strong>
+                  </span>
+                  <span>
+                    Total GST:{" "}
+                    <strong className="font-mono text-foreground">
+                      {formatInr(draftTotals.gstAmount)}
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                  <div className="text-right">
+                    <span className="text-xs text-muted-foreground mr-2">PO Grand Total:</span>
+                    <span className="font-mono text-base font-bold text-primary tabular-nums">
+                      {formatInr(draftTotals.grandTotal)}
+                    </span>
+                  </div>
+                </div>
               </div>
             )}
           </section>
@@ -1406,10 +1929,12 @@ export function ProcurementWorkflow({
               className="h-11 px-7 text-sm font-semibold cursor-pointer"
             >
               <Check className="size-4" aria-hidden="true" />
-              {isSaving ? "Saving..." : isEditing ? "Save Changes" : "Create Purchase Request"}
+              {isSaving ? "Saving..." : isEditing ? "Save Changes" : "Create Purchase Order"}
             </Button>
           </div>
         </form>
+
+        <PurchaseOrderFormatDialog order={poPreviewOrder} onClose={() => setPoPreviewOrder(null)} />
       </div>
     );
   }
@@ -1421,11 +1946,11 @@ export function ProcurementWorkflow({
         <div>
           <p className="text-sm font-medium text-muted-foreground">Workspace / Procurement</p>
           <h1 className="mt-2 text-3xl font-semibold leading-tight text-foreground">
-            Purchase Request
+            Purchase Order
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Create a Purchase Request (PI) with your required items and click &ldquo;Send to
-            Vendor&rdquo; to immediately generate its PDF printout.
+            Create a Purchase Order (PO) with your required items, approve it to unlock PDF
+            download, and send it to the vendor.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1446,14 +1971,14 @@ export function ProcurementWorkflow({
             className="h-12 px-6 text-base font-semibold whitespace-nowrap cursor-pointer"
           >
             <Plus aria-hidden="true" className="size-5" />
-            Create New Purchase Request
+            Create New Purchase Order
           </Button>
         </div>
       </header>
 
       {/* Simple Status Filter + Search */}
       <section
-        aria-label="Purchase Request filters"
+        aria-label="Purchase Order filters"
         className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -1461,7 +1986,7 @@ export function ProcurementWorkflow({
             [
               {
                 value: "Purchase Request Created" as StatusFilter,
-                label: `PI Create (${counts.created})`,
+                label: `PO Create (${counts.created})`,
               },
               {
                 value: "Approved" as StatusFilter,
@@ -1473,7 +1998,7 @@ export function ProcurementWorkflow({
               },
               {
                 value: "All" as StatusFilter,
-                label: `All Purchase Requests (${purchaseOrders.length})`,
+                label: `All Purchase Orders (${purchaseOrders.length})`,
               },
               {
                 value: "Completed / Fully Received" as StatusFilter,
@@ -1502,23 +2027,21 @@ export function ProcurementWorkflow({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by PI no, vendor, or item..."
+            placeholder="Search by PO no, vendor, or item..."
             className="h-10 pl-10 text-sm"
           />
         </div>
       </section>
 
-      {/* Purchase Requests List */}
-      <section aria-label="Purchase Requests list" className="space-y-2.5">
+      {/* Purchase Orders List */}
+      <section aria-label="Purchase Orders list" className="space-y-2.5">
         {filteredOrders.map((order) => {
           const meta = STATUS_META[order.status];
           const lockState = getPurchaseRequestLockState(order, goodsReceipts, saleOrders);
           const isSendingThis = sendingOrderId === order.id;
           const isExpanded = expandedOrderIds.has(order.id);
-          const totalQty = order.items.reduce(
-            (sum, item) => sum + (item.indentQty ?? item.expectedQty ?? 0),
-            0,
-          );
+          const orderTotals = calculatePurchaseOrderTotals(order.items);
+          const totalQty = orderTotals.totalQty;
 
           return (
             <article
@@ -1539,7 +2062,7 @@ export function ProcurementWorkflow({
                   <span
                     className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold shrink-0 ${meta.badgeClass}`}
                   >
-                    {order.status}
+                    {getProcurementStatusLabel(order.status)}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 ${
@@ -1556,13 +2079,29 @@ export function ProcurementWorkflow({
                     )}
                     {lockState.badgeLabel}
                   </span>
+                  {orderTotals.grandTotal > 0 && (
+                    <span className="font-mono text-xs font-semibold text-foreground shrink-0 tabular-nums">
+                      {formatInr(orderTotals.grandTotal)}
+                    </span>
+                  )}
                   <span className="text-xs text-muted-foreground hidden lg:inline">
                     {order.date}
                   </span>
                 </div>
 
-                {/* Right group: Edit / Lock + Approve / Send to Vendor + Reopen + See more */}
+                {/* Right group: PO View + Edit / Lock + Approve / Download PO / Send to Vendor + Reopen + See more */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPoPreviewOrder(order)}
+                    aria-label={`Open PO Format View for ${order.poNumber}`}
+                    className="h-8 px-2.5 text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Eye className="size-3.5" aria-hidden="true" />
+                    PO View
+                  </Button>
                   {lockState.isEditable ? (
                     <Button
                       type="button"
@@ -1570,11 +2109,11 @@ export function ProcurementWorkflow({
                       size="sm"
                       disabled={isSaving}
                       onClick={() => openEditIndentPage(order)}
-                      aria-label={`Edit PR ${order.poNumber}`}
+                      aria-label={`Edit PO ${order.poNumber}`}
                       className="h-8 px-2.5 text-xs font-medium cursor-pointer flex items-center gap-1.5"
                     >
                       <Pencil className="size-3.5" aria-hidden="true" />
-                      Edit PR
+                      Edit PO
                     </Button>
                   ) : (
                     <Button
@@ -1604,6 +2143,31 @@ export function ProcurementWorkflow({
                     </Button>
                   )}
 
+                  {canDownloadPurchaseOrderPdf(order.status) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        try {
+                          generatePurchaseRequestPdf(order);
+                          toast.success(
+                            `Purchase Order (PO) PDF downloaded for ${order.poNumber}.`,
+                          );
+                        } catch (error) {
+                          const message =
+                            error instanceof Error ? error.message : "Could not generate PDF.";
+                          toast.error(`PDF generation failed: ${message}`);
+                        }
+                      }}
+                      aria-label={`Download PO PDF for ${order.poNumber}`}
+                      className="h-8 px-3 text-xs font-semibold whitespace-nowrap cursor-pointer border-emerald-600/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <FileDown className="size-3.5" aria-hidden="true" />
+                      Download PO
+                    </Button>
+                  )}
+
                   {(order.status === "Approved" || order.status === "Sent to Vendor") && (
                     <Button
                       type="button"
@@ -1629,7 +2193,7 @@ export function ProcurementWorkflow({
                         setReopenTargetOrder(order);
                       }}
                       aria-label={`Reopen ${order.poNumber}`}
-                      title="Reopen approved PR for editing (Authorized Role)"
+                      title="Reopen approved PO for editing (Authorized Role)"
                       className="h-8 px-2.5 text-xs font-medium text-amber-800 border-amber-300 bg-amber-50/70 hover:bg-amber-100 cursor-pointer flex items-center gap-1"
                     >
                       <RotateCcw className="size-3" aria-hidden="true" />
@@ -1675,12 +2239,19 @@ export function ProcurementWorkflow({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span className="font-semibold text-foreground">
                       Itemized Items ({order.items.length}{" "}
                       {order.items.length === 1 ? "item" : "items"})
                     </span>
-                    <span className="font-mono font-medium">Total Qty: {totalQty}</span>
+                    <div className="flex flex-wrap items-center gap-3 font-mono font-medium">
+                      <span>Total Qty: {totalQty}</span>
+                      <span>Subtotal: {formatInr(orderTotals.subtotal)}</span>
+                      <span>GST: {formatInr(orderTotals.gstAmount)}</span>
+                      <span className="font-bold text-primary">
+                        Grand Total: {formatInr(orderTotals.grandTotal)}
+                      </span>
+                    </div>
                   </div>
                   <div className="overflow-x-auto rounded-md border border-border bg-card">
                     <table className="w-full text-left text-xs sm:text-sm">
@@ -1689,10 +2260,12 @@ export function ProcurementWorkflow({
                           <th className="py-2.5 pl-3 pr-2 w-10">#</th>
                           <th className="py-2.5 px-3">Item</th>
                           <th className="py-2.5 px-3 w-28">Code</th>
-                          <th className="py-2.5 px-3 w-36">Size / Unit</th>
+                          <th className="py-2.5 px-3 w-32">Size / Unit</th>
                           <th className="py-2.5 px-3 text-right w-24">Rate</th>
-                          <th className="py-2.5 px-3 w-28">Unit/UOM</th>
-                          <th className="py-2.5 pl-3 pr-4 text-right w-24">Quantity</th>
+                          <th className="py-2.5 px-3 text-right w-20">GST</th>
+                          <th className="py-2.5 px-3 w-24">Unit/UOM</th>
+                          <th className="py-2.5 px-3 text-right w-20">Quantity</th>
+                          <th className="py-2.5 pl-3 pr-4 text-right w-28">Amount</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
@@ -1700,6 +2273,11 @@ export function ProcurementWorkflow({
                           const qty = item.indentQty ?? item.expectedQty;
                           const sizeText = item.indentSize || "—";
                           const uomText = item.uom || "—";
+                          const calc = calculatePurchaseLineAmounts({
+                            qty,
+                            rate: item.rate ?? 0,
+                            gstPercent: item.gstPercent ?? 0,
+                          });
                           return (
                             <tr key={item.id} className="text-xs">
                               <td className="py-2.5 pl-3 pr-2 font-mono text-muted-foreground tabular-nums">
@@ -1714,12 +2292,18 @@ export function ProcurementWorkflow({
                               <td className="py-2.5 px-3 text-muted-foreground">{sizeText}</td>
                               <td className="py-2.5 px-3 text-right font-mono tabular-nums text-foreground">
                                 {item.rate !== undefined && Number.isFinite(item.rate)
-                                  ? `₹${item.rate.toFixed(2)}`
+                                  ? formatInr(item.rate)
                                   : "—"}
                               </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                                {calc.gstPercent}%
+                              </td>
                               <td className="py-2.5 px-3 text-muted-foreground">{uomText}</td>
-                              <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums text-foreground">
+                              <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-foreground">
                                 {qty}
+                              </td>
+                              <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums text-foreground">
+                                {formatInr(calc.lineTotal)}
                               </td>
                             </tr>
                           );
@@ -1742,14 +2326,14 @@ export function ProcurementWorkflow({
             <div className="space-y-1">
               <p className="text-base font-semibold text-foreground">
                 {purchaseOrders.length === 0
-                  ? "No Purchase Requests created yet"
+                  ? "No Purchase Orders created yet"
                   : statusFilter === "Purchase Request Created" && !searchQuery.trim()
-                    ? "No pending Purchase Requests in PI Create"
-                    : "No matching Purchase Requests"}
+                    ? "No pending Purchase Orders in PO Create"
+                    : "No matching Purchase Orders"}
               </p>
               <p className="text-sm text-muted-foreground">
-                Create a Purchase Request (PI) with your required items and send its PDF directly to
-                the vendor.
+                Create a Purchase Order (PO) with your required items and approve it to download its
+                PDF or send to the vendor.
               </p>
             </div>
             <Button
@@ -1759,14 +2343,14 @@ export function ProcurementWorkflow({
             >
               <Plus aria-hidden="true" className="size-4" />
               {purchaseOrders.length === 0
-                ? "Create First Purchase Request"
-                : "Create New Purchase Request"}
+                ? "Create First Purchase Order"
+                : "Create New Purchase Order"}
             </Button>
           </div>
         )}
       </section>
 
-      {/* Authorized Role Confirmation Dialog to Reopen an Approved PR */}
+      {/* Authorized Role Confirmation Dialog to Reopen an Approved PO */}
       <Dialog
         open={Boolean(reopenTargetOrder)}
         onOpenChange={(open) => {
@@ -1778,11 +2362,11 @@ export function ProcurementWorkflow({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Reopen Approved Purchase Request</DialogTitle>
+            <DialogTitle>Reopen Approved Purchase Order</DialogTitle>
             <DialogDescription>
               Reopening{" "}
               <strong className="font-mono text-foreground">{reopenTargetOrder?.poNumber}</strong>{" "}
-              returns its status to <strong>Purchase Request Created (Pending Approval)</strong> so
+              returns its status to <strong>Purchase Order Created (Pending Approval)</strong> so
               line items and quantities can be edited again.
             </DialogDescription>
           </DialogHeader>
@@ -1800,7 +2384,7 @@ export function ProcurementWorkflow({
               />
               <span className="text-foreground leading-snug">
                 I confirm I am acting as an authorized Procurement Manager / Admin to unlock and
-                reopen this Purchase Request.
+                reopen this Purchase Order.
               </span>
             </label>
           </div>
@@ -1831,11 +2415,13 @@ export function ProcurementWorkflow({
               className="cursor-pointer"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
-              {isSaving ? "Reopening..." : "Confirm & Reopen PR"}
+              {isSaving ? "Reopening..." : "Confirm & Reopen PO"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PurchaseOrderFormatDialog order={poPreviewOrder} onClose={() => setPoPreviewOrder(null)} />
     </div>
   );
 }

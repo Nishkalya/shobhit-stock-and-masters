@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canDownloadPurchaseOrderPdf,
+  getProcurementStatusLabel,
   getPurchaseRequestLockState,
   validatePurchaseRequestEditMutation,
   validatePurchaseRequestReopen,
@@ -117,4 +119,22 @@ test("Reopen requires authorized role and succeeds when Approved with no downstr
     authorizedByRole: true,
   });
   assert.equal(authorized.allowed, true);
+});
+
+test("getProcurementStatusLabel maps Purchase Request Created to Purchase Order Created", () => {
+  assert.equal(getProcurementStatusLabel("Purchase Request Created"), "Purchase Order Created");
+  assert.equal(getProcurementStatusLabel("Purchase Order Created"), "Purchase Order Created");
+  assert.equal(getProcurementStatusLabel("Approved"), "Approved");
+  assert.equal(getProcurementStatusLabel("Sent to Vendor"), "Sent to Vendor");
+  assert.equal(
+    getProcurementStatusLabel("Completed / Fully Received"),
+    "Completed / Fully Received",
+  );
+});
+
+test("canDownloadPurchaseOrderPdf is false before approval and true once Approved", () => {
+  assert.equal(canDownloadPurchaseOrderPdf("Purchase Request Created"), false);
+  assert.equal(canDownloadPurchaseOrderPdf("Approved"), true);
+  assert.equal(canDownloadPurchaseOrderPdf("Sent to Vendor"), true);
+  assert.equal(canDownloadPurchaseOrderPdf("Completed / Fully Received"), true);
 });

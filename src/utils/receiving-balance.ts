@@ -25,6 +25,7 @@ export type PurchaseOrderItemLike = {
   indentSize?: string | undefined;
   uom?: string | undefined;
   rate?: number | undefined;
+  gstPercent?: number | undefined;
 };
 
 export type PurchaseOrderLike = {

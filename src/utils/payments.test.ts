@@ -178,7 +178,10 @@ test("buildVendorPaymentRows includes only sent vendor bills and direct vendor e
   const rows = buildVendorPaymentRows(sampleReceipts, directPayments);
   assert.equal(rows.length, 2);
   assert.equal(rows[0]!.docNumber, "VP-001");
+  assert.equal(rows[0]!.taxPercent, 0);
   assert.equal(rows[1]!.docNumber, "BILL-001");
+  assert.equal(rows[1]!.taxPercent, 18);
+  assert.equal(rows[1]!.taxAmount, 900);
   assert.equal(rows[1]!.balanceDue, 3900);
 });
 
@@ -188,6 +191,7 @@ test("buildSalesInvoicePaymentRows builds receivable rows from SOs and direct sa
   assert.equal(rows.length, 3);
   assert.equal(rows[0]!.docNumber, "SR-001");
   assert.equal(rows[1]!.docNumber, "INV-102");
+  assert.equal(rows[1]!.taxPercent, 0);
   assert.equal(rows[1]!.balanceDue, 0);
   assert.equal(rows[2]!.docNumber, "INV-101");
   assert.equal(rows[2]!.balanceDue, 4000);
@@ -220,6 +224,8 @@ test("buildMixedPaymentLedger merges and filters Vendor + Sales payments accurat
   });
   assert.equal(searchFiltered.length, 1);
   assert.equal(searchFiltered[0]!.docNumber, "BILL-001");
+  assert.equal(searchFiltered[0]!.taxPercent, 18);
+  assert.equal(searchFiltered[0]!.taxAmount, 900);
 
   const dateFiltered = buildMixedPaymentLedger(vendorRows, salesRows, {
     fromDate: "2026-11-16",

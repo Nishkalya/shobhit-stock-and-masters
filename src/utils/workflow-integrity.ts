@@ -16,9 +16,9 @@ export type SendBillEligibilityResult = {
 };
 
 /**
- * Validates transactional state transitions for Purchase Requests (PI).
+ * Validates transactional state transitions for Purchase Orders (PO).
  * Enforces the strict workflow progression:
- * Purchase Request Created -> Approved -> Sent to Vendor -> Completed / Fully Received.
+ * Purchase Order Created -> Approved -> Sent to Vendor -> Completed / Fully Received.
  * Prevents skipping steps (e.g. sending unapproved orders or receiving unapproved/unsent orders).
  */
 export function validatePIStatusTransition(
@@ -29,7 +29,7 @@ export function validatePIStatusTransition(
     return { allowed: true };
   }
 
-  // From Purchase Request Created
+  // From Purchase Order Created
   if (currentStatus === "Purchase Request Created") {
     if (nextStatus === "Approved") {
       return { allowed: true };
@@ -37,15 +37,14 @@ export function validatePIStatusTransition(
     if (nextStatus === "Sent to Vendor") {
       return {
         allowed: false,
-        error:
-          "Workflow bypass blocked: Purchase Request must be Approved before sending to vendor.",
+        error: "Workflow bypass blocked: Purchase Order must be Approved before sending to vendor.",
       };
     }
     if (nextStatus === "Completed / Fully Received") {
       return {
         allowed: false,
         error:
-          "Workflow bypass blocked: Purchase Request must be approved and sent to vendor before receiving.",
+          "Workflow bypass blocked: Purchase Order must be approved and sent to vendor before receiving.",
       };
     }
   }
@@ -93,7 +92,7 @@ export function validatePIStatusTransition(
     }
     return {
       allowed: false,
-      error: `Cannot change status of a completed Purchase Request to ${nextStatus}.`,
+      error: `Cannot change status of a completed Purchase Order to ${nextStatus}.`,
     };
   }
 
@@ -104,8 +103,8 @@ export function validatePIStatusTransition(
 }
 
 /**
- * Validates whether the specified Purchase Request(s) can be received in a Goods Receipt (GRN).
- * Strictly requires that any linked PI has been sent to the vendor ("Sent to Vendor").
+ * Validates whether the specified Purchase Order(s) can be received in a Goods Receipt (GRN).
+ * Strictly requires that any linked PO has been sent to the vendor ("Sent to Vendor").
  */
 export function validateGRNReceiptEligibility(
   poNumbers: string[],
@@ -127,35 +126,35 @@ export function validateGRNReceiptEligibility(
     if (!matchedPO) {
       return {
         allowed: false,
-        error: `Purchase Request ${poNum} was not found in the system.`,
+        error: `Purchase Order ${poNum} was not found in the system.`,
       };
     }
 
     if (matchedPO.status === "Purchase Request Created") {
       return {
         allowed: false,
-        error: `Purchase Request ${poNum} is still pending approval and cannot be received into goods receipt.`,
+        error: `Purchase Order ${poNum} is still pending approval and cannot be received into goods receipt.`,
       };
     }
 
     if (matchedPO.status === "Approved") {
       return {
         allowed: false,
-        error: `Purchase Request ${poNum} has not been sent to the vendor yet. Send to vendor first before receiving.`,
+        error: `Purchase Order ${poNum} has not been sent to the vendor yet. Send to vendor first before receiving.`,
       };
     }
 
     if (matchedPO.status === "Completed / Fully Received") {
       return {
         allowed: false,
-        error: `Purchase Request ${poNum} is already Completed / Fully Received.`,
+        error: `Purchase Order ${poNum} is already Completed / Fully Received.`,
       };
     }
 
     if (matchedPO.status !== "Sent to Vendor") {
       return {
         allowed: false,
-        error: `Purchase Request ${poNum} is not in 'Sent to Vendor' status (current status: ${matchedPO.status}).`,
+        error: `Purchase Order ${poNum} is not in 'Sent to Vendor' status (current status: ${matchedPO.status}).`,
       };
     }
   }

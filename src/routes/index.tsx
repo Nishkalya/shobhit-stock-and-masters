@@ -51,6 +51,7 @@ import {
   type DirectPaymentEntry,
 } from "@/utils/payments";
 import {
+  getProcurementStatusLabel,
   validatePurchaseRequestEditMutation,
   validatePurchaseRequestReopen,
 } from "@/utils/procurement-lock";
@@ -153,7 +154,7 @@ type StockMovement = {
 const navigation = [
   { id: "masters", label: "Master Creation", icon: Database },
   { id: "inventory", label: "Inventory", icon: Boxes },
-  { id: "procurement", label: "Purchase Requests (PI)", icon: ClipboardCheck },
+  { id: "procurement", label: "Purchase Orders (PO)", icon: ClipboardCheck },
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
   { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
   { id: "vendor-bills", label: "Vendor Bills & Payments", icon: IndianRupee },
@@ -376,7 +377,7 @@ function ErpApplication() {
   const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
   const [focusedVendorBillReceiptId, setFocusedVendorBillReceiptId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
-  const [masterCategoryTab, setMasterCategoryTab] = useState<MasterCategory>("Items");
+  const [masterCategoryTab, setMasterCategoryTab] = useState<"All" | MasterCategory>("All");
   const [masterStatusFilter, setMasterStatusFilter] = useState<
     "All" | RecordStatus | "Base Units" | PartyType
   >("All");
@@ -429,13 +430,27 @@ function ErpApplication() {
   const [selectedKundliItemCode, setSelectedKundliItemCode] = useState<string | null>(null);
   const [screenSearch, setScreenSearch] = useState("");
 
+  function dedupeMasterOptionsByName(records: MasterRecord[]): MasterRecord[] {
+    const seen = new Set<string>();
+    const unique: MasterRecord[] = [];
+    for (const record of records) {
+      const cleanName = record.name.trim();
+      const normalized = cleanName.toLowerCase();
+      if (!cleanName || seen.has(normalized)) continue;
+      seen.add(normalized);
+      unique.push(cleanName === record.name ? record : { ...record, name: cleanName });
+    }
+    return unique;
+  }
+
   const activeCategoryRecords = masterRecords.filter(
     (r) => r.category === "Category" && r.status === "Active",
   );
-  const categoryMasterOptions =
+  const categoryMasterOptions = dedupeMasterOptionsByName(
     activeCategoryRecords.length > 0
       ? activeCategoryRecords
-      : masterRecords.filter((r) => r.category === "Category");
+      : masterRecords.filter((r) => r.category === "Category"),
+  );
 
   function isUomConverter(record: MasterRecord): boolean {
     if (record.category !== "UoM") return false;
@@ -447,16 +462,18 @@ function ErpApplication() {
   const activeUomRecords = masterRecords.filter(
     (r) => r.category === "UoM" && r.status === "Active",
   );
-  const uomMasterOptions =
+  const uomMasterOptions = dedupeMasterOptionsByName(
     activeUomRecords.length > 0
       ? activeUomRecords
-      : masterRecords.filter((r) => r.category === "UoM");
+      : masterRecords.filter((r) => r.category === "UoM"),
+  );
   const uomBaseUnitRecords = masterRecords.filter(
     (r) => r.category === "UoM" && !isUomConverter(r),
   );
   const activeUomBaseUnits = uomBaseUnitRecords.filter((r) => r.status === "Active");
-  const uomBaseUnitOptions =
-    activeUomBaseUnits.length > 0 ? activeUomBaseUnits : uomBaseUnitRecords;
+  const uomBaseUnitOptions = dedupeMasterOptionsByName(
+    activeUomBaseUnits.length > 0 ? activeUomBaseUnits : uomBaseUnitRecords,
+  );
 
   const vendorPartyRecords = masterRecords.filter(
     (r) => r.category === "Party" && (r.partyType === "Vendor" || r.partyType === "Both"),
@@ -866,6 +883,14 @@ function ErpApplication() {
               Number.isFinite(Number(rawRate))
                 ? Number(rawRate)
                 : undefined;
+            const rawGst = it["gstPercent"];
+            const gstPercent =
+              rawGst !== undefined &&
+              rawGst !== null &&
+              rawGst !== "" &&
+              Number.isFinite(Number(rawGst))
+                ? Number(rawGst)
+                : undefined;
             return {
               id: String(it["id"] ?? globalThis.crypto.randomUUID()),
               itemName: String(it["itemName"] ?? ""),
@@ -875,6 +900,7 @@ function ErpApplication() {
               indentSize: it["indentSize"] ? String(it["indentSize"]) : undefined,
               uom: it["uom"] ? String(it["uom"]) : undefined,
               rate,
+              gstPercent,
             };
           });
           return {
@@ -1193,7 +1219,10 @@ function ErpApplication() {
   }
 
   const filteredMasters = masterRecords.filter((record) => {
-    const matchesCategory = record.category === masterCategoryTab;
+    const matchesCategory =
+      masterDetailPage === null
+        ? masterCategoryTab === "All" || record.category === masterCategoryTab
+        : record.category === masterCategoryTab;
     let matchesStatus = true;
     if (masterDetailPage === "UoM") {
       if (masterStatusFilter === "Base Units") {
@@ -1221,6 +1250,7 @@ function ErpApplication() {
       search.length === 0 ||
       record.code.toLowerCase().includes(search) ||
       record.name.toLowerCase().includes(search) ||
+      record.category.toLowerCase().includes(search) ||
       (record.partyType?.toLowerCase().includes(search) ?? false) ||
       (record.partyType === "Both" && ("customer".includes(search) || "vendor".includes(search))) ||
       (record.size?.toLowerCase().includes(search) ?? false) ||
@@ -1581,19 +1611,19 @@ function ErpApplication() {
         .single();
 
       if (error) {
-        console.warn("[Supabase] Purchase Request insert failed:", error);
+        console.warn("[Supabase] Purchase Order insert failed:", error);
         toast.error(formatWriteError("purchase_orders", error));
         return false;
       }
 
       setPurchaseOrders((prev) => [newOrder, ...prev]);
       toast.success(
-        `Purchase Request (PI) ${newOrder.poNumber} created for ${newOrder.supplierName}.`,
+        `Purchase Order (PO) ${newOrder.poNumber} created for ${newOrder.supplierName}.`,
       );
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to save Purchase Request: ${message}`);
+      toast.error(`Failed to save Purchase Order: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
@@ -1612,7 +1642,7 @@ function ErpApplication() {
 
     const existingOrder = purchaseOrders.find((o) => o.id === orderId);
     if (!existingOrder) {
-      toast.error("Purchase Request not found.");
+      toast.error("Purchase Order not found.");
       return false;
     }
 
@@ -1636,13 +1666,13 @@ function ErpApplication() {
         .single();
 
       if (fetchErr || !dbOrder) {
-        toast.error("Could not verify Purchase Request status in database.");
+        toast.error("Could not verify Purchase Order status in database.");
         return false;
       }
 
       if (dbOrder.status !== "Purchase Request Created") {
         toast.error(
-          `Edit rejected: ${dbOrder.po_number} is already ${dbOrder.status} and locked in the database.`,
+          `Edit rejected: ${dbOrder.po_number} is already ${getProcurementStatusLabel(dbOrder.status)} and locked in the database.`,
         );
         await loadData(false);
         return false;
@@ -1661,11 +1691,11 @@ function ErpApplication() {
         .single();
 
       if (updateErr || !updatedRow) {
-        console.warn("[Supabase] Purchase Request update rejected:", updateErr);
+        console.warn("[Supabase] Purchase Order update rejected:", updateErr);
         toast.error(
           updateErr
             ? formatWriteError("purchase_orders", updateErr)
-            : "Edit rejected: Purchase Request status changed and is now locked.",
+            : "Edit rejected: Purchase Order status changed and is now locked.",
         );
         await loadData(false);
         return false;
@@ -1683,11 +1713,11 @@ function ErpApplication() {
             : o,
         ),
       );
-      toast.success(`Purchase Request ${existingOrder.poNumber} updated.`);
+      toast.success(`Purchase Order ${existingOrder.poNumber} updated.`);
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to update Purchase Request: ${message}`);
+      toast.error(`Failed to update Purchase Order: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
@@ -1702,7 +1732,7 @@ function ErpApplication() {
 
     const existingOrder = purchaseOrders.find((o) => o.id === orderId);
     if (!existingOrder) {
-      toast.error("Purchase Request not found.");
+      toast.error("Purchase Order not found.");
       return false;
     }
 
@@ -1728,11 +1758,11 @@ function ErpApplication() {
         .single();
 
       if (error || !updatedRow) {
-        console.warn("[Supabase] Reopen PR failed:", error);
+        console.warn("[Supabase] Reopen PO failed:", error);
         toast.error(
           error
             ? formatWriteError("purchase_orders", error)
-            : "Cannot reopen Purchase Request because its status changed.",
+            : "Cannot reopen Purchase Order because its status changed.",
         );
         return false;
       }
@@ -1746,7 +1776,7 @@ function ErpApplication() {
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to reopen Purchase Request: ${message}`);
+      toast.error(`Failed to reopen Purchase Order: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
@@ -1773,7 +1803,7 @@ function ErpApplication() {
         .single();
 
       if (error) {
-        console.warn("[Supabase] Purchase Request approval failed:", error);
+        console.warn("[Supabase] Purchase Order approval failed:", error);
         toast.error(formatWriteError("purchase_orders", error));
         return false;
       }
@@ -1781,11 +1811,11 @@ function ErpApplication() {
       setPurchaseOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: "Approved" } : o)),
       );
-      toast.success("Purchase Request (PI) approved successfully.");
+      toast.success("Purchase Order (PO) approved successfully.");
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
-      toast.error(`Failed to approve Purchase Request: ${message}`);
+      toast.error(`Failed to approve Purchase Order: ${message}`);
       return false;
     } finally {
       setIsSavingProcurement(false);
@@ -1820,7 +1850,7 @@ function ErpApplication() {
       setPurchaseOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: "Sent to Vendor" } : o)),
       );
-      toast.success("Purchase Request (PI) sent to vendor.");
+      toast.success("Purchase Order (PO) sent to vendor.");
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
@@ -2036,7 +2066,7 @@ function ErpApplication() {
         setStockMovements((prev) => [...movementsToAdd, ...prev]);
         toast.success(
           completedOrderIds.size > 0
-            ? `Goods Receipt ${receipt.grnNumber} saved, inventory updated, and ${completedOrderIds.size} PI marked Completed / Fully Received!`
+            ? `Goods Receipt ${receipt.grnNumber} saved, inventory updated, and ${completedOrderIds.size} PO marked Completed / Fully Received!`
             : `Goods Receipt ${receipt.grnNumber} saved successfully. Warehouse inventory updated!`,
         );
       } else if (receipt.targetPartyName && linkedSaleOrderId && linkedSaleOrderNumber) {
@@ -2367,10 +2397,10 @@ function ErpApplication() {
         statusFragments.push("warehouse inventory adjusted");
       }
       if (reopenedCount > 0) {
-        statusFragments.push(`${reopenedCount} PI reopened for pending balance`);
+        statusFragments.push(`${reopenedCount} PO reopened for pending balance`);
       }
       if (completedCount > 0) {
-        statusFragments.push(`${completedCount} PI marked Completed`);
+        statusFragments.push(`${completedCount} PO marked Completed`);
       }
 
       toast.success(
@@ -3039,7 +3069,7 @@ function ErpApplication() {
               : activeModule === "inventory" && itemLedgerFullScreen
                 ? "w-full px-6 py-6 sm:px-8 sm:py-8"
                 : activeModule === "masters"
-                  ? "mx-auto w-full max-w-[1440px] px-6 pb-8 sm:px-10 sm:pb-10"
+                  ? "w-full px-6 pb-8 sm:px-10 sm:pb-10"
                   : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
           }
         >
@@ -3630,25 +3660,57 @@ function ErpApplication() {
                 </header>
 
                 <section className="pt-6">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                      <h2 className="text-xl font-semibold">{masterCategoryTab} Directory</h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Showing all registered {masterCategoryTab.toLowerCase()} records
-                      </p>
+                  <div className="space-y-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h2 className="text-xl font-semibold">
+                          {masterCategoryTab === "All"
+                            ? "All Master Records"
+                            : `${masterCategoryTab} Directory`}
+                        </h2>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {masterCategoryTab === "All"
+                            ? "Showing all registered master records across Items, Party, UoM, and Category"
+                            : `Showing all registered ${masterCategoryTab.toLowerCase()} records`}
+                        </p>
+                      </div>
+                      <div className="relative w-full sm:w-80">
+                        <Search
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                          aria-label="Search master records"
+                          placeholder={
+                            masterCategoryTab === "All"
+                              ? "Search all records by code, name, size, or type"
+                              : `Search ${masterCategoryTab.toLowerCase()} by code or name`
+                          }
+                          value={masterSearch}
+                          onChange={(event) => setMasterSearch(event.target.value)}
+                          className="h-10 pl-9"
+                        />
+                      </div>
                     </div>
-                    <div className="relative w-full lg:max-w-sm">
-                      <Search
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        aria-label="Search master records"
-                        placeholder={`Search ${masterCategoryTab.toLowerCase()} by code or name`}
-                        value={masterSearch}
-                        onChange={(event) => setMasterSearch(event.target.value)}
-                        className="h-10 pl-9"
-                      />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(["All", "Items", "Party", "UoM", "Category"] as const).map((tab) => {
+                        const tabCount =
+                          tab === "All"
+                            ? masterRecords.length
+                            : masterRecords.filter((r) => r.category === tab).length;
+                        return (
+                          <Button
+                            key={tab}
+                            type="button"
+                            size="sm"
+                            variant={masterCategoryTab === tab ? "secondary" : "ghost"}
+                            onClick={() => setMasterCategoryTab(tab)}
+                            className="h-8 px-2.5 text-xs whitespace-nowrap cursor-pointer"
+                          >
+                            {tab} ({tabCount})
+                          </Button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -3670,7 +3732,21 @@ function ErpApplication() {
                               <td className="whitespace-nowrap px-4 py-4 font-mono text-xs font-medium text-muted-foreground sm:px-5">
                                 {record.code}
                               </td>
-                              <td className="px-4 py-4 font-medium sm:px-5">{record.name}</td>
+                              <td className="px-4 py-4 font-medium sm:px-5">
+                                <div className="space-y-0.5">
+                                  <p className="font-medium text-foreground">{record.name}</p>
+                                  {(record.size || record.uom) && (
+                                    <p className="text-xs font-normal text-muted-foreground">
+                                      {[
+                                        record.size ? `Size: ${record.size}` : null,
+                                        record.uom ? record.uom : null,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                    </p>
+                                  )}
+                                </div>
+                              </td>
                               <td className="px-4 py-4 text-muted-foreground sm:px-5">
                                 {record.category === "Party"
                                   ? record.partyType === "Both"
@@ -4012,7 +4088,7 @@ function ErpApplication() {
                                   {
                                     type: "Vendor" as PartyType,
                                     title: "Vendor",
-                                    desc: "Supplier you send Purchase Requests (PI) to.",
+                                    desc: "Supplier you send Purchase Orders (PO) to.",
                                     icon: Truck,
                                   },
                                   {
@@ -4292,6 +4368,7 @@ function ErpApplication() {
                         size="sm"
                         onClick={() => {
                           setMasterDetailPage(null);
+                          setMasterCategoryTab("All");
                           setMasterStatusFilter("All");
                         }}
                         className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
@@ -4409,7 +4486,7 @@ function ErpApplication() {
                           ] as const);
                     const colSpanCount =
                       masterDetailPage === "Items"
-                        ? 8
+                        ? 7
                         : isPartyPage
                           ? 6
                           : isUomPage
@@ -4486,10 +4563,11 @@ function ErpApplication() {
                               <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs text-xs font-medium text-muted-foreground border-b border-border">
                                 <tr>
                                   <th className="px-4 py-3 sm:px-5">Code</th>
-                                  <th className="px-4 py-3 sm:px-5">Name</th>
+                                  <th className="px-4 py-3 sm:px-5">
+                                    {masterDetailPage === "Items" ? "Name / Size" : "Name"}
+                                  </th>
                                   {masterDetailPage === "Items" ? (
                                     <>
-                                      <th className="px-4 py-3 sm:px-5">Size</th>
                                       <th className="px-4 py-3 sm:px-5">Category</th>
                                       <th className="px-4 py-3 sm:px-5">UoM</th>
                                     </>
@@ -4519,13 +4597,21 @@ function ErpApplication() {
                                       {record.code}
                                     </td>
                                     <td className="px-4 py-2.5 font-medium sm:px-5">
-                                      {record.name}
+                                      {masterDetailPage === "Items" ? (
+                                        <div className="space-y-0.5">
+                                          <p className="font-medium text-foreground">
+                                            {record.name}
+                                          </p>
+                                          <p className="text-xs font-normal text-muted-foreground">
+                                            Size: {record.size || "—"}
+                                          </p>
+                                        </div>
+                                      ) : (
+                                        record.name
+                                      )}
                                     </td>
                                     {masterDetailPage === "Items" ? (
                                       <>
-                                        <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
-                                          {record.size || "—"}
-                                        </td>
                                         <td className="px-4 py-2.5 text-muted-foreground sm:px-5">
                                           {record.itemCategory || "—"}
                                         </td>

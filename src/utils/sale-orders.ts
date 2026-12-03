@@ -4,6 +4,7 @@ import {
   type PurchaseOrderLike,
   type ReceiptRecordLike,
 } from "./receiving-balance";
+import { resolveDefaultTaxPercentForGrn } from "./procurement-totals";
 
 export type ReceivingMode = "Warehouse" | "Direct Shipment";
 
@@ -482,7 +483,7 @@ export function validateSaleOrderDraft(params: {
       if (available <= 0) {
         return {
           valid: false,
-          error: `${req.itemName} has 0 available warehouse stock. Create a Purchase Request (PI) first or select a PI source.`,
+          error: `${req.itemName} has 0 available warehouse stock. Create a Purchase Order (PO) first or select a PO source.`,
         };
       }
       if (req.qty > available) {
@@ -508,7 +509,7 @@ export function validateSaleOrderDraft(params: {
     if (!piNumber) {
       return {
         valid: false,
-        error: `${item.itemName} must be linked to an existing Purchase Indent (PI) with pending quantity.`,
+        error: `${item.itemName} must be linked to an existing Purchase Order (PO) with pending quantity.`,
       };
     }
 
@@ -612,7 +613,7 @@ export function validateDirectShipmentReceipt(params: {
     if (!matchingPO || matchingPO.status === "Completed / Fully Received") {
       return {
         valid: false,
-        error: `Purchase Request ${item.piNumber} is not active or does not have pending items.`,
+        error: `Purchase Order ${item.piNumber} is not active or does not have pending items.`,
       };
     }
 
@@ -903,7 +904,8 @@ export function buildVendorBillFromReceipt(params: {
     return resolveItemRateForGrnLine(item, purchaseOrders, itemRateByCodeOrName);
   });
 
-  const taxPercent = existingBill?.taxPercent ?? 0;
+  const taxPercent =
+    existingBill?.taxPercent ?? resolveDefaultTaxPercentForGrn(sourceItems, purchaseOrders);
   const existingPaid = existingBill?.paidAmount ?? 0;
 
   const totals = calculateVendorBillTotals(

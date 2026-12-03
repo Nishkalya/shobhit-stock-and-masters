@@ -46,6 +46,7 @@ import {
 } from "@/utils/sale-orders";
 import type { ItemMasterOption, PurchaseOrder } from "./ProcurementWorkflow";
 import type { GoodsReceipt } from "./PurchaseReceivingModule";
+import { getProcurementStatusLabel } from "@/utils/procurement-lock";
 
 export type PartyMasterOption = {
   id: string;
@@ -150,7 +151,7 @@ function generateSaleOrderPdf(order: SaleOrder) {
       order.backingSource === "Direct Shipment"
         ? `Direct Ship (${order.sourceGrnNumber || "GRN"})`
         : order.backingSource === "PI"
-          ? `PI-Backed${order.sourcePiNumbers?.length ? ` (${order.sourcePiNumbers.join(", ")})` : ""}`
+          ? `PO-Backed${order.sourcePiNumbers?.length ? ` (${order.sourcePiNumbers.join(", ")})` : ""}`
           : "Warehouse Stock";
     doc.text(`Source: ${sourceLabel}`, pageWidth / 2 + 10, y);
   }
@@ -492,7 +493,7 @@ export function SalesOrderModule({
     const availableStock = availableStockMap.get(item.code.trim().toLowerCase()) ?? 0;
     if (availableStock <= 0) {
       toast.error(
-        `${item.name} has 0 available warehouse stock. Create a Purchase Request (PI) first.`,
+        `${item.name} has 0 available warehouse stock. Create a Purchase Order (PO) first.`,
       );
       return;
     }
@@ -647,7 +648,7 @@ export function SalesOrderModule({
                 Create New Sale Order
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Every Sale Order must be backed by an existing Purchase Indent (PI) with pending
+                Every Sale Order must be backed by an existing Purchase Order (PO) with pending
                 quantity or available warehouse inventory stock.
               </p>
             </div>
@@ -661,7 +662,7 @@ export function SalesOrderModule({
                 1. Backing Source &amp; Customer Details
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Choose whether this Sale Order is fulfilled from an existing Purchase Indent (PI) or
+                Choose whether this Sale Order is fulfilled from an existing Purchase Order (PO) or
                 available warehouse stock.
               </p>
             </div>
@@ -692,14 +693,14 @@ export function SalesOrderModule({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-foreground">
-                        Existing Purchase Indent (PI)
+                        Existing Purchase Order (PO)
                       </p>
                       <span className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-foreground">
-                        {eligiblePIs.length} {eligiblePIs.length === 1 ? "PI" : "PIs"} available
+                        {eligiblePIs.length} {eligiblePIs.length === 1 ? "PO" : "POs"} available
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Backed by an open PI up to its remaining unallocated pending quantity.
+                      Backed by an open PO up to its remaining unallocated pending quantity.
                     </p>
                   </div>
                 </button>
@@ -875,12 +876,12 @@ export function SalesOrderModule({
               <div>
                 <h2 className="text-base font-semibold text-foreground">
                   {backingSource === "PI"
-                    ? "2. Select Purchase Indent (PI) & Quantities"
+                    ? "2. Select Purchase Order (PO) & Quantities"
                     : "2. Select In-Stock Items & Quantities"}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {backingSource === "PI"
-                    ? "Only PIs with available pending quantity are listed. Quantities cannot exceed the PI balance."
+                    ? "Only POs with available pending quantity are listed. Quantities cannot exceed the PO balance."
                     : "Only items with available warehouse stock (> 0) can be added. Quantities cannot exceed available stock."}
                 </p>
               </div>
@@ -889,7 +890,7 @@ export function SalesOrderModule({
               </span>
             </div>
 
-            {/* Empty Guard Banner if chosen source has 0 eligible items/PIs */}
+            {/* Empty Guard Banner if chosen source has 0 eligible items/POs */}
             {backingSource === "PI" && eligiblePIs.length === 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5">
@@ -899,12 +900,12 @@ export function SalesOrderModule({
                   />
                   <div className="text-xs space-y-0.5">
                     <p className="font-semibold text-foreground">
-                      No active Purchase Indents (PI) with available quantity found
+                      No active Purchase Orders (PO) with available quantity found
                     </p>
                     <p className="text-muted-foreground">
-                      A Sale Order cannot be created before a PI exists unless warehouse stock is
-                      available. Create a Purchase Request (PI) first or switch to Available
-                      Warehouse Stock.
+                      A Sale Order cannot be created before a PO exists unless warehouse stock is
+                      available. Create a Purchase Order (PO) first or switch to Available Warehouse
+                      Stock.
                     </p>
                   </div>
                 </div>
@@ -927,7 +928,7 @@ export function SalesOrderModule({
                       onClick={onSwitchToPI}
                       className="h-8 text-xs cursor-pointer"
                     >
-                      Go to Purchase Requests (PI)
+                      Go to Purchase Orders (PO)
                     </Button>
                   )}
                 </div>
@@ -947,7 +948,7 @@ export function SalesOrderModule({
                     </p>
                     <p className="text-muted-foreground">
                       All inventory items have 0 available units. Back this Sale Order with an
-                      existing Purchase Indent (PI) or create a PI first.
+                      existing Purchase Order (PO) or create a PO first.
                     </p>
                   </div>
                 </div>
@@ -960,7 +961,7 @@ export function SalesOrderModule({
                       onClick={() => handleChangeBackingSource("PI")}
                       className="h-8 text-xs cursor-pointer bg-background"
                     >
-                      Use Existing PI ({eligiblePIs.length})
+                      Use Existing PO ({eligiblePIs.length})
                     </Button>
                   )}
                   {onSwitchToPI && (
@@ -970,7 +971,7 @@ export function SalesOrderModule({
                       onClick={onSwitchToPI}
                       className="h-8 text-xs cursor-pointer"
                     >
-                      Create Purchase Request (PI)
+                      Create Purchase Order (PO)
                     </Button>
                   )}
                 </div>
@@ -994,7 +995,7 @@ export function SalesOrderModule({
                   onClick={() => setPickerOpen(true)}
                   placeholder={
                     backingSource === "PI"
-                      ? "Search eligible PI number (e.g. PI-101), vendor, or item..."
+                      ? "Search eligible PO number (e.g. PO-101), vendor, or item..."
                       : "Search items by name or code to check available warehouse stock..."
                   }
                   className="h-11 pl-10 pr-10 text-sm bg-background"
@@ -1033,7 +1034,7 @@ export function SalesOrderModule({
                                 {pi.poNumber}
                               </span>
                               <span className="inline-flex rounded border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
-                                {pi.status}
+                                {getProcurementStatusLabel(pi.status)}
                               </span>
                             </div>
                             <p className="text-xs text-muted-foreground truncate mt-0.5">
@@ -1043,7 +1044,7 @@ export function SalesOrderModule({
                             </p>
                           </div>
                           <span className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground shrink-0">
-                            <Plus className="size-3.5" aria-hidden="true" /> Select PI
+                            <Plus className="size-3.5" aria-hidden="true" /> Select PO
                           </span>
                         </button>
                       );
@@ -1051,10 +1052,10 @@ export function SalesOrderModule({
                   ) : (
                     <p className="px-4 py-6 text-center text-xs text-muted-foreground">
                       {eligiblePIs.length === 0
-                        ? "No Purchase Indents with available pending quantity."
+                        ? "No Purchase Orders with available pending quantity."
                         : pickerSearch
-                          ? `No eligible PI matches "${pickerSearch}".`
-                          : "All eligible PIs have already been added."}
+                          ? `No eligible PO matches "${pickerSearch}".`
+                          : "All eligible POs have already been added."}
                     </p>
                   )}
                 </div>
@@ -1123,10 +1124,10 @@ export function SalesOrderModule({
                       <th className="py-2.5 pl-4 pr-2 w-10">#</th>
                       <th className="py-2.5 px-3">Item</th>
                       <th className="py-2.5 px-3 w-36">
-                        {backingSource === "PI" ? "Backing PI" : "Size / Unit"}
+                        {backingSource === "PI" ? "Backing PO" : "Size / Unit"}
                       </th>
                       <th className="py-2.5 px-3 w-36 text-center">
-                        {backingSource === "PI" ? "Available PI Qty" : "Available Stock"}
+                        {backingSource === "PI" ? "Available PO Qty" : "Available Stock"}
                       </th>
                       <th className="py-2.5 px-3 w-52 text-center">SO Quantity</th>
                       <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
@@ -1310,7 +1311,7 @@ export function SalesOrderModule({
       return (
         <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 shrink-0">
           <ClipboardCheck className="size-3" aria-hidden="true" />
-          PI-Backed
+          PO-Backed
           {order.sourcePiNumbers?.length ? ` (${order.sourcePiNumbers.join(", ")})` : ""}
         </span>
       );
@@ -1333,8 +1334,8 @@ export function SalesOrderModule({
             Sale Orders (SO)
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Manage customer Sale Orders strictly backed by Purchase Indents (PI), available
-            warehouse stock, or Party-to-Party Direct Shipments.
+            Manage customer Sale Orders strictly backed by Purchase Orders (PO), available warehouse
+            stock, or Party-to-Party Direct Shipments.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1394,7 +1395,7 @@ export function SalesOrderModule({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by SO no, party, GRN, or PI..."
+            placeholder="Search by SO no, party, GRN, or PO..."
             className="h-10 pl-10 text-sm bg-background"
           />
         </div>
@@ -1502,7 +1503,7 @@ export function SalesOrderModule({
                       )}
                       {order.sourcePiNumbers && order.sourcePiNumbers.length > 0 && (
                         <span>
-                          Linked PI(s):{" "}
+                          Linked PO(s):{" "}
                           <strong className="font-mono text-foreground">
                             {order.sourcePiNumbers.join(", ")}
                           </strong>
@@ -1571,7 +1572,7 @@ export function SalesOrderModule({
               </p>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
                 {saleOrders.length === 0
-                  ? "Create a Sale Order backed by an existing Purchase Indent (PI) or available warehouse stock, or record a Party-to-Party Direct Shipment in Purchase Receiving."
+                  ? "Create a Sale Order backed by an existing Purchase Order (PO) or available warehouse stock, or record a Party-to-Party Direct Shipment in Purchase Receiving."
                   : "Try adjusting your filter or search query."}
               </p>
             </div>

@@ -37,6 +37,7 @@ import {
   type VendorBillPaymentStatus,
   type VendorBillRecord,
 } from "@/utils/sale-orders";
+import { GST_RATE_OPTIONS, normalizeGstPercent } from "@/utils/procurement-totals";
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -518,9 +519,10 @@ export function VendorBillsModule({
               <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                 <tr>
                   <th className="py-2.5 pl-4 pr-3">Bill No</th>
-                  <th className="py-2.5 px-3">GRN / Source PIs</th>
+                  <th className="py-2.5 px-3">GRN / Source POs</th>
                   <th className="py-2.5 px-3">Vendor / Party</th>
                   <th className="py-2.5 px-3 text-right">Accepted Units</th>
+                  <th className="py-2.5 px-3 text-right">GST</th>
                   <th className="py-2.5 px-3 text-right">Bill Total</th>
                   <th className="py-2.5 px-3 text-right">Paid</th>
                   <th className="py-2.5 px-3 text-right">Balance Due</th>
@@ -534,6 +536,8 @@ export function VendorBillsModule({
                   const isFocused = focusedReceiptId === rcv.id;
                   const totalUnits = bill.lines.reduce((s, ln) => s + ln.receivedQty, 0);
                   const balanceDue = roundCurrency(Math.max(0, bill.totalAmount - bill.paidAmount));
+                  const gstPct = bill.taxPercent ?? 0;
+                  const gstAmt = bill.taxAmount ?? 0;
 
                   return (
                     <tr
@@ -566,6 +570,12 @@ export function VendorBillsModule({
                         <span className="font-semibold text-foreground">{totalUnits}</span>
                         <span className="block text-[11px] text-muted-foreground">
                           {bill.lines.length} {bill.lines.length === 1 ? "line" : "lines"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <span className="font-semibold text-foreground">{gstPct}%</span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {formatInr(gstAmt)}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
@@ -711,17 +721,30 @@ export function VendorBillsModule({
                   </div>
                   <div className="space-y-1.5">
                     <label htmlFor="vb-tax" className="text-xs font-medium text-foreground">
-                      Tax / GST (%)
+                      GST Slab (%)
                     </label>
-                    <Input
-                      id="vb-tax"
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={billTaxPercent}
-                      onChange={(e) => setBillTaxPercent(e.target.value)}
-                      className="h-9 font-mono"
-                    />
+                    <Select
+                      value={String(normalizeGstPercent(billTaxPercent))}
+                      onValueChange={(value) => setBillTaxPercent(value)}
+                    >
+                      <SelectTrigger id="vb-tax" className="h-9 font-mono cursor-pointer">
+                        <SelectValue placeholder="Select GST %" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {!GST_RATE_OPTIONS.some(
+                          (slab) => slab === normalizeGstPercent(billTaxPercent),
+                        ) && (
+                          <SelectItem value={String(normalizeGstPercent(billTaxPercent))}>
+                            GST {normalizeGstPercent(billTaxPercent)}%
+                          </SelectItem>
+                        )}
+                        {GST_RATE_OPTIONS.map((slab) => (
+                          <SelectItem key={slab} value={String(slab)}>
+                            {slab === 0 ? "0% (No GST)" : `GST ${slab}%`}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
 
@@ -730,47 +753,60 @@ export function VendorBillsModule({
                     <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                       <tr>
                         <th className="py-2 pl-3 pr-2">Item</th>
-                        <th className="py-2 px-2">PI / Source</th>
+                        <th className="py-2 px-2">PO / Source</th>
                         <th className="py-2 px-2 text-right">Received Qty</th>
                         <th className="py-2 px-2 w-28 text-right">Rate (₹)</th>
+                        <th className="py-2 px-2 text-right">GST</th>
                         <th className="py-2 pl-2 pr-3 text-right">Amount (₹)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border bg-card">
-                      {activeBillComputation.lines.map((ln) => (
-                        <tr key={ln.itemId}>
-                          <td className="py-2 pl-3 pr-2">
-                            <p className="font-semibold text-foreground">{ln.itemName}</p>
-                            <p className="font-mono text-[11px] text-muted-foreground">{ln.code}</p>
-                          </td>
-                          <td className="py-2 px-2 font-mono text-muted-foreground">
-                            {ln.piNumber}
-                          </td>
-                          <td className="py-2 px-2 text-right font-mono tabular-nums">
-                            {ln.receivedQty}
-                            {ln.uom ? ` ${ln.uom}` : ""}
-                          </td>
-                          <td className="py-2 px-2 text-right">
-                            <Input
-                              type="number"
-                              min="0"
-                              step="any"
-                              aria-label={`Bill rate for ${ln.itemName}`}
-                              value={billLineRates[ln.itemId] ?? String(ln.rate)}
-                              onChange={(e) =>
-                                setBillLineRates((prev) => ({
-                                  ...prev,
-                                  [ln.itemId]: e.target.value,
-                                }))
-                              }
-                              className="h-7 w-24 ml-auto text-right font-mono text-xs bg-background"
-                            />
-                          </td>
-                          <td className="py-2 pl-2 pr-3 text-right font-mono font-semibold tabular-nums text-foreground">
-                            {formatInr(ln.amount)}
-                          </td>
-                        </tr>
-                      ))}
+                      {activeBillComputation.lines.map((ln) => {
+                        const effectiveGstPct = normalizeGstPercent(billTaxPercent);
+                        const lineTax = roundCurrency((ln.amount * effectiveGstPct) / 100);
+                        return (
+                          <tr key={ln.itemId}>
+                            <td className="py-2 pl-3 pr-2">
+                              <p className="font-semibold text-foreground">{ln.itemName}</p>
+                              <p className="font-mono text-[11px] text-muted-foreground">
+                                {ln.code}
+                              </p>
+                            </td>
+                            <td className="py-2 px-2 font-mono text-muted-foreground">
+                              {ln.piNumber}
+                            </td>
+                            <td className="py-2 px-2 text-right font-mono tabular-nums">
+                              {ln.receivedQty}
+                              {ln.uom ? ` ${ln.uom}` : ""}
+                            </td>
+                            <td className="py-2 px-2 text-right">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="any"
+                                aria-label={`Bill rate for ${ln.itemName}`}
+                                value={billLineRates[ln.itemId] ?? String(ln.rate)}
+                                onChange={(e) =>
+                                  setBillLineRates((prev) => ({
+                                    ...prev,
+                                    [ln.itemId]: e.target.value,
+                                  }))
+                                }
+                                className="h-7 w-24 ml-auto text-right font-mono text-xs bg-background"
+                              />
+                            </td>
+                            <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap text-muted-foreground">
+                              <span className="font-semibold text-foreground">
+                                {effectiveGstPct}%
+                              </span>
+                              <span className="block text-[10px]">{formatInr(lineTax)}</span>
+                            </td>
+                            <td className="py-2 pl-2 pr-3 text-right font-mono font-semibold tabular-nums text-foreground">
+                              {formatInr(roundCurrency(ln.amount + lineTax))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

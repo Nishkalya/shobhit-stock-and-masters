@@ -32,6 +32,7 @@ import {
   type ReportTab,
 } from "@/utils/reports";
 import { roundCurrency } from "@/utils/sale-orders";
+import { getProcurementStatusLabel } from "@/utils/procurement-lock";
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -192,8 +193,8 @@ export function ReportsModule({
           ["Total Inventory Units", executiveSummary.totalInventoryUnits],
           ["Inventory Valuation (INR)", executiveSummary.totalInventoryValue],
           ["Low / Out of Stock Items", executiveSummary.lowStockCount],
-          ["Total Purchase Requests (PI)", executiveSummary.totalPIs],
-          ["Open PIs", executiveSummary.openPIs],
+          ["Total Purchase Orders (PO)", executiveSummary.totalPIs],
+          ["Open POs", executiveSummary.openPIs],
           ["Total GRNs", executiveSummary.totalGRNs],
           ["Total Sale Orders", executiveSummary.totalSaleOrders],
           ["Dispatched Sale Orders", executiveSummary.dispatchedSaleOrders],
@@ -214,7 +215,7 @@ export function ReportsModule({
     if (activeTab === "procurement") {
       const csv = toCsvContent(
         [
-          "PI Number",
+          "PO Number",
           "Date",
           "Vendor",
           "Status",
@@ -228,7 +229,7 @@ export function ReportsModule({
           r.poNumber,
           r.dateIso,
           r.supplierName,
-          r.status,
+          getProcurementStatusLabel(r.status),
           r.orderedUnits,
           r.receivedUnits,
           r.pendingUnits,
@@ -251,6 +252,8 @@ export function ReportsModule({
           "Backing Source",
           "Order Status",
           "Units",
+          "GST (%)",
+          "GST Amount (INR)",
           "Invoice Total (INR)",
           "Received (INR)",
           "Balance (INR)",
@@ -264,6 +267,8 @@ export function ReportsModule({
           r.backingSource,
           r.orderStatus,
           r.totalUnits,
+          r.taxPercent,
+          r.taxAmount,
           r.invoiceTotal,
           r.receivedAmount,
           r.balanceDue,
@@ -313,6 +318,8 @@ export function ReportsModule({
         "Doc No",
         "Counterparty",
         "Source Ref",
+        "GST (%)",
+        "GST Amount (INR)",
         "Total (INR)",
         "Settled (INR)",
         "Balance (INR)",
@@ -325,6 +332,8 @@ export function ReportsModule({
         r.docNumber,
         r.counterpartyName,
         r.sourceRef,
+        r.taxPercent,
+        r.taxAmount,
         r.totalAmount,
         r.settledAmount,
         r.balanceDue,
@@ -477,7 +486,7 @@ export function ReportsModule({
             <div className="rounded-xl border border-border bg-card p-4">
               <p className="text-xs font-medium text-muted-foreground">Procurement Pipeline</p>
               <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-foreground">
-                {executiveSummary.totalPIs} PIs · {executiveSummary.totalGRNs} GRNs
+                {executiveSummary.totalPIs} POs · {executiveSummary.totalGRNs} GRNs
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {executiveSummary.openPIs} open · {executiveSummary.completedPIs} completed
@@ -589,17 +598,17 @@ export function ReportsModule({
                   </tr>
                   <tr className="hover:bg-muted/20">
                     <td className="py-3 pl-4 pr-3 font-semibold text-foreground">
-                      Procurement (PI &amp; GRN)
+                      Procurement (PO &amp; GRN)
                     </td>
                     <td className="py-3 px-3 font-mono tabular-nums text-muted-foreground">
-                      {executiveSummary.totalPIs} PIs · {executiveSummary.totalGRNs} GRNs (
+                      {executiveSummary.totalPIs} POs · {executiveSummary.totalGRNs} GRNs (
                       {executiveSummary.totalGRNUnits} units)
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-foreground">
                       {formatInr(executiveSummary.paymentMetrics.totalVendorBilled)} billed
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-amber-700">
-                      {executiveSummary.openPIs} open PIs
+                      {executiveSummary.openPIs} open POs
                     </td>
                     <td className="py-3 pl-3 pr-4 text-right">
                       <Button
@@ -684,7 +693,7 @@ export function ReportsModule({
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                   <tr>
-                    <th className="py-2.5 pl-4 pr-3">PI Number</th>
+                    <th className="py-2.5 pl-4 pr-3">PO Number</th>
                     <th className="py-2.5 px-3">Date</th>
                     <th className="py-2.5 px-3">Vendor</th>
                     <th className="py-2.5 px-3 text-right">Ordered</th>
@@ -721,7 +730,7 @@ export function ReportsModule({
                         {row.linkedGrns.length > 0 ? row.linkedGrns.join(", ") : "—"}
                       </td>
                       <td className="py-3 pl-3 pr-4 text-xs font-medium text-foreground whitespace-nowrap">
-                        {row.status}
+                        {getProcurementStatusLabel(row.status)}
                       </td>
                     </tr>
                   ))}
@@ -738,7 +747,7 @@ export function ReportsModule({
                 No Procurement Records Match
               </p>
               <p className="text-xs text-muted-foreground">
-                Purchase Requests (PI) and their GRN fulfillment metrics appear here.
+                Purchase Orders (PO) and their GRN fulfillment metrics appear here.
               </p>
             </div>
           )}
@@ -761,6 +770,7 @@ export function ReportsModule({
                     <th className="py-2.5 px-3">Customer / Party</th>
                     <th className="py-2.5 px-3">Source</th>
                     <th className="py-2.5 px-3 text-right">Units</th>
+                    <th className="py-2.5 px-3 text-right">GST</th>
                     <th className="py-2.5 px-3 text-right">Invoice Total</th>
                     <th className="py-2.5 px-3 text-right">Received</th>
                     <th className="py-2.5 px-3 text-right">Balance</th>
@@ -785,6 +795,12 @@ export function ReportsModule({
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums">
                         {row.totalUnits}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {formatInr(row.taxAmount)}
+                        </span>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
                         {formatInr(row.invoiceTotal)}
@@ -919,6 +935,7 @@ export function ReportsModule({
                     <th className="py-2.5 px-3">Doc No</th>
                     <th className="py-2.5 px-3">Party / Vendor</th>
                     <th className="py-2.5 px-3">Source Ref</th>
+                    <th className="py-2.5 px-3 text-right">GST</th>
                     <th className="py-2.5 px-3 text-right">Billed / Invoiced</th>
                     <th className="py-2.5 px-3 text-right">Settled</th>
                     <th className="py-2.5 px-3 text-right">Open Balance</th>
@@ -942,6 +959,12 @@ export function ReportsModule({
                       </td>
                       <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
                         {row.sourceRef}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {formatInr(row.taxAmount)}
+                        </span>
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatInr(row.totalAmount)}
