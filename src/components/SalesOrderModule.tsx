@@ -647,10 +647,6 @@ export function SalesOrderModule({
               <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
                 Create New Sale Order
               </h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Every Sale Order must be backed by an existing Purchase Order (PO) with pending
-                quantity or available warehouse inventory stock.
-              </p>
             </div>
           </div>
         </header>
@@ -1333,10 +1329,6 @@ export function SalesOrderModule({
           <h1 className="mt-2 text-3xl font-semibold leading-tight text-foreground">
             Sale Orders (SO)
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Manage customer Sale Orders strictly backed by Purchase Orders (PO), available warehouse
-            stock, or Party-to-Party Direct Shipments.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {onSwitchToReceiving && (

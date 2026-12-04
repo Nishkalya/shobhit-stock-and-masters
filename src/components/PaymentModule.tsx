@@ -703,10 +703,6 @@ export function PaymentModule({
         <div>
           <p className="text-sm font-medium text-muted-foreground">Workspace / Finance / Payment</p>
           <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">Payment</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Manage Vendor Payments, Sales Invoice Payments, and the Combined Mix Data cashflow
-            ledger in one place.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onRefresh && (

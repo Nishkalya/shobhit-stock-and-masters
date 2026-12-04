@@ -223,10 +223,6 @@ export function NonBindingPoContractsModule({
           <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
             Non-Binding PO &amp; Vendor Contract Rate Card
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Create non-binding forecast POs and maintain active vendor rate contracts that
-            auto-price incoming Purchase Lists.
-          </p>
         </div>
         <div className="flex flex-wrap gap-3 text-xs">
           <div className="rounded-lg border border-border bg-card px-4 py-2.5">
@@ -947,10 +943,6 @@ export function PurchaseListIngestionModule({
           <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
             Purchase List Ingestion (EDI / CSV / OCR)
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Overrides Non-Binding PO quantities, appends unrequested vendor items, and applies
-            Contract Auto-Pricing.
-          </p>
         </div>
         <div className="rounded-lg border border-border bg-card px-4 py-2.5 text-xs">
           <p className="text-muted-foreground">Binding Lists Saved</p>
@@ -1481,10 +1473,6 @@ export function DynamicReceivingModule({
           <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
             Dynamic Goods Receiving
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Route binding purchase lists through Unverified Godown Storage, Direct Party-to-Party
-            Drop Shipping, or Truck-to-Truck Cross-Docking.
-          </p>
         </div>
         <div className="rounded-lg border border-border bg-card px-4 py-2.5 text-xs">
           <p className="text-muted-foreground">Receipts / Transfer Proofs</p>
@@ -2058,10 +2046,6 @@ export function AccountsPayableMatchModule({
           <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
             Accounts Payable (2-Way Match)
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Validates [Binding Purchase List + Goods Receipt / Transfer Proof] against [Vendor
-            Invoice].
-          </p>
         </div>
         <div className="flex flex-wrap gap-3 text-xs">
           <div className="rounded-lg border border-border bg-card px-4 py-2.5">

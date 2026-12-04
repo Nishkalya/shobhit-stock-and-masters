@@ -985,10 +985,6 @@ export function PurchaseReceivingModule({
               <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
                 Create Goods Receiving (GRN)
               </h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Select one or multiple Purchase Orders (PO) for standard warehouse receiving or
-                Party-to-Party Direct Shipment.
-              </p>
             </div>
           </div>
         </header>
@@ -2214,10 +2210,6 @@ export function PurchaseReceivingModule({
           <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
             Purchase Receiving
           </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Receive incoming items into warehouse stock or record Party-to-Party Direct Shipments
-            with automatic Sale Order creation.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onRefresh && (

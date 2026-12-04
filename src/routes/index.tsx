@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpFromLine,
+  Banknote,
   BarChart3,
   Boxes,
   Check,
@@ -22,9 +23,10 @@ import {
   Menu,
   Receipt,
   Truck,
+  UserCheck,
   Wallet,
 } from "lucide-react";
-import { useState, useEffect, useCallback, type FormEvent } from "react";
+import { useState, useEffect, useCallback, useMemo, type FormEvent } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
@@ -44,6 +46,8 @@ import { SalesOrderModule } from "@/components/SalesOrderModule";
 import { VendorBillsModule } from "@/components/VendorBillsModule";
 import { PaymentModule } from "@/components/PaymentModule";
 import { ReportsModule } from "@/components/ReportsModule";
+import { PrivateCashInventoryModule } from "@/components/PrivateCashInventoryModule";
+import { SalespersonSellingModule } from "@/components/SalespersonSellingModule";
 import { ItemLedgerView } from "@/components/ItemLedgerView";
 import {
   loadStoredDirectPayments,
@@ -115,7 +119,9 @@ type Module =
   | "sales"
   | "vendor-bills"
   | "payment"
-  | "report";
+  | "report"
+  | "private-cash-inventory"
+  | "salesperson-selling";
 type MovementDirection = "Receive" | "Issue";
 
 type MasterRecord = {
@@ -160,6 +166,8 @@ const navigation = [
   { id: "vendor-bills", label: "Vendor Bills & Payments", icon: IndianRupee },
   { id: "payment", label: "Payment", icon: Wallet },
   { id: "report", label: "Report", icon: BarChart3 },
+  { id: "private-cash-inventory", label: "Private Cash & Inventory", icon: Banknote },
+  { id: "salesperson-selling", label: "Salesperson Selling", icon: UserCheck },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -497,6 +505,26 @@ function ErpApplication() {
     name: p.name,
     partyType: p.partyType,
   }));
+
+  const salespersonInventorySnapshot = useMemo(() => {
+    const itemMetaByCode = new Map<string, MasterRecord>();
+    for (const item of itemMasterRecords) {
+      itemMetaByCode.set(item.code.trim().toLowerCase(), item);
+    }
+    return inventoryRecords.map((inv) => {
+      const meta = itemMetaByCode.get(inv.code.trim().toLowerCase());
+      return {
+        id: inv.id,
+        code: inv.code,
+        name: inv.name,
+        onHand: inv.onHand,
+        reorderAt: inv.reorderAt,
+        location: inv.location,
+        uom: meta?.uom || "PCS",
+        rate: meta?.rate ?? 0,
+      };
+    });
+  }, [inventoryRecords, itemMasterRecords]);
 
   function resetCreateMasterForm(targetCategory?: MasterCategory) {
     if (targetCategory) {
@@ -3599,9 +3627,6 @@ function ErpApplication() {
                       <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight">
                         Master Creation Dashboard
                       </h1>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Manage and inspect all ERP master records and lookup catalogs
-                      </p>
                     </div>
                     <div className="flex items-center gap-4 text-xs text-muted-foreground">
                       <span>
@@ -4379,11 +4404,6 @@ function ErpApplication() {
                     <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
                       {masterDetailPage} Management
                     </h1>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {masterDetailPage === "Party"
-                        ? "Unified directory for Customers and Vendors with type filtering and status controls"
-                        : `Full directory, status management, and edit options for ${masterDetailPage.toLowerCase()}`}
-                    </p>
                   </div>
                   {masterDetailPage === "UoM" ? (
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -4751,9 +4771,6 @@ function ErpApplication() {
                       <h1 className="text-2xl font-semibold leading-tight">
                         Finished Goods Ledger
                       </h1>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Track finished goods stock, production output, and dispatch readiness
-                      </p>
                     </div>
                   </div>
                   <Button
@@ -4831,10 +4848,6 @@ function ErpApplication() {
                       <h1 className="text-2xl font-semibold leading-tight">
                         Stock Ledger (Master Register)
                       </h1>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Comprehensive stock ledger showing all warehouse balances and valuation
-                        movements
-                      </p>
                     </div>
                   </div>
                   <Button
@@ -4899,9 +4912,6 @@ function ErpApplication() {
                       Workspace / Inventory
                     </p>
                     <h1 className="mt-2 text-3xl font-semibold leading-tight">Inventory</h1>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      Current stock and recent movements
-                    </p>
                   </div>
                   <Button
                     type="button"
@@ -5213,6 +5223,16 @@ function ErpApplication() {
                 if (ok) {
                   toast.success("Report data refreshed.");
                 }
+              }}
+            />
+          ) : activeModule === "private-cash-inventory" ? (
+            <PrivateCashInventoryModule />
+          ) : activeModule === "salesperson-selling" ? (
+            <SalespersonSellingModule
+              inventoryItems={salespersonInventorySnapshot}
+              saleOrders={saleOrders}
+              onInventoryChanged={async () => {
+                await fetchAllSupabaseData(true);
               }}
             />
           ) : (

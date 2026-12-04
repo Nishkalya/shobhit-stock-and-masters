@@ -170,9 +170,6 @@ export function ItemLedgerView({
           <h1 className="text-2xl sm:text-3xl font-semibold leading-tight tracking-tight text-foreground">
             Item Ledger
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Per-item transaction history with running balance
-          </p>
         </div>
       </header>
 

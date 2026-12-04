@@ -355,10 +355,6 @@ export function ReportsModule({
             Workspace / Analytics / Report
           </p>
           <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">Report</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Live operational and financial reports across Procurement, Receiving, Sales, Inventory,
-            and Payments.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onRefresh && (

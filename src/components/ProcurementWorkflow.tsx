@@ -1105,11 +1105,6 @@ export function ProcurementWorkflow({
               <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
                 {isEditing ? `Edit Purchase Order (${indentNumber})` : "Create New Purchase Order"}
               </h1>
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                {isEditing
-                  ? "Update vendor, date, line items, GST, or quantities while this Purchase Order is Pending Approval."
-                  : "Create a Purchase Order (PO) with item rates and GST slabs."}
-              </p>
             </div>
           </div>
         </header>
@@ -1948,10 +1943,6 @@ export function ProcurementWorkflow({
           <h1 className="mt-2 text-3xl font-semibold leading-tight text-foreground">
             Purchase Order
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Create a Purchase Order (PO) with your required items, approve it to unlock PDF
-            download, and send it to the vendor.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {onSwitchToReceiving && (

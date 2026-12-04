@@ -323,10 +323,6 @@ export function VendorBillsModule({
           <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
             Vendor Bills &amp; Payments
           </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Vendor bills explicitly sent from Purchase Receiving appear here for rate review, tax,
-            and payment settlement.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onRefresh && (
