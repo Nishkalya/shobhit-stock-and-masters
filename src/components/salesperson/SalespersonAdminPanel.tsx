@@ -80,6 +80,7 @@ import {
   updateSalespersonAdminFn,
 } from "@/utils/salesperson-server-fns";
 import { SalespersonStockTransferDialog } from "./SalespersonStockTransferDialog";
+import { SalespersonOverviewDashboard } from "./SalespersonOverviewDashboard";
 
 export function SalespersonAdminPanel({
   session,
@@ -120,7 +121,7 @@ export function SalespersonAdminPanel({
   onStockMutated: (info: { updatedLiveInventory: boolean }) => Promise<void>;
   onSignOut: () => void;
 }) {
-  const [adminTab, setAdminTab] = useState<"master" | "stock" | "sales">("master");
+  const [adminTab, setAdminTab] = useState<"overview" | "master" | "stock" | "sales">("overview");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | SalespersonStatus>("All");
   const [copiedSql, setCopiedSql] = useState(false);
@@ -610,6 +611,18 @@ export function SalespersonAdminPanel({
       >
         <button
           type="button"
+          onClick={() => setAdminTab("overview")}
+          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+            adminTab === "overview"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-card text-foreground hover:bg-muted/50"
+          }`}
+        >
+          <Receipt className="size-3.5" aria-hidden="true" />
+          Dashboard
+        </button>
+        <button
+          type="button"
           onClick={() => setAdminTab("master")}
           className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
             adminTab === "master"
@@ -645,6 +658,16 @@ export function SalespersonAdminPanel({
           Sales &amp; Invoices ({invoices.length})
         </button>
       </nav>
+
+      {adminTab === "overview" ? (
+        <SalespersonOverviewDashboard
+          salespersons={salespersons}
+          invoices={invoices}
+          stockIssues={stockIssues}
+          stockLedger={stockLedger}
+          stockBalances={stockBalances}
+        />
+      ) : null}
 
       {adminTab === "master" ? (
         <>
