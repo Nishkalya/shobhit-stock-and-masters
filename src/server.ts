@@ -2,21 +2,19 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { createStartHandler, defaultStreamHandler } from "@tanstack/react-start/server";
+import { securityHeaders } from "./lib/security-headers";
 
-type ServerEntry = {
-  fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
-};
-
-let serverEntryPromise: Promise<ServerEntry> | undefined;
-
-async function getServerEntry(): Promise<ServerEntry> {
-  if (!serverEntryPromise) {
-    serverEntryPromise = import("@tanstack/react-start/server-entry").then(
-      (m) => (m.default ?? m) as ServerEntry,
-    );
-  }
-  return serverEntryPromise;
-}
+const handler = createStartHandler((context) => {
+  const headers = securityHeaders({
+    development: import.meta.env.DEV,
+    ...(context.router.options.ssr?.nonce ? { nonce: context.router.options.ssr.nonce } : {}),
+    backendUrl: process.env["SUPABASE_URL"] ?? "",
+  });
+  for (const [name, value] of Object.entries(headers)) context.responseHeaders.set(name, value);
+  context.responseHeaders.set("Cache-Control", "no-store");
+  return defaultStreamHandler(context);
+});
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
@@ -28,10 +26,11 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  consumeLastCapturedError();
+  console.error("Page rendering failed.");
   return new Response(renderErrorPage(), {
     status: 500,
-    headers: { "content-type": "text/html; charset=utf-8" },
+    headers: { "content-type": "text/html; charset=utf-8", ...securityHeaders({ development: import.meta.env.DEV, backendUrl: process.env["SUPABASE_URL"] ?? "" }) },
   });
 }
 
@@ -48,16 +47,15 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
 export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
+  async fetch(request: Request) {
     try {
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
+      const response = await handler(request);
       return await normalizeCatastrophicSsrResponse(response);
-    } catch (error) {
-      console.error(error);
+    } catch {
+      console.error("Page rendering failed.");
       return new Response(renderErrorPage(), {
         status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
+        headers: { "content-type": "text/html; charset=utf-8", ...securityHeaders({ development: import.meta.env.DEV, backendUrl: process.env["SUPABASE_URL"] ?? "" }) },
       });
     }
   },

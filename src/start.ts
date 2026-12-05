@@ -2,6 +2,30 @@ import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/r
 
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { securityHeaders } from "./lib/security-headers";
+import { safeServerError } from "./lib/safe-server-error";
+
+const safeFunctionErrors = createMiddleware({ type: "function" }).server(async ({ next }) => {
+  try {
+    return await next();
+  } catch {
+    // Never serialize SQL messages, tokens, original causes or server stack traces.
+    throw safeServerError();
+  }
+});
+
+const securityMiddleware = createMiddleware().server(async ({ next }) => {
+  const result = await next();
+  const response = new Response(result.response.body, result.response);
+  const headers = securityHeaders({
+    development: import.meta.env.DEV,
+    backendUrl: process.env["SUPABASE_URL"] ?? "",
+  });
+  for (const [name, value] of Object.entries(headers)) {
+    if (name !== "Content-Security-Policy" || !response.headers.has(name)) response.headers.set(name, value);
+  }
+  return { ...result, response };
+});
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -10,7 +34,7 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
     if (error != null && typeof error === "object" && "statusCode" in error) {
       throw error;
     }
-    console.error(error);
+    console.error("Request failed.");
     return new Response(renderErrorPage(), {
       status: 500,
       headers: { "content-type": "text/html; charset=utf-8" },
@@ -32,6 +56,6 @@ const csrfMiddleware = createCsrfMiddleware({
 // user-managed Supabase project is connected, no middleware here sets Authorization, and the
 // project did not intentionally replace it.
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth],
-  requestMiddleware: [errorMiddleware, csrfMiddleware],
+  functionMiddleware: [attachSupabaseAuth, safeFunctionErrors],
+  requestMiddleware: [securityMiddleware, errorMiddleware, csrfMiddleware],
 }));

@@ -417,10 +417,10 @@ export async function createStockIssueAdminServer(
       }
 
       return { ok: true, issue: newIssue, cloudStockTablesReady: true };
-    } catch (err) {
+    } catch {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Failed to record stock issue in Cloud.",
+        error: "Unable to record stock issue. Please try again.",
       };
     }
   }
@@ -655,10 +655,10 @@ export async function createStockReturnServer(
       }
 
       return { ok: true, issue: newReturn, cloudStockTablesReady: true };
-    } catch (err) {
+    } catch {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Failed to record stock return in Cloud.",
+        error: "Unable to record stock return. Please try again.",
       };
     }
   }
@@ -854,10 +854,10 @@ export async function deductSalespersonStockForSaleServer(params: {
       }
 
       return { ok: true };
-    } catch (err) {
+    } catch {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : "Failed to deduct salesperson stock for sale.",
+        error: "Unable to update stock. Please try again.",
       };
     }
   }
