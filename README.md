@@ -16,12 +16,13 @@
 ## 🔄 Complete Business Workflow
 
 > Follow the cards from top to bottom. Each card feeds the next one, so stock and accounts always stay correct.
+> Every card has a **How to use** box. Open the module from the **left sidebar** (on mobile, tap the **☰ menu** at the top right), then follow the numbered clicks.
 
 <div align="center">
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 🟦 STEP 1 · MASTER CREATION
 **Set up once, update when needed**
@@ -30,6 +31,19 @@
 
 `Nothing else works until masters exist`
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Open the sidebar and click **Master Creation**.
+2. You land on the **Master Creation Dashboard**. It shows the total and active counts, and the tabs **Items, Party, UoM, Category**.
+3. Create the **UoM** first (for example ROLL, SHEET, PIECE, KILOGRAM).
+4. Create the **Category** if you use categories.
+5. Create each **Party** (vendor or customer) with its name.
+6. Create each **Item** with its name, size, and UoM.
+7. Check the **All Master Records** list below. Use the search box to find any code or name, and the tabs to filter.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -38,7 +52,7 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 🟧 STEP 2 · PURCHASE ORDER (PO)
 **Raise and approve an order to the vendor**
@@ -47,6 +61,18 @@
 
 `Module: Purchase Orders (PO)`
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Purchase Orders (PO)** in the sidebar.
+2. Click the button to create a new PO.
+3. Select the **vendor** (Party).
+4. Add each **item** and enter the **quantity**.
+5. Save the PO.
+6. Approve the PO. A PO number is created automatically.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -55,7 +81,7 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 🟩 STEP 3 · PURCHASE RECEIVING
 **Goods arrive, make a Goods Receipt against the PO**
@@ -64,6 +90,17 @@
 
 ✅ **Stock in Inventory increases automatically**
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Purchase Receiving** in the sidebar.
+2. Select the **approved PO** for which the goods arrived.
+3. Check the quantity of each item you actually received. Change it if the received quantity is different.
+4. Save the **Goods Receipt**.
+5. Open **Inventory** to confirm the stock has increased.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -72,7 +109,7 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 🟪 STEP 4 · VENDOR BILLS
 **Enter the supplier bill against the receipt**
@@ -81,6 +118,16 @@
 
 `Module: Vendor Bills & Payments`
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Vendor Bills & Payments** in the sidebar.
+2. Choose the receipt or PO the bill belongs to.
+3. Enter the **bill number**, the **amount**, and the **date**.
+4. Save the bill. It now shows as payable to that vendor.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -89,7 +136,7 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 🟨 STEP 5 · SALESPERSON STOCK (optional)
 **Admin issues stock to a salesperson**
@@ -98,6 +145,18 @@
 
 `Module: Salesperson Selling`
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Salesperson Selling** in the sidebar.
+2. The first time, set the **Admin password** and sign in as Admin.
+3. Add a salesperson: enter a **name, Login ID, and Password**, then save.
+4. Issue stock: choose the salesperson, pick the items and quantities, and save the issue.
+5. The salesperson signs in with their own Login ID and password and sees **only their own stock**.
+6. To reset access, the admin edits the salesperson and enters a new password.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -106,7 +165,7 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 🟥 STEP 6 · SALE ORDER (SO)
 **Create a sale, or the salesperson sells from their login**
@@ -115,6 +174,18 @@
 
 ✅ **Stock reduces automatically**
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Sale Orders (SO)** in the sidebar.
+2. Click the button to create a new sale order.
+3. Select the **customer** (Party).
+4. Add each **item** and enter the **quantity and rate**.
+5. Confirm and save the order.
+6. Check **Inventory** to see the stock go down.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -123,7 +194,7 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 💰 STEP 7 · PAYMENTS
 **Record money received and money paid**
@@ -132,6 +203,16 @@
 
 `Module: Payment`
 
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Vendor Bills & Payments** (to pay a supplier) or the payment section for customers.
+2. Select the **bill or order** the payment is for.
+3. Enter the **amount**, the **date**, and the **payment mode**.
+4. Save. The balance due updates automatically.
+
+</details>
+
 </td>
 </tr>
 </table>
@@ -140,12 +221,22 @@
 
 <table>
 <tr>
-<td align="center" width="520">
+<td align="center" width="560">
 
 ### 📊 STEP 8 · CHECK AND REPORT
 **Verify the numbers at the end of the day**
 
 📒 Item Ledger shows every stock in and out &nbsp;·&nbsp; 📈 Reports show totals and stock status
+
+<details>
+<summary><b>👉 How to use (click to open)</b></summary>
+
+1. Click **Inventory** and open the **Item Ledger** for any item to see each stock in and stock out entry and its balance.
+2. Click **Payment Report** in the sidebar to see totals.
+3. Use the search box or filters to narrow down by item, party, or date.
+4. If a number looks wrong, open the Item Ledger of that item and check each movement.
+
+</details>
 
 </td>
 </tr>
