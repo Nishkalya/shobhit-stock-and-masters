@@ -831,7 +831,9 @@ export function ReportsModule({
                         <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
                           {row.dateIso}
                         </td>
-                        <td className="py-3 px-3 font-medium text-foreground">{row.supplierName}</td>
+                        <td className="py-3 px-3 font-medium text-foreground">
+                          {row.supplierName}
+                        </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums">
                           {row.orderedUnits}
                         </td>
@@ -1157,8 +1159,8 @@ export function ReportsModule({
                 ))}
                 <div className="bg-muted/30 p-3.5 flex items-center justify-between text-xs font-semibold">
                   <span>
-                    Total ({inventoryRows.length} items · {inventoryTotalUnits.toLocaleString("en-IN")}{" "}
-                    units)
+                    Total ({inventoryRows.length} items ·{" "}
+                    {inventoryTotalUnits.toLocaleString("en-IN")} units)
                   </span>
                   <span className="font-mono text-primary">{formatInr(inventoryTotalValue)}</span>
                 </div>

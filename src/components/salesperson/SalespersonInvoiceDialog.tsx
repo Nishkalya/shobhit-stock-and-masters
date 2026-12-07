@@ -147,7 +147,9 @@ export function SalespersonInvoiceDialog({
       <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col rounded-xl bg-white shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">Create Selling Invoice</h2>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
+              Create Selling Invoice
+            </h2>
             <p className="text-xs text-slate-500">
               Issue customer invoice from your assigned live stock balance.
             </p>

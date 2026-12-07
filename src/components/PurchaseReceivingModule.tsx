@@ -620,9 +620,7 @@ export function PurchaseReceivingModule({
   function handleExtraRateChange(extraId: string, rawVal: string) {
     const trimmed = rawVal.trim();
     const parsed = trimmed === "" ? undefined : Math.max(0, Number(trimmed) || 0);
-    setExtraItems((prev) =>
-      prev.map((it) => (it.id === extraId ? { ...it, rate: parsed } : it)),
-    );
+    setExtraItems((prev) => prev.map((it) => (it.id === extraId ? { ...it, rate: parsed } : it)));
   }
 
   // Fill all items of a PI to their remaining pending quantity
@@ -866,7 +864,8 @@ export function PurchaseReceivingModule({
   );
   const totalReceivedUnits =
     selectedPIs.reduce(
-      (sum, pi) => sum + pi.items.reduce((iSum, it) => iSum + sanitizeReceivedQty(it.receivedQty), 0),
+      (sum, pi) =>
+        sum + pi.items.reduce((iSum, it) => iSum + sanitizeReceivedQty(it.receivedQty), 0),
       0,
     ) + extraItems.reduce((sum, it) => sum + it.receivedQty, 0);
   const totalRemainingBalanceUnits = selectedPIs.reduce(
@@ -874,7 +873,8 @@ export function PurchaseReceivingModule({
       sum +
       pi.items.reduce(
         (iSum, it) =>
-          iSum + calculatePendingBalanceAfterCurrent(it.pendingQty, sanitizeReceivedQty(it.receivedQty)),
+          iSum +
+          calculatePendingBalanceAfterCurrent(it.pendingQty, sanitizeReceivedQty(it.receivedQty)),
         0,
       ),
     0,
@@ -1794,7 +1794,10 @@ export function PurchaseReceivingModule({
                         </tbody>
                         <tfoot className="border-t border-border bg-muted/25 text-xs font-semibold">
                           <tr>
-                            <td colSpan={2} className="py-2.5 pl-4 pr-3 text-right text-muted-foreground">
+                            <td
+                              colSpan={2}
+                              className="py-2.5 pl-4 pr-3 text-right text-muted-foreground"
+                            >
                               Total
                             </td>
                             <td className="py-2.5 px-3 text-center font-mono tabular-nums text-foreground">
@@ -1857,7 +1860,9 @@ export function PurchaseReceivingModule({
                               </span>
                               <span className="text-foreground">
                                 Total:{" "}
-                                <strong className="text-primary">{formatInr(rowTotalAmount)}</strong>
+                                <strong className="text-primary">
+                                  {formatInr(rowTotalAmount)}
+                                </strong>
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
@@ -1872,11 +1877,7 @@ export function PurchaseReceivingModule({
                                   aria-label={`Mobile Received quantity for ${it.itemName}`}
                                   value={it.receivedQty}
                                   onChange={(e) =>
-                                    handleQtyChange(
-                                      pi.piNumber,
-                                      it.id,
-                                      Number(e.target.value) || 0,
-                                    )
+                                    handleQtyChange(pi.piNumber, it.id, Number(e.target.value) || 0)
                                   }
                                   className="h-9 w-full text-center font-mono font-semibold tabular-nums bg-background"
                                 />
@@ -2047,7 +2048,10 @@ export function PurchaseReceivingModule({
                         </tbody>
                         <tfoot className="border-t border-border bg-muted/25 text-xs font-semibold">
                           <tr>
-                            <td colSpan={2} className="py-2.5 pl-4 pr-3 text-right text-muted-foreground">
+                            <td
+                              colSpan={2}
+                              className="py-2.5 pl-4 pr-3 text-right text-muted-foreground"
+                            >
                               Total
                             </td>
                             <td className="py-2.5 px-3 text-center font-mono text-muted-foreground">
@@ -2104,10 +2108,14 @@ export function PurchaseReceivingModule({
                               </Button>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
-                              <span className="text-muted-foreground">Receivable: Direct Entry</span>
+                              <span className="text-muted-foreground">
+                                Receivable: Direct Entry
+                              </span>
                               <span className="text-foreground">
                                 Total:{" "}
-                                <strong className="text-primary">{formatInr(rowTotalAmount)}</strong>
+                                <strong className="text-primary">
+                                  {formatInr(rowTotalAmount)}
+                                </strong>
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
@@ -2677,7 +2685,9 @@ export function PurchaseReceivingModule({
                     <div key={row.piId} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="font-mono font-bold text-sm text-foreground">{row.piNumber}</p>
+                          <p className="font-mono font-bold text-sm text-foreground">
+                            {row.piNumber}
+                          </p>
                           <p className="text-xs font-medium text-foreground">{row.supplierName}</p>
                           <p className="text-[11px] text-muted-foreground">{row.piDate}</p>
                         </div>
@@ -2688,22 +2698,31 @@ export function PurchaseReceivingModule({
 
                       <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
                         <div>
-                          <span className="text-[10px] text-muted-foreground block font-sans">Ordered</span>
+                          <span className="text-[10px] text-muted-foreground block font-sans">
+                            Ordered
+                          </span>
                           <span className="font-medium text-foreground">{row.orderedTotal}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-muted-foreground block font-sans">Received</span>
+                          <span className="text-[10px] text-muted-foreground block font-sans">
+                            Received
+                          </span>
                           <span className="font-medium text-success">{row.receivedTotal}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-muted-foreground block font-sans">Pending</span>
+                          <span className="text-[10px] text-muted-foreground block font-sans">
+                            Pending
+                          </span>
                           <span className="font-bold text-amber-700">{row.pendingTotal}</span>
                         </div>
                       </div>
 
                       {row.pendingItems.length > 0 && (
                         <p className="text-xs text-muted-foreground truncate">
-                          Items: {row.pendingItems.map((it) => `${it.itemName} (${it.pendingQty})`).join(", ")}
+                          Items:{" "}
+                          {row.pendingItems
+                            .map((it) => `${it.itemName} (${it.pendingQty})`)
+                            .join(", ")}
                         </p>
                       )}
 
@@ -2818,7 +2837,9 @@ export function PurchaseReceivingModule({
                 <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
                   <span>{po.items.length} line items</span>
                   <span className="font-mono font-semibold text-foreground">
-                    Total: {po.items.reduce((s, it) => s + Number(it.indentQty ?? it.expectedQty ?? 0), 0)} units
+                    Total:{" "}
+                    {po.items.reduce((s, it) => s + Number(it.indentQty ?? it.expectedQty ?? 0), 0)}{" "}
+                    units
                   </span>
                 </div>
               </div>

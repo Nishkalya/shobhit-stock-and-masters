@@ -425,7 +425,9 @@ export function PrivateReportsSection({ state }: { state: PrivateModuleState }) 
               <tbody className="divide-y divide-border">
                 {purchaseRows.map((p) => (
                   <tr key={p.id}>
-                    <td className="px-4 py-3 font-mono text-xs font-semibold">{p.purchaseNumber}</td>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold">
+                      {p.purchaseNumber}
+                    </td>
                     <td className="px-4 py-3">{p.date}</td>
                     <td className="px-4 py-3 font-medium">{p.supplierName}</td>
                     <td className="px-4 py-3">{p.paymentMode}</td>
@@ -638,7 +640,9 @@ export function PrivateReportsSection({ state }: { state: PrivateModuleState }) 
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-mono font-bold text-foreground">Avail: {row.availableStock}</p>
+                    <p className="font-mono font-bold text-foreground">
+                      Avail: {row.availableStock}
+                    </p>
                     <p className="font-mono text-[11px] text-muted-foreground">
                       {formatMoneyInr(row.stockValueAtPurchase)}
                     </p>

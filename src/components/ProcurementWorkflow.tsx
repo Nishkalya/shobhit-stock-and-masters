@@ -209,7 +209,8 @@ function buildWhatsAppPoUrl(order: PurchaseOrder, rawPhone: string): string {
       return `${idx + 1}. ${item.itemName} - ${qty}${uom}${ratePart}`;
     })
     .join("\n");
-  const extraCount = order.items.length > 12 ? `\n...and ${order.items.length - 12} more items` : "";
+  const extraCount =
+    order.items.length > 12 ? `\n...and ${order.items.length - 12} more items` : "";
   const message = [
     `Hello ${order.supplierName},`,
     `Please find Purchase Order *${order.poNumber}* (${order.date}) from *SHOBHIT SALES AGENCIES*.`,
@@ -585,7 +586,9 @@ function PurchaseOrderFormatDialog({
                           </p>
                           <p className="font-mono text-[11px] text-slate-500">
                             {item.code}
-                            {item.indentSize && item.indentSize !== "—" ? ` · Size: ${item.indentSize}` : ""}
+                            {item.indentSize && item.indentSize !== "—"
+                              ? ` · Size: ${item.indentSize}`
+                              : ""}
                           </p>
                         </div>
                         <span className="font-mono font-bold text-slate-900 shrink-0 tabular-nums">
@@ -593,8 +596,13 @@ function PurchaseOrderFormatDialog({
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 font-mono pt-1 border-t border-slate-100">
-                        <span>Qty: {calc.qty} {item.uom || ""}</span>
-                        <span>Rate: {calc.rate > 0 ? formatInr(calc.rate) : "—"} · GST {calc.gstPercent}%</span>
+                        <span>
+                          Qty: {calc.qty} {item.uom || ""}
+                        </span>
+                        <span>
+                          Rate: {calc.rate > 0 ? formatInr(calc.rate) : "—"} · GST {calc.gstPercent}
+                          %
+                        </span>
                       </div>
                     </div>
                   );
@@ -1496,8 +1504,7 @@ export function ProcurementWorkflow({
         i.code.toLowerCase() === trimmedItemSearch.toLowerCase(),
     );
     const showNewItemOption = Boolean(trimmedItemSearch && !hasExactItemMatch);
-    const totalSearchSelectableCount =
-      filteredMasterItems.length + (showNewItemOption ? 1 : 0);
+    const totalSearchSelectableCount = filteredMasterItems.length + (showNewItemOption ? 1 : 0);
     const clampedHighlightIdx =
       totalSearchSelectableCount > 0
         ? Math.max(0, Math.min(highlightedSearchIdx, totalSearchSelectableCount - 1))
@@ -1557,7 +1564,10 @@ export function ProcurementWorkflow({
           >
             <div className="grid gap-4 md:grid-cols-12">
               <div className="space-y-1.5 md:col-span-3">
-                <label htmlFor="indent-number" className="block text-sm font-medium text-foreground">
+                <label
+                  htmlFor="indent-number"
+                  className="block text-sm font-medium text-foreground"
+                >
                   PO Number
                 </label>
                 <Input
@@ -1570,7 +1580,10 @@ export function ProcurementWorkflow({
               </div>
 
               <div className="space-y-1.5 md:col-span-6">
-                <label htmlFor="indent-vendor" className="block text-sm font-medium text-foreground">
+                <label
+                  htmlFor="indent-vendor"
+                  className="block text-sm font-medium text-foreground"
+                >
                   Vendor / Supplier
                 </label>
                 <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
@@ -1681,7 +1694,9 @@ export function ProcurementWorkflow({
                   </PopoverContent>
                 </Popover>
                 {validationErrors.supplier && (
-                  <p className="text-xs font-medium text-destructive">{validationErrors.supplier}</p>
+                  <p className="text-xs font-medium text-destructive">
+                    {validationErrors.supplier}
+                  </p>
                 )}
               </div>
 
@@ -1967,7 +1982,9 @@ export function ProcurementWorkflow({
                                               <CommandItem
                                                 key={item.id}
                                                 value={`${item.id}-${item.code}-${item.name}`}
-                                                onSelect={() => replaceRowWithMasterItem(row.id, item)}
+                                                onSelect={() =>
+                                                  replaceRowWithMasterItem(row.id, item)
+                                                }
                                                 className="flex items-center justify-between gap-2 py-2 cursor-pointer"
                                               >
                                                 <div className="flex items-center gap-2 min-w-0">
@@ -2033,7 +2050,10 @@ export function ProcurementWorkflow({
                                 }}
                               >
                                 <PopoverAnchor asChild>
-                                  <div className="relative flex items-center" data-rate-row-id={row.id}>
+                                  <div
+                                    className="relative flex items-center"
+                                    data-rate-row-id={row.id}
+                                  >
                                     <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
                                       ₹
                                     </span>
@@ -2319,7 +2339,9 @@ export function ProcurementWorkflow({
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <div className="space-y-1">
-                            <label className="text-xs font-medium text-muted-foreground">Rate</label>
+                            <label className="text-xs font-medium text-muted-foreground">
+                              Rate
+                            </label>
                             <Input
                               aria-label={`Mobile Item ${idx + 1} rate`}
                               type="number"
@@ -2627,9 +2649,7 @@ export function ProcurementWorkflow({
       {/* Top Header */}
       <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-3xl font-semibold leading-tight text-foreground">
-            Purchase Order
-          </h1>
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">Purchase Order</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {onSwitchToReceiving && (
@@ -2961,7 +2981,9 @@ export function ProcurementWorkflow({
                               </p>
                               <p className="font-mono text-[11px] text-muted-foreground">
                                 {item.code}
-                                {item.indentSize && item.indentSize !== "—" ? ` · ${item.indentSize}` : ""}
+                                {item.indentSize && item.indentSize !== "—"
+                                  ? ` · ${item.indentSize}`
+                                  : ""}
                               </p>
                             </div>
                             <span className="font-mono font-bold text-foreground shrink-0 tabular-nums">
@@ -2969,9 +2991,15 @@ export function ProcurementWorkflow({
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/50">
-                            <span>Qty: {qty} {item.uom || ""}</span>
                             <span>
-                              Rate: {item.rate !== undefined && Number.isFinite(item.rate) ? formatInr(item.rate) : "—"} · GST {calc.gstPercent}%
+                              Qty: {qty} {item.uom || ""}
+                            </span>
+                            <span>
+                              Rate:{" "}
+                              {item.rate !== undefined && Number.isFinite(item.rate)
+                                ? formatInr(item.rate)
+                                : "—"}{" "}
+                              · GST {calc.gstPercent}%
                             </span>
                           </div>
                         </div>

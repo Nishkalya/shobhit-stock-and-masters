@@ -13,11 +13,13 @@ import type { SalespersonAuthSession, SalespersonBootstrapStatus } from "@/utils
 export function SalespersonAuthGate({
   bootstrap,
   loadingBootstrap,
+  activeTab = "dashboard",
   onSignedIn,
   onBootstrapUpdated,
 }: {
   bootstrap: SalespersonBootstrapStatus | null;
   loadingBootstrap: boolean;
+  activeTab?: "dashboard" | "stock" | "invoices" | "payments" | undefined;
   onSignedIn: (session: SalespersonAuthSession) => void;
   onBootstrapUpdated: (next: SalespersonBootstrapStatus) => void;
 }) {
@@ -39,6 +41,14 @@ export function SalespersonAuthGate({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const needsAdminSetup = Boolean(bootstrap?.needsAdminSetup);
+  const activeTabLabel =
+    activeTab === "stock"
+      ? "Stock"
+      : activeTab === "invoices"
+        ? "Invoices"
+        : activeTab === "payments"
+          ? "Payments"
+          : "Dashboard";
 
   async function handleAdminSetupSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,16 +123,21 @@ export function SalespersonAuthGate({
   return (
     <div className="mx-auto max-w-4xl py-2 space-y-6">
       <header className="border-b border-border pb-5">
-        <h1 className="text-3xl font-semibold leading-tight text-foreground">
-          Salesperson Selling &amp; Invoice Management
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
+            Salesperson Selling &amp; Invoice Management
+          </h1>
+          <span className="inline-flex items-center rounded-md border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+            Section: {activeTabLabel}
+          </span>
+        </div>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-5 items-start">
         {/* Login Card */}
         <section
           aria-label="Salesperson Selling Sign In"
-          className="lg:col-span-3 rounded-xl border border-border bg-card p-6 shadow-2xs space-y-5"
+          className="lg:col-span-3 rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs space-y-5"
         >
           <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-1">
             <button
@@ -132,13 +147,13 @@ export function SalespersonAuthGate({
                 setErrorMessage(null);
               }}
               aria-pressed={loginMode === "salesperson"}
-              className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                 loginMode === "salesperson"
                   ? "bg-primary text-primary-foreground shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <UserCheck className="size-4" aria-hidden="true" />
+              <UserCheck className="size-4 shrink-0" aria-hidden="true" />
               Salesperson Login
             </button>
             <button
@@ -148,13 +163,13 @@ export function SalespersonAuthGate({
                 setErrorMessage(null);
               }}
               aria-pressed={loginMode === "admin"}
-              className={`flex items-center justify-center gap-2 rounded-md py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                 loginMode === "admin"
                   ? "bg-primary text-primary-foreground shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <ShieldCheck className="size-4" aria-hidden="true" />
+              <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
               {needsAdminSetup ? "Admin Setup" : "Admin Login"}
             </button>
           </div>
@@ -200,7 +215,7 @@ export function SalespersonAuthGate({
                       value={adminPassword}
                       onChange={(e) => setAdminPassword(e.target.value)}
                       placeholder="Minimum 6 characters"
-                      className="h-10 pr-10 bg-background"
+                      className="h-11 pr-11 bg-background"
                       autoComplete="new-password"
                       required
                     />
@@ -208,7 +223,7 @@ export function SalespersonAuthGate({
                       type="button"
                       aria-label={showAdminPassword ? "Hide password" : "Show password"}
                       onClick={() => setShowAdminPassword((v) => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="absolute right-0 top-1/2 -translate-y-1/2 flex size-11 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       {showAdminPassword ? (
                         <EyeOff className="size-4" />
@@ -232,7 +247,7 @@ export function SalespersonAuthGate({
                     value={adminConfirmPassword}
                     onChange={(e) => setAdminConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className="h-10 bg-background"
+                    className="h-11 bg-background"
                     autoComplete="new-password"
                     required
                   />
@@ -241,7 +256,7 @@ export function SalespersonAuthGate({
                 <Button
                   type="submit"
                   disabled={submitting}
-                  className="h-10 w-full font-semibold cursor-pointer"
+                  className="h-11 min-h-[44px] w-full font-semibold cursor-pointer"
                 >
                   {submitting ? "Saving..." : "Save Admin Password & Sign In"}
                 </Button>
@@ -266,7 +281,7 @@ export function SalespersonAuthGate({
                       value={adminPassword}
                       onChange={(e) => setAdminPassword(e.target.value)}
                       placeholder="Enter Admin password"
-                      className="h-10 pr-10 bg-background"
+                      className="h-11 pr-11 bg-background"
                       autoComplete="current-password"
                       required
                     />
@@ -274,7 +289,7 @@ export function SalespersonAuthGate({
                       type="button"
                       aria-label={showAdminPassword ? "Hide password" : "Show password"}
                       onClick={() => setShowAdminPassword((v) => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="absolute right-0 top-1/2 -translate-y-1/2 flex size-11 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       {showAdminPassword ? (
                         <EyeOff className="size-4" />
@@ -288,7 +303,7 @@ export function SalespersonAuthGate({
                 <Button
                   type="submit"
                   disabled={submitting}
-                  className="h-10 w-full font-semibold cursor-pointer"
+                  className="h-11 min-h-[44px] w-full font-semibold cursor-pointer"
                 >
                   <Lock className="size-4" aria-hidden="true" />
                   {submitting ? "Signing in..." : "Sign In as Admin"}
@@ -310,7 +325,7 @@ export function SalespersonAuthGate({
                   <button
                     type="button"
                     onClick={() => setLoginMode("admin")}
-                    className="font-semibold text-primary underline underline-offset-2 cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center font-semibold text-primary underline underline-offset-2 cursor-pointer"
                   >
                     Admin Setup
                   </button>{" "}
@@ -328,7 +343,7 @@ export function SalespersonAuthGate({
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
                   placeholder="e.g. rahul01"
-                  className="h-10 font-mono bg-background"
+                  className="h-11 font-mono bg-background"
                   autoComplete="username"
                   required
                 />
@@ -345,7 +360,7 @@ export function SalespersonAuthGate({
                     value={spPassword}
                     onChange={(e) => setSpPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="h-10 pr-10 bg-background"
+                    className="h-11 pr-11 bg-background"
                     autoComplete="current-password"
                     required
                   />
@@ -353,7 +368,7 @@ export function SalespersonAuthGate({
                     type="button"
                     aria-label={showSpPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowSpPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 flex size-11 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
                   >
                     {showSpPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
@@ -363,7 +378,7 @@ export function SalespersonAuthGate({
               <Button
                 type="submit"
                 disabled={submitting}
-                className="h-10 w-full font-semibold cursor-pointer"
+                className="h-11 min-h-[44px] w-full font-semibold cursor-pointer"
               >
                 <UserCheck className="size-4" aria-hidden="true" />
                 {submitting ? "Verifying..." : "Sign In as Salesperson"}

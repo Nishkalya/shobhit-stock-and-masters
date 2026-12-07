@@ -97,6 +97,8 @@ export function SalespersonAdminPanel({
   clientInventoryForFallback,
   projectRef,
   loading,
+  activeTab,
+  onTabChange,
   onReload,
   onStockMutated,
   onSignOut,
@@ -116,11 +118,20 @@ export function SalespersonAdminPanel({
   clientInventoryForFallback: InventorySnapshotItem[];
   projectRef: string;
   loading: boolean;
+  activeTab?: "dashboard" | "stock" | "invoices" | "payments" | undefined;
+  onTabChange?: ((tab: "dashboard" | "stock" | "invoices" | "payments") => void) | undefined;
   onReload: () => Promise<void>;
   onStockMutated: (info: { updatedLiveInventory: boolean }) => Promise<void>;
   onSignOut: () => void;
 }) {
-  const [adminTab, setAdminTab] = useState<"master" | "stock" | "sales">("master");
+  const [localAdminTab, setLocalAdminTab] = useState<
+    "dashboard" | "stock" | "invoices" | "payments"
+  >("dashboard");
+  const currentTab = activeTab ?? localAdminTab;
+  const setCurrentTab = (next: "dashboard" | "stock" | "invoices" | "payments") => {
+    setLocalAdminTab(next);
+    onTabChange?.(next);
+  };
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | SalespersonStatus>("All");
   const [copiedSql, setCopiedSql] = useState(false);
@@ -129,11 +140,9 @@ export function SalespersonAdminPanel({
   // Sales & Invoices Tab state
   const [salesSearch, setSalesSearch] = useState("");
   const [salesSpFilter, setSalesSpFilter] = useState<string>("All");
-  const [salesStatusFilter, setSalesStatusFilter] = useState<
-    "All" | "Paid" | "Partial" | "Unpaid"
-  >("All");
-  const [salesSubView, setSalesSubView] = useState<"invoices" | "collections">("invoices");
-  const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
+  const [salesStatusFilter, setSalesStatusFilter] = useState<"All" | "Paid" | "Partial" | "Unpaid">(
+    "All",
+  );
 
   // Stock Issue & Ledger Tab state
   const [stockSearch, setStockSearch] = useState("");
@@ -447,7 +456,7 @@ export function SalespersonAdminPanel({
             type="button"
             variant="outline"
             onClick={() => setAuditOpen(true)}
-            className="h-10 px-3.5 text-sm font-medium cursor-pointer"
+            className="h-11 min-h-[44px] px-3.5 text-sm font-medium cursor-pointer"
           >
             <History className="size-4" aria-hidden="true" />
             Audit Log ({auditLogs.length})
@@ -457,7 +466,7 @@ export function SalespersonAdminPanel({
             variant="outline"
             onClick={() => void onReload()}
             disabled={loading}
-            className="h-10 px-3.5 text-sm font-medium cursor-pointer"
+            className="h-11 min-h-[44px] px-3.5 text-sm font-medium cursor-pointer"
           >
             <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             Refresh
@@ -467,7 +476,7 @@ export function SalespersonAdminPanel({
             variant="outline"
             onClick={() => openIssueDialog()}
             disabled={stats.active === 0}
-            className="h-10 px-3.5 text-sm font-semibold cursor-pointer"
+            className="h-11 min-h-[44px] px-3.5 text-sm font-semibold cursor-pointer"
           >
             <ArrowUpRight className="size-4 text-primary" aria-hidden="true" />
             Issue Stock
@@ -475,7 +484,7 @@ export function SalespersonAdminPanel({
           <Button
             type="button"
             onClick={openCreateDialog}
-            className="h-10 px-4 text-sm font-semibold cursor-pointer"
+            className="h-11 min-h-[44px] px-4 text-sm font-semibold cursor-pointer"
           >
             <Plus className="size-4" aria-hidden="true" />
             Add Salesperson
@@ -484,7 +493,7 @@ export function SalespersonAdminPanel({
             type="button"
             variant="outline"
             onClick={onSignOut}
-            className="h-10 px-3.5 text-sm font-medium cursor-pointer"
+            className="h-11 min-h-[44px] px-3.5 text-sm font-medium cursor-pointer"
           >
             <LogOut className="size-4" aria-hidden="true" />
             Sign Out
@@ -607,43 +616,55 @@ export function SalespersonAdminPanel({
       >
         <button
           type="button"
-          onClick={() => setAdminTab("master")}
-          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
-            adminTab === "master"
+          onClick={() => setCurrentTab("dashboard")}
+          className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+            currentTab === "dashboard"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-card text-foreground hover:bg-muted/50"
           }`}
         >
           <Users className="size-3.5" aria-hidden="true" />
-          Salesperson Master ({salespersons.length})
+          Dashboard &amp; Master ({salespersons.length})
         </button>
         <button
           type="button"
-          onClick={() => setAdminTab("stock")}
-          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
-            adminTab === "stock"
+          onClick={() => setCurrentTab("stock")}
+          className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+            currentTab === "stock"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-card text-foreground hover:bg-muted/50"
           }`}
         >
           <Boxes className="size-3.5" aria-hidden="true" />
-          Stock Issue &amp; Ledger ({stockIssues.length})
+          Stock ({stockIssues.length})
         </button>
         <button
           type="button"
-          onClick={() => setAdminTab("sales")}
-          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
-            adminTab === "sales"
+          onClick={() => setCurrentTab("invoices")}
+          className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+            currentTab === "invoices"
               ? "border-primary bg-primary text-primary-foreground"
               : "border-border bg-card text-foreground hover:bg-muted/50"
           }`}
         >
           <Receipt className="size-3.5" aria-hidden="true" />
-          Sales &amp; Invoices ({invoices.length})
+          Invoices ({invoices.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setCurrentTab("payments")}
+          className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+            currentTab === "payments"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-card text-foreground hover:bg-muted/50"
+          }`}
+        >
+          <Wallet className="size-3.5" aria-hidden="true" />
+          Payments ({payments.length})
         </button>
       </nav>
 
-      {adminTab === "master" ? (
+      {currentTab === "dashboard" ? (
         <>
           {/* Filter & Search Bar */}
           <section className="rounded-xl border border-border bg-card p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -712,6 +733,7 @@ export function SalespersonAdminPanel({
                       {filtered.map((sp) => {
                         const spStock = stockTotalsBySp.get(sp.id);
                         const heldUnits = spStock?.availableQty ?? 0;
+                        const spMetrics = salespersonMetrics.get(sp.id);
                         return (
                           <tr key={sp.id} className="hover:bg-muted/20">
                             <td className="py-3 pl-4 pr-2 font-mono font-semibold text-foreground whitespace-nowrap">
@@ -729,10 +751,10 @@ export function SalespersonAdminPanel({
                               {heldUnits}
                             </td>
                             <td className="py-3 px-2 text-right font-mono tabular-nums text-muted-foreground">
-                              ₹0.00
+                              ₹{(spMetrics?.totalSales ?? 0).toFixed(2)}
                             </td>
                             <td className="py-3 px-2 text-right font-mono tabular-nums text-muted-foreground">
-                              ₹0.00
+                              ₹{(spMetrics?.balanceDue ?? 0).toFixed(2)}
                             </td>
                             <td className="py-3 px-2 text-center">
                               <span
@@ -917,7 +939,7 @@ export function SalespersonAdminPanel({
             )}
           </section>
         </>
-      ) : (
+      ) : currentTab === "stock" ? (
         <div className="space-y-4">
           {/* Stock Issue & Return Toolbar */}
           <section className="rounded-xl border border-border bg-card p-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1011,154 +1033,170 @@ export function SalespersonAdminPanel({
             {filteredIssues.length > 0 ? (
               <>
                 <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                    <tr>
-                      <th className="py-2.5 pl-4 pr-2">Slip #</th>
-                      <th className="py-2.5 px-2">Type</th>
-                      <th className="py-2.5 px-2">Date</th>
-                      <th className="py-2.5 px-2">Salesperson</th>
-                      <th className="py-2.5 px-2">Items</th>
-                      <th className="py-2.5 px-2 text-right">Total Qty</th>
-                      <th className="py-2.5 pl-2 pr-4 text-right">Value</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {filteredIssues.map((iss) => {
-                      const expanded = expandedIssueId === iss.id;
-                      return (
-                        <tr
-                          key={iss.id}
-                          onClick={() => setExpandedIssueId(expanded ? null : iss.id)}
-                          className="hover:bg-muted/20 cursor-pointer align-top"
-                        >
-                          <td className="py-3 pl-4 pr-2 font-mono font-semibold text-foreground whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1">
-                              {expanded ? (
-                                <ChevronDown className="size-3.5 text-muted-foreground" />
-                              ) : (
-                                <ChevronRight className="size-3.5 text-muted-foreground" />
-                              )}
-                              {iss.issueNumber}
-                            </span>
-                          </td>
-                          <td className="py-3 px-2">
-                            <span
-                              className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                                iss.transferType === "Issue"
-                                  ? "border-primary/30 bg-primary/10 text-primary"
-                                  : "border-amber-200 bg-amber-50 text-amber-800"
-                              }`}
-                            >
-                              {iss.transferType}
-                            </span>
-                          </td>
-                          <td className="py-3 px-2 font-mono text-muted-foreground whitespace-nowrap">
-                            {iss.issueDate}
-                          </td>
-                          <td className="py-3 px-2 font-medium text-foreground">
-                            {iss.salespersonCode} · {iss.salespersonName}
-                          </td>
-                          <td className="py-3 px-2 text-muted-foreground">
-                            <div>
-                              {iss.items.length} item(s):{" "}
-                              {iss.items.map((it) => `${it.itemName} (${it.qty})`).join(", ")}
-                            </div>
-                            {expanded && iss.items.length > 0 && (
-                              <div className="mt-2 rounded-lg border border-border bg-background p-2 space-y-1 text-[11px]">
-                                {iss.items.map((it) => (
-                                  <div
-                                    key={it.id}
-                                    className="flex items-center justify-between gap-2 font-mono"
-                                  >
-                                    <span>
-                                      {it.itemCode} · {it.itemName}
-                                    </span>
-                                    <span>
-                                      {it.qty} {it.uom} × ₹{it.rate.toFixed(2)} = ₹
-                                      {it.amount.toFixed(2)}
-                                    </span>
-                                  </div>
-                                ))}
-                                {iss.notes && (
-                                  <p className="pt-1 text-muted-foreground font-sans">
-                                    Note: {iss.notes}
-                                  </p>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                      <tr>
+                        <th className="py-2.5 pl-4 pr-2">Slip #</th>
+                        <th className="py-2.5 px-2">Type</th>
+                        <th className="py-2.5 px-2">Date</th>
+                        <th className="py-2.5 px-2">Salesperson</th>
+                        <th className="py-2.5 px-2">Items</th>
+                        <th className="py-2.5 px-2 text-right">Total Qty</th>
+                        <th className="py-2.5 pl-2 pr-4 text-right">Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredIssues.map((iss) => {
+                        const expanded = expandedIssueId === iss.id;
+                        return (
+                          <tr
+                            key={iss.id}
+                            onClick={() => setExpandedIssueId(expanded ? null : iss.id)}
+                            className="hover:bg-muted/20 cursor-pointer align-top"
+                          >
+                            <td className="py-3 pl-4 pr-2 font-mono font-semibold text-foreground whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1">
+                                {expanded ? (
+                                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                                ) : (
+                                  <ChevronRight className="size-3.5 text-muted-foreground" />
                                 )}
+                                {iss.issueNumber}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2">
+                              <span
+                                className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                  iss.transferType === "Issue"
+                                    ? "border-primary/30 bg-primary/10 text-primary"
+                                    : "border-amber-200 bg-amber-50 text-amber-800"
+                                }`}
+                              >
+                                {iss.transferType}
+                              </span>
+                            </td>
+                            <td className="py-3 px-2 font-mono text-muted-foreground whitespace-nowrap">
+                              {iss.issueDate}
+                            </td>
+                            <td className="py-3 px-2 font-medium text-foreground">
+                              {iss.salespersonCode} · {iss.salespersonName}
+                            </td>
+                            <td className="py-3 px-2 text-muted-foreground">
+                              <div>
+                                {iss.items.length} item(s):{" "}
+                                {iss.items.map((it) => `${it.itemName} (${it.qty})`).join(", ")}
                               </div>
-                            )}
-                          </td>
-                          <td className="py-3 px-2 text-right font-mono font-semibold text-foreground">
-                            {iss.totalQty}
-                          </td>
-                          <td className="py-3 pl-2 pr-4 text-right font-mono font-semibold text-foreground">
+                              {expanded && iss.items.length > 0 && (
+                                <div className="mt-2 rounded-lg border border-border bg-background p-2 space-y-1 text-[11px]">
+                                  {iss.items.map((it) => (
+                                    <div
+                                      key={it.id}
+                                      className="flex items-center justify-between gap-2 font-mono"
+                                    >
+                                      <span>
+                                        {it.itemCode} · {it.itemName}
+                                      </span>
+                                      <span>
+                                        {it.qty} {it.uom} × ₹{it.rate.toFixed(2)} = ₹
+                                        {it.amount.toFixed(2)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {iss.notes && (
+                                    <p className="pt-1 text-muted-foreground font-sans">
+                                      Note: {iss.notes}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-2 text-right font-mono font-semibold text-foreground">
+                              {iss.totalQty}
+                            </td>
+                            <td className="py-3 pl-2 pr-4 text-right font-mono font-semibold text-foreground">
+                              ₹
+                              {iss.totalValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked Slips Cards */}
+                <div className="divide-y divide-border sm:hidden">
+                  {filteredIssues.map((iss) => {
+                    const expanded = expandedIssueId === iss.id;
+                    return (
+                      <div
+                        key={iss.id}
+                        onClick={() => setExpandedIssueId(expanded ? null : iss.id)}
+                        className="p-3.5 space-y-2 cursor-pointer hover:bg-muted/10 transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono font-bold text-xs text-foreground flex items-center gap-1">
+                              {iss.issueNumber}
+                              {expanded ? (
+                                <ChevronDown className="size-3 text-muted-foreground" />
+                              ) : (
+                                <ChevronRight className="size-3 text-muted-foreground" />
+                              )}
+                            </p>
+                            <p className="text-xs font-medium text-foreground">
+                              {iss.salespersonName}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground font-mono">
+                              {iss.issueDate}
+                            </p>
+                          </div>
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                              iss.transferType === "Issue"
+                                ? "border-primary/30 bg-primary/10 text-primary"
+                                : "border-amber-200 bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {iss.transferType}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs pt-1 border-t border-border/50 font-mono">
+                          <span className="text-muted-foreground">
+                            {iss.items.length} item(s) · {iss.totalQty} units
+                          </span>
+                          <span className="font-bold text-foreground">
                             ₹{iss.totalValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </span>
+                        </div>
 
-              {/* Mobile Stacked Slips Cards */}
-              <div className="divide-y divide-border sm:hidden">
-                {filteredIssues.map((iss) => {
-                  const expanded = expandedIssueId === iss.id;
-                  return (
-                    <div
-                      key={iss.id}
-                      onClick={() => setExpandedIssueId(expanded ? null : iss.id)}
-                      className="p-3.5 space-y-2 cursor-pointer hover:bg-muted/10 transition-colors"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-mono font-bold text-xs text-foreground flex items-center gap-1">
-                            {iss.issueNumber}
-                            {expanded ? (
-                              <ChevronDown className="size-3 text-muted-foreground" />
-                            ) : (
-                              <ChevronRight className="size-3 text-muted-foreground" />
+                        {expanded && iss.items.length > 0 && (
+                          <div className="mt-2 rounded-lg border border-border bg-muted/20 p-2.5 space-y-1.5 text-xs">
+                            {iss.items.map((it) => (
+                              <div
+                                key={it.id}
+                                className="flex items-center justify-between gap-2 font-mono text-[11px]"
+                              >
+                                <span className="truncate">{it.itemName}</span>
+                                <span className="shrink-0 font-medium">
+                                  {it.qty} {it.uom} × ₹{it.rate.toFixed(2)}
+                                </span>
+                              </div>
+                            ))}
+                            {iss.notes && (
+                              <p className="pt-1 text-[11px] text-muted-foreground italic">
+                                Note: {iss.notes}
+                              </p>
                             )}
-                          </p>
-                          <p className="text-xs font-medium text-foreground">{iss.salespersonName}</p>
-                          <p className="text-[11px] text-muted-foreground font-mono">{iss.issueDate}</p>
-                        </div>
-                        <span
-                          className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
-                            iss.transferType === "Issue"
-                              ? "border-primary/30 bg-primary/10 text-primary"
-                              : "border-amber-200 bg-amber-50 text-amber-800"
-                          }`}
-                        >
-                          {iss.transferType}
-                        </span>
+                          </div>
+                        )}
                       </div>
-
-                      <div className="flex items-center justify-between text-xs pt-1 border-t border-border/50 font-mono">
-                        <span className="text-muted-foreground">{iss.items.length} item(s) · {iss.totalQty} units</span>
-                        <span className="font-bold text-foreground">₹{iss.totalValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
-                      </div>
-
-                      {expanded && iss.items.length > 0 && (
-                        <div className="mt-2 rounded-lg border border-border bg-muted/20 p-2.5 space-y-1.5 text-xs">
-                          {iss.items.map((it) => (
-                            <div key={it.id} className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                              <span className="truncate">{it.itemName}</span>
-                              <span className="shrink-0 font-medium">{it.qty} {it.uom} × ₹{it.rate.toFixed(2)}</span>
-                            </div>
-                          ))}
-                          {iss.notes && (
-                            <p className="pt-1 text-[11px] text-muted-foreground italic">Note: {iss.notes}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
               <div className="px-6 py-10 text-center text-xs text-muted-foreground">
                 No stock issue or return slips recorded yet. Click &ldquo;New Stock Issue&rdquo; to
                 transfer company stock to an Active salesperson.
@@ -1180,101 +1218,373 @@ export function SalespersonAdminPanel({
             {filteredLedger.length > 0 ? (
               <>
                 <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                    <tr>
-                      <th className="py-2.5 pl-4 pr-2">Date</th>
-                      <th className="py-2.5 px-2">Movement</th>
-                      <th className="py-2.5 px-2">Ref #</th>
-                      <th className="py-2.5 px-2">Salesperson</th>
-                      <th className="py-2.5 px-2">Item</th>
-                      <th className="py-2.5 px-2 text-right">Qty Change</th>
-                      <th className="py-2.5 pl-2 pr-4 text-right">Balance After</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {filteredLedger.map((entry) => (
-                      <tr key={entry.id} className="hover:bg-muted/20">
-                        <td className="py-2.5 pl-4 pr-2 font-mono text-muted-foreground whitespace-nowrap">
-                          {entry.movementDate}
-                        </td>
-                        <td className="py-2.5 px-2">
-                          <span
-                            className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                              entry.movementType === "Issued"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                                : entry.movementType === "Returned"
-                                  ? "border-amber-200 bg-amber-50 text-amber-800"
-                                  : "border-border bg-muted text-foreground"
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                      <tr>
+                        <th className="py-2.5 pl-4 pr-2">Date</th>
+                        <th className="py-2.5 px-2">Movement</th>
+                        <th className="py-2.5 px-2">Ref #</th>
+                        <th className="py-2.5 px-2">Salesperson</th>
+                        <th className="py-2.5 px-2">Item</th>
+                        <th className="py-2.5 px-2 text-right">Qty Change</th>
+                        <th className="py-2.5 pl-2 pr-4 text-right">Balance After</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredLedger.map((entry) => (
+                        <tr key={entry.id} className="hover:bg-muted/20">
+                          <td className="py-2.5 pl-4 pr-2 font-mono text-muted-foreground whitespace-nowrap">
+                            {entry.movementDate}
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <span
+                              className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                entry.movementType === "Issued"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                  : entry.movementType === "Returned"
+                                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                                    : "border-border bg-muted text-foreground"
+                              }`}
+                            >
+                              {entry.movementType}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 font-mono font-semibold text-foreground">
+                            {entry.referenceNumber}
+                          </td>
+                          <td className="py-2.5 px-2 text-foreground">
+                            {entry.salespersonCode} · {entry.salespersonName}
+                          </td>
+                          <td className="py-2.5 px-2 text-foreground">
+                            <span className="font-mono text-muted-foreground">
+                              {entry.itemCode}
+                            </span>{" "}
+                            · {entry.itemName}
+                          </td>
+                          <td
+                            className={`py-2.5 px-2 text-right font-mono font-semibold ${
+                              entry.qtyChange >= 0 ? "text-emerald-700" : "text-amber-700"
                             }`}
                           >
-                            {entry.movementType}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-2 font-mono font-semibold text-foreground">
-                          {entry.referenceNumber}
-                        </td>
-                        <td className="py-2.5 px-2 text-foreground">
-                          {entry.salespersonCode} · {entry.salespersonName}
-                        </td>
-                        <td className="py-2.5 px-2 text-foreground">
-                          <span className="font-mono text-muted-foreground">{entry.itemCode}</span>{" "}
-                          · {entry.itemName}
-                        </td>
-                        <td
-                          className={`py-2.5 px-2 text-right font-mono font-semibold ${
-                            entry.qtyChange >= 0 ? "text-emerald-700" : "text-amber-700"
+                            {entry.qtyChange >= 0 ? `+${entry.qtyChange}` : entry.qtyChange}
+                          </td>
+                          <td className="py-2.5 pl-2 pr-4 text-right font-mono font-semibold text-foreground">
+                            {entry.balanceAfter}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked Stock Ledger Movement Cards */}
+                <div className="divide-y divide-border sm:hidden">
+                  {filteredLedger.map((entry) => (
+                    <div key={entry.id} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium text-xs text-foreground truncate">
+                            {entry.itemName}
+                          </p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {entry.itemCode} · {entry.salespersonName}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                            entry.movementType === "Issued"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                              : entry.movementType === "Returned"
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : "border-border bg-muted text-foreground"
                           }`}
                         >
-                          {entry.qtyChange >= 0 ? `+${entry.qtyChange}` : entry.qtyChange}
-                        </td>
-                        <td className="py-2.5 pl-2 pr-4 text-right font-mono font-semibold text-foreground">
-                          {entry.balanceAfter}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Stacked Stock Ledger Movement Cards */}
-              <div className="divide-y divide-border sm:hidden">
-                {filteredLedger.map((entry) => (
-                  <div key={entry.id} className="p-3.5 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-medium text-xs text-foreground truncate">{entry.itemName}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">{entry.itemCode} · {entry.salespersonName}</p>
-                      </div>
-                      <span
-                        className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
-                          entry.movementType === "Issued"
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                            : entry.movementType === "Returned"
-                              ? "border-amber-200 bg-amber-50 text-amber-800"
-                              : "border-border bg-muted text-foreground"
-                        }`}
-                      >
-                        {entry.movementType}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-border/50 font-mono">
-                      <span className="text-muted-foreground">{entry.movementDate} · {entry.referenceNumber}</span>
-                      <div className="flex items-center gap-2">
-                        <span className={`font-semibold ${entry.qtyChange >= 0 ? "text-emerald-700" : "text-amber-700"}`}>
-                          {entry.qtyChange >= 0 ? `+${entry.qtyChange}` : entry.qtyChange}
+                          {entry.movementType}
                         </span>
-                        <span className="text-muted-foreground font-normal">(Bal: {entry.balanceAfter})</span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-1 border-t border-border/50 font-mono">
+                        <span className="text-muted-foreground">
+                          {entry.movementDate} · {entry.referenceNumber}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-semibold ${entry.qtyChange >= 0 ? "text-emerald-700" : "text-amber-700"}`}
+                          >
+                            {entry.qtyChange >= 0 ? `+${entry.qtyChange}` : entry.qtyChange}
+                          </span>
+                          <span className="text-muted-foreground font-normal">
+                            (Bal: {entry.balanceAfter})
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
                 </div>
               </>
             ) : (
               <div className="px-6 py-8 text-center text-xs text-muted-foreground">
                 Stock ledger movements will appear here as stock is issued or returned.
+              </div>
+            )}
+          </section>
+        </div>
+      ) : currentTab === "invoices" ? (
+        <div className="space-y-4">
+          {/* Invoices Filter Toolbar */}
+          <section className="rounded-xl border border-border bg-card p-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-1">
+              <div className="relative w-full sm:max-w-xs">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  aria-label="Search invoices"
+                  placeholder="Search invoice #, salesperson, customer..."
+                  value={salesSearch}
+                  onChange={(e) => setSalesSearch(e.target.value)}
+                  className="h-10 pl-9 bg-background text-sm"
+                />
+              </div>
+
+              <Select value={salesSpFilter} onValueChange={setSalesSpFilter}>
+                <SelectTrigger
+                  aria-label="Filter invoices by Salesperson"
+                  className="h-10 w-full sm:w-52 bg-background text-xs"
+                >
+                  <SelectValue placeholder="All Salespersons" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All">All Salespersons</SelectItem>
+                  {salespersons.map((sp) => (
+                    <SelectItem key={sp.id} value={sp.id}>
+                      {sp.code} · {sp.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(["All", "Paid", "Partial", "Unpaid"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setSalesStatusFilter(st)}
+                    className={`min-h-[44px] sm:min-h-0 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                      salesStatusFilter === st
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <span>
+                Sales:{" "}
+                <strong className="text-foreground">
+                  ₹
+                  {overallSalesStats.totalSales.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                  })}
+                </strong>
+              </span>
+              <span>
+                Due:{" "}
+                <strong className="text-amber-700">
+                  ₹
+                  {overallSalesStats.totalDue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </strong>
+              </span>
+            </div>
+          </section>
+
+          <section
+            aria-label="Salesperson Invoices"
+            className="rounded-xl border border-border bg-card overflow-hidden"
+          >
+            <div className="border-b border-border px-4 py-3">
+              <h2 className="text-sm font-semibold text-foreground">
+                Selling Invoices ({filteredInvoices.length})
+              </h2>
+            </div>
+
+            {filteredInvoices.length > 0 ? (
+              <div className="divide-y divide-border">
+                {filteredInvoices.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-foreground">
+                          {inv.invoiceNumber}
+                        </span>
+                        <span
+                          className={`inline-flex rounded px-2 py-0.5 text-[10px] font-semibold ${
+                            inv.status === "Paid"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : inv.status === "Partial"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-rose-100 text-rose-800"
+                          }`}
+                        >
+                          {inv.status}
+                        </span>
+                        <span className="font-mono text-muted-foreground">{inv.invoiceDate}</span>
+                      </div>
+                      <p className="text-muted-foreground">
+                        Salesperson:{" "}
+                        <strong className="text-foreground">
+                          {inv.salespersonCode} · {inv.salespersonName}
+                        </strong>{" "}
+                        · Customer: <strong className="text-foreground">{inv.customerName}</strong>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
+                      <div className="font-mono text-right">
+                        <p className="font-bold text-foreground">₹{inv.grandTotal.toFixed(2)}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Due: ₹{inv.balanceDue.toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void downloadSalespersonInvoicePdf(inv)}
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded border border-border px-2.5 py-1.5 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+                        >
+                          <Download className="size-3.5" /> PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => printSalespersonInvoice(inv)}
+                          className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 rounded border border-border px-2.5 py-1.5 text-[11px] font-medium text-foreground hover:bg-muted cursor-pointer"
+                        >
+                          <Printer className="size-3.5" /> Print
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-6 py-10 text-center text-xs text-muted-foreground">
+                No selling invoices recorded yet.
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Payments Filter Toolbar */}
+          <section className="rounded-xl border border-border bg-card p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-1">
+              <div className="relative w-full sm:max-w-xs">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  aria-label="Search payments"
+                  placeholder="Search receipt #, invoice #, customer..."
+                  value={salesSearch}
+                  onChange={(e) => setSalesSearch(e.target.value)}
+                  className="h-10 pl-9 bg-background text-sm"
+                />
+              </div>
+
+              <Select value={salesSpFilter} onValueChange={setSalesSpFilter}>
+                <SelectTrigger
+                  aria-label="Filter payments by Salesperson"
+                  className="h-10 w-full sm:w-52 bg-background text-xs"
+                >
+                  <SelectValue placeholder="All Salespersons" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All">All Salespersons</SelectItem>
+                  {salespersons.map((sp) => (
+                    <SelectItem key={sp.id} value={sp.id}>
+                      {sp.code} · {sp.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <span>
+                Collected:{" "}
+                <strong className="text-emerald-700">
+                  ₹
+                  {overallSalesStats.totalReceived.toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                  })}
+                </strong>
+              </span>
+              <span>
+                Outstanding:{" "}
+                <strong className="text-amber-700">
+                  ₹
+                  {overallSalesStats.totalDue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                </strong>
+              </span>
+            </div>
+          </section>
+
+          <section
+            aria-label="Salesperson Payment Collections"
+            className="rounded-xl border border-border bg-card overflow-hidden"
+          >
+            <div className="border-b border-border px-4 py-3">
+              <h2 className="text-sm font-semibold text-foreground">
+                Payment Collections ({filteredPayments.length})
+              </h2>
+            </div>
+
+            {filteredPayments.length > 0 ? (
+              <div className="divide-y divide-border">
+                {filteredPayments.map((pay) => (
+                  <div
+                    key={pay.id}
+                    className="p-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-foreground">
+                          {pay.paymentNumber}
+                        </span>
+                        <span className="font-mono text-muted-foreground">{pay.paymentDate}</span>
+                        <span className="inline-flex rounded border border-border bg-muted/50 px-1.5 py-0.5 text-[10px] font-semibold">
+                          {pay.paymentMode}
+                        </span>
+                      </div>
+                      <p className="text-muted-foreground">
+                        Salesperson:{" "}
+                        <strong className="text-foreground">
+                          {pay.salespersonCode} · {pay.salespersonName}
+                        </strong>{" "}
+                        · Invoice <strong className="text-foreground">{pay.invoiceNumber}</strong> ·{" "}
+                        {pay.customerName}
+                      </p>
+                    </div>
+                    <div className="font-mono font-bold text-emerald-700 text-sm">
+                      +₹{pay.amount.toFixed(2)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-6 py-10 text-center text-xs text-muted-foreground">
+                No payment collections recorded yet.
               </div>
             )}
           </section>

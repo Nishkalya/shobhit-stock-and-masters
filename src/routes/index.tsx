@@ -11,7 +11,6 @@ import {
   ClipboardCheck,
   Copy,
   Database,
-  IndianRupee,
   Plus,
   RefreshCw,
   Search,
@@ -43,7 +42,6 @@ import {
   type GoodsReceiptItem,
 } from "@/components/PurchaseReceivingModule";
 import { SalesOrderModule } from "@/components/SalesOrderModule";
-import { VendorBillsModule } from "@/components/VendorBillsModule";
 import { PaymentModule } from "@/components/PaymentModule";
 import { ReportsModule } from "@/components/ReportsModule";
 import { PrivateCashInventoryModule } from "@/components/PrivateCashInventoryModule";
@@ -117,7 +115,6 @@ type Module =
   | "procurement"
   | "receiving"
   | "sales"
-  | "vendor-bills"
   | "payment"
   | "report"
   | "private-cash-inventory"
@@ -197,7 +194,6 @@ const navigation = [
   { id: "procurement", label: "Purchase Orders (PO)", icon: ClipboardCheck },
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
   { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
-  { id: "vendor-bills", label: "Vendor Bills & Payments", icon: IndianRupee },
   { id: "payment", label: "Payment", icon: Wallet },
   { id: "report", label: "Report", icon: BarChart3 },
   { id: "private-cash-inventory", label: "Private Cash & Inventory", icon: Banknote },
@@ -419,7 +415,6 @@ function ErpApplication() {
     loadStoredDirectPayments(),
   );
   const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
-  const [focusedVendorBillReceiptId, setFocusedVendorBillReceiptId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
   const [masterCategoryTab, setMasterCategoryTab] = useState<"All" | MasterCategory>("All");
   const [masterStatusFilter, setMasterStatusFilter] = useState<
@@ -651,8 +646,7 @@ function ErpApplication() {
     const recId = String(rec["id"] ?? "");
     const recName = String(rec["name"] ?? "");
     const storedPhones = category === "Party" ? loadStoredPartyPhones() : {};
-    const rawPhone =
-      rec["phone"] ?? (category === "Party" && uomRaw ? uomRaw : undefined);
+    const rawPhone = rec["phone"] ?? (category === "Party" && uomRaw ? uomRaw : undefined);
     const resolvedPhone =
       category === "Party"
         ? (rawPhone ? String(rawPhone).trim() : undefined) ||
@@ -2881,11 +2875,8 @@ function ErpApplication() {
           r.id === receiptId ? { ...r, approvalStatus: "Approved", vendorBill: bill } : r,
         ),
       );
-      setFocusedVendorBillReceiptId(receiptId);
-      setActiveModule("vendor-bills");
-      toast.success(
-        `Bill ${bill.billNumber} sent for ${existingReceipt.grnNumber} to Vendor Bills & Payments.`,
-      );
+      setActiveModule("payment");
+      toast.success(`Bill ${bill.billNumber} sent for ${existingReceipt.grnNumber} to Payment.`);
       return true;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
@@ -4990,10 +4981,16 @@ function ErpApplication() {
                               <div key={record.id} className="p-3.5 space-y-2">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <p className="font-semibold text-sm text-foreground break-words">{record.name}</p>
-                                    <p className="font-mono text-xs text-muted-foreground">{record.code}</p>
+                                    <p className="font-semibold text-sm text-foreground break-words">
+                                      {record.name}
+                                    </p>
+                                    <p className="font-mono text-xs text-muted-foreground">
+                                      {record.code}
+                                    </p>
                                     {masterDetailPage === "Items" && record.size && (
-                                      <p className="text-xs text-muted-foreground mt-0.5">Size: {record.size}</p>
+                                      <p className="text-xs text-muted-foreground mt-0.5">
+                                        Size: {record.size}
+                                      </p>
                                     )}
                                     {isPartyPage && record.phone && (
                                       <p className="font-mono text-xs text-muted-foreground mt-0.5">
@@ -5013,11 +5010,21 @@ function ErpApplication() {
                                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground border-t border-border/50">
                                   <div>
                                     {masterDetailPage === "Items" ? (
-                                      <span>{record.itemCategory || "—"} {record.uom ? `· ${record.uom}` : ""}</span>
+                                      <span>
+                                        {record.itemCategory || "—"}{" "}
+                                        {record.uom ? `· ${record.uom}` : ""}
+                                      </span>
                                     ) : isPartyPage ? (
-                                      <span className="font-medium text-foreground">{record.partyType === "Both" ? "Both (Customer & Vendor)" : (record.partyType ?? "Customer")}</span>
+                                      <span className="font-medium text-foreground">
+                                        {record.partyType === "Both"
+                                          ? "Both (Customer & Vendor)"
+                                          : (record.partyType ?? "Customer")}
+                                      </span>
                                     ) : isUomPage && !isBaseUnitsTab ? (
-                                      <span>Base: {record.size || "—"} → Conv: {record.itemCategory || "—"} ({record.uom || "—"})</span>
+                                      <span>
+                                        Base: {record.size || "—"} → Conv:{" "}
+                                        {record.itemCategory || "—"} ({record.uom || "—"})
+                                      </span>
                                     ) : (
                                       <span>{record.updatedAt}</span>
                                     )}
@@ -5172,14 +5179,18 @@ function ErpApplication() {
                         <div key={item.id} className="p-3.5 space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-semibold text-sm text-foreground break-words">{item.name}</p>
+                              <p className="font-semibold text-sm text-foreground break-words">
+                                {item.name}
+                              </p>
                               <p className="font-mono text-xs text-muted-foreground">{item.code}</p>
                             </div>
                             <StockStatus inStock={item.onHand > item.reorderAt} />
                           </div>
                           <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
                             <span>Loc: {item.location}</span>
-                            <span className="font-bold text-success tabular-nums">{item.onHand} units</span>
+                            <span className="font-bold text-success tabular-nums">
+                              {item.onHand} units
+                            </span>
                           </div>
                         </div>
                       ))}
@@ -5264,14 +5275,20 @@ function ErpApplication() {
                         <div key={item.id} className="p-3.5 space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-semibold text-sm text-foreground break-words">{item.name}</p>
-                              <p className="font-mono text-xs text-muted-foreground">{item.code} · {item.location}</p>
+                              <p className="font-semibold text-sm text-foreground break-words">
+                                {item.name}
+                              </p>
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {item.code} · {item.location}
+                              </p>
                             </div>
                             <StockStatus inStock={item.onHand > item.reorderAt} />
                           </div>
                           <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
                             <span>Reorder: {item.reorderAt}</span>
-                            <span className="font-bold text-success tabular-nums">{item.onHand} units</span>
+                            <span className="font-bold text-success tabular-nums">
+                              {item.onHand} units
+                            </span>
                           </div>
                         </div>
                       ))}
@@ -5482,9 +5499,8 @@ function ErpApplication() {
               onApproveReceipt={handleApproveReceipt}
               onAddShortageCreditNote={handleAddShortageCreditNote}
               onSendBill={handleSendBillFromReceipt}
-              onOpenSentBill={(receiptId) => {
-                setFocusedVendorBillReceiptId(receiptId);
-                setActiveModule("vendor-bills");
+              onOpenSentBill={() => {
+                setActiveModule("payment");
               }}
               onSwitchToPI={() => setActiveModule("procurement")}
               onOpenSaleOrder={(soId) => {
@@ -5492,31 +5508,6 @@ function ErpApplication() {
                 setActiveModule("sales");
               }}
               onSwitchToSaleOrders={() => setActiveModule("sales")}
-            />
-          ) : activeModule === "vendor-bills" ? (
-            <VendorBillsModule
-              goodsReceipts={goodsReceipts}
-              purchaseOrders={purchaseOrders}
-              itemOptions={itemProcurementOptions.map((i) => ({
-                id: i.id,
-                code: i.code,
-                name: i.name,
-                size: i.size,
-                rate: i.rate,
-                uom: i.uom,
-              }))}
-              focusedReceiptId={focusedVendorBillReceiptId}
-              onClearFocusedReceipt={() => setFocusedVendorBillReceiptId(null)}
-              isSaving={isSavingReceiving}
-              isRefreshing={isLoadingData}
-              onRefresh={async () => {
-                const ok = await fetchAllSupabaseData(true);
-                if (ok) {
-                  toast.success("Vendor Bills data refreshed.");
-                }
-              }}
-              onSaveVendorBill={handleSaveVendorBill}
-              onSwitchToReceiving={() => setActiveModule("receiving")}
             />
           ) : activeModule === "payment" ? (
             <PaymentModule
@@ -5599,82 +5590,88 @@ function ErpApplication() {
       </main>
 
       {/* Mobile Bottom Navigation Bar - Thumb accessible on mobile (<1024px) */}
-      <nav
-        aria-label="Mobile quick navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border px-1 py-1 flex items-center justify-around shadow-lg"
-        style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setActiveModule("masters");
-            setMasterCreatePageOpen(false);
-            closeEditMasterPage();
-          }}
-          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-            activeModule === "masters" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
-          }`}
-          aria-label="Master Creation"
+      {activeModule !== "salesperson-selling" && (
+        <nav
+          aria-label="Mobile quick navigation"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border px-1 py-1 flex items-center justify-around shadow-lg"
+          style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
         >
-          <Layers className="size-5 shrink-0" />
-          <span className="text-[10px] mt-0.5 truncate">Masters</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("masters");
+              setMasterCreatePageOpen(false);
+              closeEditMasterPage();
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "masters"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Master Creation"
+          >
+            <Layers className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Masters</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveModule("inventory");
-            setStockLedgerOpen(false);
-            setItemLedgerFullScreen(false);
-            setFinishedGoodsLedgerOpen(false);
-          }}
-          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-            activeModule === "inventory" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
-          }`}
-          aria-label="Inventory"
-        >
-          <Boxes className="size-5 shrink-0" />
-          <span className="text-[10px] mt-0.5 truncate">Inventory</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("inventory");
+              setStockLedgerOpen(false);
+              setItemLedgerFullScreen(false);
+              setFinishedGoodsLedgerOpen(false);
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "inventory"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Inventory"
+          >
+            <Boxes className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Inventory</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveModule("receiving");
-          }}
-          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-            activeModule === "receiving" || activeModule === "procurement" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
-          }`}
-          aria-label="Purchase Receiving"
-        >
-          <Truck className="size-5 shrink-0" />
-          <span className="text-[10px] mt-0.5 truncate">Receiving</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("receiving");
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "receiving" || activeModule === "procurement"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Purchase Receiving"
+          >
+            <Truck className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Receiving</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveModule("salesperson-selling");
-          }}
-          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-            activeModule === "salesperson-selling" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
-          }`}
-          aria-label="Salesperson Selling"
-        >
-          <UserCheck className="size-5 shrink-0" />
-          <span className="text-[10px] mt-0.5 truncate">Salesperson</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("salesperson-selling");
+            }}
+            className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer text-muted-foreground hover:text-foreground"
+            aria-label="Salesperson Selling"
+          >
+            <UserCheck className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Salesperson</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setMobileSidebarOpen(true)}
-          className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
-          aria-label="More Navigation Modules"
-        >
-          <Menu className="size-5 shrink-0" />
-          <span className="text-[10px] mt-0.5 truncate">More</span>
-        </button>
-      </nav>
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+            aria-label="More Navigation Modules"
+          >
+            <Menu className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">More</span>
+          </button>
+        </nav>
+      )}
 
       <Dialog open={masterDialogOpen} onOpenChange={setMasterDialogOpen}>
         <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[480px]">

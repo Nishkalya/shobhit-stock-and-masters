@@ -1109,288 +1109,283 @@ export function SalesOrderModule({
               <>
                 <div className="hidden md:block overflow-x-auto rounded-lg border border-border bg-background">
                   <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
-                    <tr>
-                      <th className="py-2.5 pl-4 pr-2 w-10">#</th>
-                      <th className="py-2.5 px-3">Item</th>
-                      <th className="py-2.5 px-3 w-36">
-                        {backingSource === "PI" ? "Backing PO" : "Size / Unit"}
-                      </th>
-                      <th className="py-2.5 px-3 w-36 text-center">
-                        {backingSource === "PI" ? "Available PO Qty" : "Available Stock"}
-                      </th>
-                      <th className="py-2.5 px-3 w-52 text-center">SO Quantity</th>
-                      <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {soRows.map((row, idx) => {
-                      const numericQty = Number(row.qty);
-                      const exceedsMax =
-                        Number.isFinite(numericQty) && numericQty > row.maxAllowedQty;
-                      const invalidLow = !Number.isFinite(numericQty) || numericQty <= 0;
+                    <thead className="bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
+                      <tr>
+                        <th className="py-2.5 pl-4 pr-2 w-10">#</th>
+                        <th className="py-2.5 px-3">Item</th>
+                        <th className="py-2.5 px-3 w-36">
+                          {backingSource === "PI" ? "Backing PO" : "Size / Unit"}
+                        </th>
+                        <th className="py-2.5 px-3 w-36 text-center">
+                          {backingSource === "PI" ? "Available PO Qty" : "Available Stock"}
+                        </th>
+                        <th className="py-2.5 px-3 w-52 text-center">SO Quantity</th>
+                        <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {soRows.map((row, idx) => {
+                        const numericQty = Number(row.qty);
+                        const exceedsMax =
+                          Number.isFinite(numericQty) && numericQty > row.maxAllowedQty;
+                        const invalidLow = !Number.isFinite(numericQty) || numericQty <= 0;
 
-                      return (
-                        <tr key={row.id}>
-                          <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground">
-                            {idx + 1}
-                          </td>
-                          <td className="py-3 px-3">
-                            <p className="font-semibold text-foreground">{row.itemName}</p>
-                            <p className="font-mono text-xs text-muted-foreground">
-                              {row.code}
-                              {row.size || row.uom ? ` · ${row.size || row.uom}` : ""}
-                            </p>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-muted-foreground">
-                            {backingSource === "PI" ? (
-                              <span className="inline-flex rounded border border-border bg-muted/60 px-2 py-0.5 font-mono font-semibold text-foreground">
-                                {row.piNumber || "—"}
-                              </span>
-                            ) : (
-                              row.size || row.uom || "—"
-                            )}
-                          </td>
-                          <td className="py-3 px-3 text-center font-mono text-sm font-semibold text-emerald-700 tabular-nums">
-                            {row.maxAllowedQty}
-                          </td>
-                          <td className="py-3 px-3">
-                            <div className="flex flex-col items-center gap-1">
-                              <div className="flex items-center justify-center gap-1.5">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon"
-                                  disabled={numericQty <= 1}
-                                  onClick={() =>
-                                    setSoRows((rows) =>
-                                      rows.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              qty: String(Math.max(1, (Number(r.qty) || 1) - 1)),
-                                            }
-                                          : r,
-                                      ),
-                                    )
-                                  }
-                                  className="size-8 cursor-pointer"
-                                >
-                                  <Minus className="size-3.5" />
-                                </Button>
-                                <Input
-                                  type="number"
-                                  min="1"
-                                  max={row.maxAllowedQty}
-                                  step="1"
-                                  aria-label={`SO quantity for ${row.itemName}`}
-                                  value={row.qty}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    const num = Number(val);
-                                    if (Number.isFinite(num) && num > row.maxAllowedQty) {
-                                      toast.warning(
-                                        `Maximum allowed quantity for ${row.itemName} is ${row.maxAllowedQty}.`,
-                                      );
-                                    }
-                                    setSoRows((rows) =>
-                                      rows.map((r) => (r.id === row.id ? { ...r, qty: val } : r)),
-                                    );
-                                  }}
-                                  className={`h-8 w-20 text-center font-mono font-semibold bg-background ${
-                                    exceedsMax || invalidLow
-                                      ? "border-destructive text-destructive"
-                                      : ""
-                                  }`}
-                                />
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon"
-                                  disabled={numericQty >= row.maxAllowedQty}
-                                  onClick={() =>
-                                    setSoRows((rows) =>
-                                      rows.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              qty: String(
-                                                Math.min(
-                                                  row.maxAllowedQty,
-                                                  (Number(r.qty) || 0) + 1,
-                                                ),
-                                              ),
-                                            }
-                                          : r,
-                                      ),
-                                    )
-                                  }
-                                  className="size-8 cursor-pointer"
-                                >
-                                  <Plus className="size-3.5" />
-                                </Button>
-                              </div>
-                              {exceedsMax && (
-                                <p className="text-[11px] font-medium text-destructive">
-                                  Exceeds max ({row.maxAllowedQty})
-                                </p>
+                        return (
+                          <tr key={row.id}>
+                            <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground">
+                              {idx + 1}
+                            </td>
+                            <td className="py-3 px-3">
+                              <p className="font-semibold text-foreground">{row.itemName}</p>
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {row.code}
+                                {row.size || row.uom ? ` · ${row.size || row.uom}` : ""}
+                              </p>
+                            </td>
+                            <td className="py-3 px-3 text-xs text-muted-foreground">
+                              {backingSource === "PI" ? (
+                                <span className="inline-flex rounded border border-border bg-muted/60 px-2 py-0.5 font-mono font-semibold text-foreground">
+                                  {row.piNumber || "—"}
+                                </span>
+                              ) : (
+                                row.size || row.uom || "—"
                               )}
-                            </div>
-                          </td>
-                          <td className="py-3 pl-2 pr-4 text-right">
+                            </td>
+                            <td className="py-3 px-3 text-center font-mono text-sm font-semibold text-emerald-700 tabular-nums">
+                              {row.maxAllowedQty}
+                            </td>
+                            <td className="py-3 px-3">
+                              <div className="flex flex-col items-center gap-1">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    disabled={numericQty <= 1}
+                                    onClick={() =>
+                                      setSoRows((rows) =>
+                                        rows.map((r) =>
+                                          r.id === row.id
+                                            ? {
+                                                ...r,
+                                                qty: String(Math.max(1, (Number(r.qty) || 1) - 1)),
+                                              }
+                                            : r,
+                                        ),
+                                      )
+                                    }
+                                    className="size-8 cursor-pointer"
+                                  >
+                                    <Minus className="size-3.5" />
+                                  </Button>
+                                  <Input
+                                    type="number"
+                                    min="1"
+                                    max={row.maxAllowedQty}
+                                    step="1"
+                                    aria-label={`SO quantity for ${row.itemName}`}
+                                    value={row.qty}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      const num = Number(val);
+                                      if (Number.isFinite(num) && num > row.maxAllowedQty) {
+                                        toast.warning(
+                                          `Maximum allowed quantity for ${row.itemName} is ${row.maxAllowedQty}.`,
+                                        );
+                                      }
+                                      setSoRows((rows) =>
+                                        rows.map((r) => (r.id === row.id ? { ...r, qty: val } : r)),
+                                      );
+                                    }}
+                                    className={`h-8 w-20 text-center font-mono font-semibold bg-background ${
+                                      exceedsMax || invalidLow
+                                        ? "border-destructive text-destructive"
+                                        : ""
+                                    }`}
+                                  />
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    disabled={numericQty >= row.maxAllowedQty}
+                                    onClick={() =>
+                                      setSoRows((rows) =>
+                                        rows.map((r) =>
+                                          r.id === row.id
+                                            ? {
+                                                ...r,
+                                                qty: String(
+                                                  Math.min(
+                                                    row.maxAllowedQty,
+                                                    (Number(r.qty) || 0) + 1,
+                                                  ),
+                                                ),
+                                              }
+                                            : r,
+                                        ),
+                                      )
+                                    }
+                                    className="size-8 cursor-pointer"
+                                  >
+                                    <Plus className="size-3.5" />
+                                  </Button>
+                                </div>
+                                {exceedsMax && (
+                                  <p className="text-[11px] font-medium text-destructive">
+                                    Exceeds max ({row.maxAllowedQty})
+                                  </p>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3 pl-2 pr-4 text-right">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() =>
+                                  setSoRows((rows) => rows.filter((r) => r.id !== row.id))
+                                }
+                                className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Card View for SO Form Items */}
+                <div className="md:hidden space-y-2.5">
+                  {soRows.map((row, idx) => {
+                    const numericQty = Number(row.qty);
+                    const exceedsMax =
+                      Number.isFinite(numericQty) && numericQty > row.maxAllowedQty;
+                    const invalidLow = !Number.isFinite(numericQty) || numericQty <= 0;
+
+                    return (
+                      <div
+                        key={row.id}
+                        className="rounded-lg border border-border bg-background p-3.5 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-mono text-muted-foreground">
+                              #{idx + 1} · {row.code}
+                            </span>
+                            <p className="font-semibold text-sm text-foreground break-words">
+                              {row.itemName}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {backingSource === "PI"
+                                ? `PO: ${row.piNumber || "—"}`
+                                : row.size || row.uom || "—"}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove ${row.itemName}`}
+                            onClick={() => setSoRows((rows) => rows.filter((r) => r.id !== row.id))}
+                            className="size-9 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+                          <div className="text-xs">
+                            <span className="text-muted-foreground">
+                              {backingSource === "PI" ? "Avail PO: " : "Avail Stock: "}
+                            </span>
+                            <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                              {row.maxAllowedQty}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="outline"
                               size="icon"
+                              disabled={numericQty <= 1}
                               onClick={() =>
-                                setSoRows((rows) => rows.filter((r) => r.id !== row.id))
+                                setSoRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id
+                                      ? {
+                                          ...r,
+                                          qty: String(Math.max(1, (Number(r.qty) || 1) - 1)),
+                                        }
+                                      : r,
+                                  ),
+                                )
                               }
-                              className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
+                              className="size-9 cursor-pointer"
                             >
-                              <Trash2 className="size-3.5" />
+                              <Minus className="size-3.5" />
                             </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Card View for SO Form Items */}
-              <div className="md:hidden space-y-2.5">
-                {soRows.map((row, idx) => {
-                  const numericQty = Number(row.qty);
-                  const exceedsMax =
-                    Number.isFinite(numericQty) && numericQty > row.maxAllowedQty;
-                  const invalidLow = !Number.isFinite(numericQty) || numericQty <= 0;
-
-                  return (
-                    <div
-                      key={row.id}
-                      className="rounded-lg border border-border bg-background p-3.5 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-[11px] font-mono text-muted-foreground">
-                            #{idx + 1} · {row.code}
-                          </span>
-                          <p className="font-semibold text-sm text-foreground break-words">
-                            {row.itemName}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {backingSource === "PI"
-                              ? `PO: ${row.piNumber || "—"}`
-                              : row.size || row.uom || "—"}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Remove ${row.itemName}`}
-                          onClick={() =>
-                            setSoRows((rows) => rows.filter((r) => r.id !== row.id))
-                          }
-                          className="size-9 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
-                        <div className="text-xs">
-                          <span className="text-muted-foreground">
-                            {backingSource === "PI" ? "Avail PO: " : "Avail Stock: "}
-                          </span>
-                          <span className="font-mono font-semibold text-emerald-700 tabular-nums">
-                            {row.maxAllowedQty}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            disabled={numericQty <= 1}
-                            onClick={() =>
-                              setSoRows((rows) =>
-                                rows.map((r) =>
-                                  r.id === row.id
-                                    ? {
-                                        ...r,
-                                        qty: String(Math.max(1, (Number(r.qty) || 1) - 1)),
-                                      }
-                                    : r,
-                                ),
-                              )
-                            }
-                            className="size-9 cursor-pointer"
-                          >
-                            <Minus className="size-3.5" />
-                          </Button>
-                          <Input
-                            type="number"
-                            min="1"
-                            max={row.maxAllowedQty}
-                            step="1"
-                            aria-label={`Mobile SO quantity for ${row.itemName}`}
-                            value={row.qty}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const num = Number(val);
-                              if (Number.isFinite(num) && num > row.maxAllowedQty) {
-                                toast.warning(
-                                  `Maximum allowed quantity for ${row.itemName} is ${row.maxAllowedQty}.`,
+                            <Input
+                              type="number"
+                              min="1"
+                              max={row.maxAllowedQty}
+                              step="1"
+                              aria-label={`Mobile SO quantity for ${row.itemName}`}
+                              value={row.qty}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const num = Number(val);
+                                if (Number.isFinite(num) && num > row.maxAllowedQty) {
+                                  toast.warning(
+                                    `Maximum allowed quantity for ${row.itemName} is ${row.maxAllowedQty}.`,
+                                  );
+                                }
+                                setSoRows((rows) =>
+                                  rows.map((r) => (r.id === row.id ? { ...r, qty: val } : r)),
                                 );
-                              }
-                              setSoRows((rows) =>
-                                rows.map((r) => (r.id === row.id ? { ...r, qty: val } : r)),
-                              );
-                            }}
-                            className={`h-9 w-16 text-center font-mono font-semibold bg-background ${
-                              exceedsMax || invalidLow
-                                ? "border-destructive text-destructive"
-                                : ""
-                            }`}
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            disabled={numericQty >= row.maxAllowedQty}
-                            onClick={() =>
-                              setSoRows((rows) =>
-                                rows.map((r) =>
-                                  r.id === row.id
-                                    ? {
-                                        ...r,
-                                        qty: String(
-                                          Math.min(
-                                            row.maxAllowedQty,
-                                            (Number(r.qty) || 0) + 1,
+                              }}
+                              className={`h-9 w-16 text-center font-mono font-semibold bg-background ${
+                                exceedsMax || invalidLow
+                                  ? "border-destructive text-destructive"
+                                  : ""
+                              }`}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              disabled={numericQty >= row.maxAllowedQty}
+                              onClick={() =>
+                                setSoRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id
+                                      ? {
+                                          ...r,
+                                          qty: String(
+                                            Math.min(row.maxAllowedQty, (Number(r.qty) || 0) + 1),
                                           ),
-                                        ),
-                                      }
-                                    : r,
-                                ),
-                              )
-                            }
-                            className="size-9 cursor-pointer"
-                          >
-                            <Plus className="size-3.5" />
-                          </Button>
+                                        }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              className="size-9 cursor-pointer"
+                            >
+                              <Plus className="size-3.5" />
+                            </Button>
+                          </div>
                         </div>
+                        {exceedsMax && (
+                          <p className="text-[11px] font-medium text-destructive text-right">
+                            Exceeds max ({row.maxAllowedQty})
+                          </p>
+                        )}
                       </div>
-                      {exceedsMax && (
-                        <p className="text-[11px] font-medium text-destructive text-right">
-                          Exceeds max ({row.maxAllowedQty})
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
               </>
             )}
           </section>
@@ -1455,9 +1450,7 @@ export function SalesOrderModule({
     <div className="space-y-8">
       <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-3xl font-semibold leading-tight text-foreground">
-            Sale Orders (SO)
-          </h1>
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">Sale Orders (SO)</h1>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           {onSwitchToReceiving && (

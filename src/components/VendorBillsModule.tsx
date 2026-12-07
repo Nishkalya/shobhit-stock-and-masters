@@ -529,7 +529,9 @@ export function VendorBillsModule({
                     const bill = rcv.vendorBill!;
                     const isFocused = focusedReceiptId === rcv.id;
                     const totalUnits = bill.lines.reduce((s, ln) => s + ln.receivedQty, 0);
-                    const balanceDue = roundCurrency(Math.max(0, bill.totalAmount - bill.paidAmount));
+                    const balanceDue = roundCurrency(
+                      Math.max(0, bill.totalAmount - bill.paidAmount),
+                    );
                     const gstPct = bill.taxPercent ?? 0;
                     const gstAmt = bill.taxAmount ?? 0;
 
@@ -633,8 +635,12 @@ export function VendorBillsModule({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-mono font-bold text-sm text-foreground">{bill.billNumber}</p>
-                        <p className="text-xs font-semibold text-foreground break-words">{bill.vendorName}</p>
+                        <p className="font-mono font-bold text-sm text-foreground">
+                          {bill.billNumber}
+                        </p>
+                        <p className="text-xs font-semibold text-foreground break-words">
+                          {bill.vendorName}
+                        </p>
                         <p className="text-[11px] font-mono text-muted-foreground">
                           {bill.billDate} · {rcv.grnNumber} · {totalUnits} units
                         </p>
@@ -656,16 +662,28 @@ export function VendorBillsModule({
 
                     <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Bill Total</span>
-                        <span className="font-semibold text-foreground">{formatInr(bill.totalAmount)}</span>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Bill Total
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          {formatInr(bill.totalAmount)}
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Paid</span>
-                        <span className="font-semibold text-emerald-700">{formatInr(bill.paidAmount)}</span>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Paid
+                        </span>
+                        <span className="font-semibold text-emerald-700">
+                          {formatInr(bill.paidAmount)}
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Due</span>
-                        <span className={`font-bold ${balanceDue > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Due
+                        </span>
+                        <span
+                          className={`font-bold ${balanceDue > 0 ? "text-amber-700" : "text-emerald-700"}`}
+                        >
                           {formatInr(balanceDue)}
                         </span>
                       </div>
@@ -877,9 +895,12 @@ export function VendorBillsModule({
                       <div key={ln.itemId} className="p-3 space-y-2 text-xs">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-semibold text-foreground break-words">{ln.itemName}</p>
+                            <p className="font-semibold text-foreground break-words">
+                              {ln.itemName}
+                            </p>
                             <p className="font-mono text-[11px] text-muted-foreground">
-                              {ln.code} · {ln.piNumber} · Qty: {ln.receivedQty}{ln.uom ? ` ${ln.uom}` : ""}
+                              {ln.code} · {ln.piNumber} · Qty: {ln.receivedQty}
+                              {ln.uom ? ` ${ln.uom}` : ""}
                             </p>
                           </div>
                           <span className="font-mono font-bold text-foreground shrink-0">

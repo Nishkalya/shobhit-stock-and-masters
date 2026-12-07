@@ -1170,7 +1170,9 @@ export function PaymentModule({
                             {row.docNumber}
                           </p>
                           <p className="text-[11px] text-muted-foreground">
-                            {row.sourceKind === "vendor-bill" ? "GRN Vendor Bill" : "Direct Voucher"}
+                            {row.sourceKind === "vendor-bill"
+                              ? "GRN Vendor Bill"
+                              : "Direct Voucher"}
                           </p>
                         </td>
                         <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
@@ -1243,8 +1245,12 @@ export function PaymentModule({
                   <div key={row.id} className="p-3.5 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-mono font-bold text-sm text-foreground">{row.docNumber}</p>
-                        <p className="text-xs font-semibold text-foreground break-words">{row.vendorName}</p>
+                        <p className="font-mono font-bold text-sm text-foreground">
+                          {row.docNumber}
+                        </p>
+                        <p className="text-xs font-semibold text-foreground break-words">
+                          {row.vendorName}
+                        </p>
                         <p className="text-[11px] font-mono text-muted-foreground">
                           {row.dateIso} · {row.sourceRef}
                         </p>
@@ -1254,16 +1260,28 @@ export function PaymentModule({
 
                     <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Total</span>
-                        <span className="font-semibold text-foreground">{formatInr(row.totalAmount)}</span>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Total
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          {formatInr(row.totalAmount)}
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Paid</span>
-                        <span className="font-semibold text-emerald-700">{formatInr(row.paidAmount)}</span>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Paid
+                        </span>
+                        <span className="font-semibold text-emerald-700">
+                          {formatInr(row.paidAmount)}
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Due</span>
-                        <span className={`font-bold ${row.balanceDue > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Due
+                        </span>
+                        <span
+                          className={`font-bold ${row.balanceDue > 0 ? "text-amber-700" : "text-emerald-700"}`}
+                        >
                           {formatInr(row.balanceDue)}
                         </span>
                       </div>
@@ -1282,7 +1300,8 @@ export function PaymentModule({
                       </Button>
                     ) : (
                       <p className="text-[11px] font-mono text-muted-foreground">
-                        Mode: {row.paymentMode || "Recorded"}{row.paymentReference ? ` · Ref: ${row.paymentReference}` : ""}
+                        Mode: {row.paymentMode || "Recorded"}
+                        {row.paymentReference ? ` · Ref: ${row.paymentReference}` : ""}
                       </p>
                     )}
                   </div>
@@ -1419,8 +1438,12 @@ export function PaymentModule({
                   <div key={row.id} className="p-3.5 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-mono font-bold text-sm text-foreground">{row.docNumber}</p>
-                        <p className="text-xs font-semibold text-foreground break-words">{row.partyName}</p>
+                        <p className="font-mono font-bold text-sm text-foreground">
+                          {row.docNumber}
+                        </p>
+                        <p className="text-xs font-semibold text-foreground break-words">
+                          {row.partyName}
+                        </p>
                         <p className="text-[11px] font-mono text-muted-foreground">
                           {row.dateIso} · {row.sourceRef}
                         </p>
@@ -1430,16 +1453,28 @@ export function PaymentModule({
 
                     <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Invoice</span>
-                        <span className="font-semibold text-foreground">{formatInr(row.totalAmount)}</span>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Invoice
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          {formatInr(row.totalAmount)}
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Received</span>
-                        <span className="font-semibold text-emerald-700">{formatInr(row.receivedAmount)}</span>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Received
+                        </span>
+                        <span className="font-semibold text-emerald-700">
+                          {formatInr(row.receivedAmount)}
+                        </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-muted-foreground block font-sans">Due</span>
-                        <span className={`font-bold ${row.balanceDue > 0 ? "text-blue-700" : "text-emerald-700"}`}>
+                        <span className="text-[10px] text-muted-foreground block font-sans">
+                          Due
+                        </span>
+                        <span
+                          className={`font-bold ${row.balanceDue > 0 ? "text-blue-700" : "text-emerald-700"}`}
+                        >
                           {formatInr(row.balanceDue)}
                         </span>
                       </div>
@@ -1458,7 +1493,8 @@ export function PaymentModule({
                       </Button>
                     ) : (
                       <p className="text-[11px] font-mono text-muted-foreground">
-                        Mode: {row.paymentMode || "Recorded"}{row.paymentReference ? ` · Ref: ${row.paymentReference}` : ""}
+                        Mode: {row.paymentMode || "Recorded"}
+                        {row.paymentReference ? ` · Ref: ${row.paymentReference}` : ""}
                       </p>
                     )}
                   </div>
@@ -1633,7 +1669,9 @@ export function PaymentModule({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono font-bold text-sm text-foreground">{row.docNumber}</span>
+                            <span className="font-mono font-bold text-sm text-foreground">
+                              {row.docNumber}
+                            </span>
                             <span
                               className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
                                 isInflow
@@ -1641,30 +1679,51 @@ export function PaymentModule({
                                   : "border-amber-300 bg-amber-50 text-amber-800"
                               }`}
                             >
-                              {isInflow ? <ArrowDownLeft className="size-3" /> : <ArrowUpRight className="size-3" />}
+                              {isInflow ? (
+                                <ArrowDownLeft className="size-3" />
+                              ) : (
+                                <ArrowUpRight className="size-3" />
+                              )}
                               {row.category}
                             </span>
                           </div>
-                          <p className="text-xs font-semibold text-foreground break-words mt-0.5">{row.counterpartyName}</p>
-                          <p className="text-[11px] font-mono text-muted-foreground">{row.dateIso} · {row.sourceRef}</p>
+                          <p className="text-xs font-semibold text-foreground break-words mt-0.5">
+                            {row.counterpartyName}
+                          </p>
+                          <p className="text-[11px] font-mono text-muted-foreground">
+                            {row.dateIso} · {row.sourceRef}
+                          </p>
                         </div>
                         <StatusBadge status={row.paymentStatus} />
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
                         <div>
-                          <span className="text-[10px] text-muted-foreground block font-sans">Total</span>
-                          <span className="font-semibold text-foreground">{formatInr(row.totalAmount)}</span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-muted-foreground block font-sans">Settled</span>
-                          <span className={`font-semibold ${isInflow ? "text-emerald-700" : "text-amber-700"}`}>
-                            {isInflow ? "+" : "-"}{formatInr(row.settledAmount)}
+                          <span className="text-[10px] text-muted-foreground block font-sans">
+                            Total
+                          </span>
+                          <span className="font-semibold text-foreground">
+                            {formatInr(row.totalAmount)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-muted-foreground block font-sans">Balance</span>
-                          <span className="font-bold text-foreground">{formatInr(row.balanceDue)}</span>
+                          <span className="text-[10px] text-muted-foreground block font-sans">
+                            Settled
+                          </span>
+                          <span
+                            className={`font-semibold ${isInflow ? "text-emerald-700" : "text-amber-700"}`}
+                          >
+                            {isInflow ? "+" : "-"}
+                            {formatInr(row.settledAmount)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">
+                            Balance
+                          </span>
+                          <span className="font-bold text-foreground">
+                            {formatInr(row.balanceDue)}
+                          </span>
                         </div>
                       </div>
 
@@ -1850,7 +1909,9 @@ export function PaymentModule({
                       <div key={ln.itemId} className="p-3 space-y-2 text-xs">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-semibold text-foreground break-words">{ln.itemName}</p>
+                            <p className="font-semibold text-foreground break-words">
+                              {ln.itemName}
+                            </p>
                             <p className="font-mono text-[11px] text-muted-foreground">
                               {ln.code} · Qty: {ln.receivedQty} {ln.uom ?? ""}
                             </p>
@@ -2162,7 +2223,9 @@ export function PaymentModule({
                       <div key={ln.itemId} className="p-3 space-y-2 text-xs">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-semibold text-foreground break-words">{ln.itemName}</p>
+                            <p className="font-semibold text-foreground break-words">
+                              {ln.itemName}
+                            </p>
                             <p className="font-mono text-[11px] text-muted-foreground">
                               {ln.code} · Qty: {ln.qty} {ln.uom ?? ""}
                             </p>

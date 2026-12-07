@@ -689,7 +689,9 @@ export function ItemLedgerView({
               </div>
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>Value: {formatInr(report.openingValue)}</span>
-                <span className="font-bold text-foreground font-mono tabular-nums">{report.openingQty} units</span>
+                <span className="font-bold text-foreground font-mono tabular-nums">
+                  {report.openingQty} units
+                </span>
               </div>
             </div>
 
@@ -747,12 +749,18 @@ export function ItemLedgerView({
                     <div>
                       <span className="text-muted-foreground block text-[10px]">IN / OUT</span>
                       {row.inQty > 0 && (
-                        <span className="text-emerald-600 font-semibold tabular-nums">+{row.inQty}</span>
+                        <span className="text-emerald-600 font-semibold tabular-nums">
+                          +{row.inQty}
+                        </span>
                       )}
                       {row.outQty > 0 && (
-                        <span className="text-red-600 font-semibold tabular-nums">−{row.outQty}</span>
+                        <span className="text-red-600 font-semibold tabular-nums">
+                          −{row.outQty}
+                        </span>
                       )}
-                      {row.inQty === 0 && row.outQty === 0 && <span className="text-muted-foreground">—</span>}
+                      {row.inQty === 0 && row.outQty === 0 && (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </div>
                     <div>
                       <span className="text-muted-foreground block text-[10px]">RATE</span>
@@ -760,7 +768,9 @@ export function ItemLedgerView({
                     </div>
                     <div className="text-right">
                       <span className="text-muted-foreground block text-[10px]">VALUE</span>
-                      <span className="text-foreground font-semibold tabular-nums">{formatInr(row.value)}</span>
+                      <span className="text-foreground font-semibold tabular-nums">
+                        {formatInr(row.value)}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -781,7 +791,9 @@ export function ItemLedgerView({
               </div>
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>Value: {formatInr(report.closingValue)}</span>
-                <span className="font-bold text-blue-600 font-mono tabular-nums">{report.closingQty} units</span>
+                <span className="font-bold text-blue-600 font-mono tabular-nums">
+                  {report.closingQty} units
+                </span>
               </div>
             </div>
           </div>
@@ -855,7 +867,9 @@ export function ItemLedgerView({
                   </div>
                   <div className="text-right shrink-0 font-mono">
                     <span className="font-bold text-emerald-600 tabular-nums">+{row.qty}</span>
-                    <p className="text-[11px] text-foreground tabular-nums">{formatInr(row.rate)}</p>
+                    <p className="text-[11px] text-foreground tabular-nums">
+                      {formatInr(row.rate)}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-muted-foreground">

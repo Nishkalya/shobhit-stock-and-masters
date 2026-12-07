@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Boxes, FileText, LayoutDashboard, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import type { SaleOrder } from "@/utils/sale-orders";
 import { SalespersonAdminPanel } from "./salesperson/SalespersonAdminPanel";
@@ -24,6 +25,19 @@ import type {
   SalespersonStockLedgerEntry,
 } from "@/utils/salesperson-types";
 
+export type SalespersonNavTab = "dashboard" | "stock" | "invoices" | "payments";
+
+const SALESPERSON_BOTTOM_NAV_ITEMS: Array<{
+  id: SalespersonNavTab;
+  label: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "stock", label: "Stock", icon: Boxes },
+  { id: "invoices", label: "Invoices", icon: FileText },
+  { id: "payments", label: "Payments", icon: Wallet },
+];
+
 export function SalespersonSellingModule({
   inventoryItems = [],
   saleOrders = [],
@@ -37,6 +51,7 @@ export function SalespersonSellingModule({
   const [session, setSession] = useState<SalespersonAuthSession | null>(null);
   const [bootstrap, setBootstrap] = useState<SalespersonBootstrapStatus | null>(null);
   const [loadingBootstrap, setLoadingBootstrap] = useState(true);
+  const [activeTab, setActiveTab] = useState<SalespersonNavTab>("dashboard");
 
   // Admin state
   const [salespersons, setSalespersons] = useState<SalespersonRecord[]>([]);
@@ -180,60 +195,95 @@ export function SalespersonSellingModule({
     toast.success("Signed out of Salesperson Selling.");
   }
 
-  if (!session) {
-    return (
-      <SalespersonAuthGate
-        bootstrap={bootstrap}
-        loadingBootstrap={loadingBootstrap}
-        onSignedIn={(nextSession) => setSession(nextSession)}
-        onBootstrapUpdated={(next) => {
-          setBootstrap(next);
-          setCloudTablesReady(next.cloudTablesReady);
-          setCloudStockTablesReady(Boolean(next.cloudStockTablesReady));
-        }}
-      />
-    );
-  }
-
-  if (session.role === "admin") {
-    return (
-      <SalespersonAdminPanel
-        session={session}
-        salespersons={salespersons}
-        auditLogs={auditLogs}
-        cloudTablesReady={cloudTablesReady}
-        cloudStockTablesReady={cloudStockTablesReady}
-        inventoryItems={liveInventoryItems}
-        saleOrders={saleOrders}
-        stockIssues={adminIssues}
-        stockBalances={adminBalances}
-        stockLedger={adminLedger}
-        invoices={adminInvoices}
-        payments={adminPayments}
-        clientInventoryForFallback={inventoryItems}
-        projectRef={bootstrap?.projectRef ?? ""}
-        loading={loadingWorkspace}
-        onReload={() => loadWorkspaceData(session)}
-        onStockMutated={handleStockMutated}
-        onSignOut={handleSignOut}
-      />
-    );
-  }
-
   return (
-    <SalespersonPortalPanel
-      session={session}
-      profile={portalProfile}
-      stockBalances={portalBalances}
-      stockIssues={portalIssues}
-      stockLedger={portalLedger}
-      invoices={portalInvoices}
-      payments={portalPayments}
-      clientInventoryForFallback={inventoryItems}
-      loading={loadingWorkspace}
-      onRefresh={() => loadWorkspaceData(session)}
-      onStockMutated={handleStockMutated}
-      onSignOut={handleSignOut}
-    />
+    <div className="pb-24 lg:pb-4">
+      {!session ? (
+        <SalespersonAuthGate
+          bootstrap={bootstrap}
+          loadingBootstrap={loadingBootstrap}
+          activeTab={activeTab}
+          onSignedIn={(nextSession) => setSession(nextSession)}
+          onBootstrapUpdated={(next) => {
+            setBootstrap(next);
+            setCloudTablesReady(next.cloudTablesReady);
+            setCloudStockTablesReady(Boolean(next.cloudStockTablesReady));
+          }}
+        />
+      ) : session.role === "admin" ? (
+        <SalespersonAdminPanel
+          session={session}
+          salespersons={salespersons}
+          auditLogs={auditLogs}
+          cloudTablesReady={cloudTablesReady}
+          cloudStockTablesReady={cloudStockTablesReady}
+          inventoryItems={liveInventoryItems}
+          saleOrders={saleOrders}
+          stockIssues={adminIssues}
+          stockBalances={adminBalances}
+          stockLedger={adminLedger}
+          invoices={adminInvoices}
+          payments={adminPayments}
+          clientInventoryForFallback={inventoryItems}
+          projectRef={bootstrap?.projectRef ?? ""}
+          loading={loadingWorkspace}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onReload={() => loadWorkspaceData(session)}
+          onStockMutated={handleStockMutated}
+          onSignOut={handleSignOut}
+        />
+      ) : (
+        <SalespersonPortalPanel
+          session={session}
+          profile={portalProfile}
+          stockBalances={portalBalances}
+          stockIssues={portalIssues}
+          stockLedger={portalLedger}
+          invoices={portalInvoices}
+          payments={portalPayments}
+          clientInventoryForFallback={inventoryItems}
+          loading={loadingWorkspace}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onRefresh={() => loadWorkspaceData(session)}
+          onStockMutated={handleStockMutated}
+          onSignOut={handleSignOut}
+        />
+      )}
+
+      {/* Mobile Bottom Navigation Bar for Salesperson Selling (<1024px) */}
+      <nav
+        aria-label="Salesperson Selling mobile navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-card/95 backdrop-blur-md px-2 py-1.5 shadow-lg"
+        style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1">
+          {SALESPERSON_BOTTOM_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                aria-label={item.label}
+                aria-current={isActive ? "page" : undefined}
+                aria-pressed={isActive}
+                className={`flex min-h-[48px] min-w-[48px] flex-col items-center justify-center rounded-lg px-2 py-1.5 text-xs transition-colors cursor-pointer ${
+                  isActive
+                    ? "bg-primary/10 text-primary font-semibold"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground font-medium"
+                }`}
+              >
+                <Icon className="size-5 shrink-0" aria-hidden="true" />
+                <span className="mt-0.5 text-[11px] leading-tight truncate max-w-full">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
   );
 }

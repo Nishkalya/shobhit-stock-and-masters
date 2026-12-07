@@ -1315,7 +1315,9 @@ export function PrivateCashInventoryModule() {
                             <td className="px-4 py-3 text-muted-foreground">
                               {cust.phoneNumber || "—"}
                             </td>
-                            <td className="px-4 py-3 text-muted-foreground">{cust.address || "—"}</td>
+                            <td className="px-4 py-3 text-muted-foreground">
+                              {cust.address || "—"}
+                            </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex gap-1">
                                 <Button
@@ -1374,9 +1376,13 @@ export function PrivateCashInventoryModule() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-semibold break-words">{cust.customerName}</p>
-                            <p className="text-xs text-muted-foreground">{cust.phoneNumber || "No phone"}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {cust.phoneNumber || "No phone"}
+                            </p>
                             {cust.address && (
-                              <p className="mt-0.5 text-xs text-muted-foreground break-words">{cust.address}</p>
+                              <p className="mt-0.5 text-xs text-muted-foreground break-words">
+                                {cust.address}
+                              </p>
                             )}
                           </div>
                           <div className="flex shrink-0 gap-1">
@@ -1512,7 +1518,9 @@ export function PrivateCashInventoryModule() {
                             <td className="px-4 py-3 text-muted-foreground">
                               {sup.phoneNumber || "—"}
                             </td>
-                            <td className="px-4 py-3 text-muted-foreground">{sup.address || "—"}</td>
+                            <td className="px-4 py-3 text-muted-foreground">
+                              {sup.address || "—"}
+                            </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex gap-1">
                                 <Button
@@ -1571,9 +1579,13 @@ export function PrivateCashInventoryModule() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-semibold break-words">{sup.supplierName}</p>
-                            <p className="text-xs text-muted-foreground">{sup.phoneNumber || "No phone"}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {sup.phoneNumber || "No phone"}
+                            </p>
                             {sup.address && (
-                              <p className="mt-0.5 text-xs text-muted-foreground break-words">{sup.address}</p>
+                              <p className="mt-0.5 text-xs text-muted-foreground break-words">
+                                {sup.address}
+                              </p>
                             )}
                           </div>
                           <div className="flex shrink-0 gap-1">
@@ -1775,7 +1787,9 @@ export function PrivateCashInventoryModule() {
                               <td className="px-4 py-3 text-right tabular-nums">
                                 {item.openingStock}
                               </td>
-                              <td className="px-4 py-3 text-right font-bold tabular-nums">{avail}</td>
+                              <td className="px-4 py-3 text-right font-bold tabular-nums">
+                                {avail}
+                              </td>
                               <td className="px-4 py-3 text-right">
                                 <div className="inline-flex gap-1">
                                   <Button
@@ -1878,11 +1892,15 @@ export function PrivateCashInventoryModule() {
                           <div className="grid grid-cols-2 gap-2 rounded bg-muted/40 p-2 text-xs">
                             <div>
                               <span className="text-muted-foreground">Purchase:</span>{" "}
-                              <span className="font-medium tabular-nums">{formatMoneyInr(item.purchaseRate)}</span>
+                              <span className="font-medium tabular-nums">
+                                {formatMoneyInr(item.purchaseRate)}
+                              </span>
                             </div>
                             <div className="text-right">
                               <span className="text-muted-foreground">Sale:</span>{" "}
-                              <span className="font-medium tabular-nums">{formatMoneyInr(item.saleRate)}</span>
+                              <span className="font-medium tabular-nums">
+                                {formatMoneyInr(item.saleRate)}
+                              </span>
                             </div>
                             <div>
                               <span className="text-muted-foreground">Opening:</span>{" "}
@@ -2321,7 +2339,9 @@ export function PrivateCashInventoryModule() {
                     </div>
                     <div className="text-right">
                       <p className="text-[10px] text-muted-foreground">Due</p>
-                      <p className="font-semibold text-rose-700 tabular-nums">{formatMoneyInr(p.balanceDue)}</p>
+                      <p className="font-semibold text-rose-700 tabular-nums">
+                        {formatMoneyInr(p.balanceDue)}
+                      </p>
                     </div>
                   </div>
                   <div className="flex justify-end">
@@ -2866,7 +2886,9 @@ export function PrivateCashInventoryModule() {
                       </div>
                       <div className="text-right">
                         <p className="text-[10px] text-muted-foreground">Due</p>
-                        <p className="font-semibold text-rose-700 tabular-nums">{formatMoneyInr(s.balanceDue)}</p>
+                        <p className="font-semibold text-rose-700 tabular-nums">
+                          {formatMoneyInr(s.balanceDue)}
+                        </p>
                       </div>
                     </div>
                     <div className="flex flex-wrap justify-end gap-2">
@@ -3241,7 +3263,9 @@ export function PrivateCashInventoryModule() {
                     </div>
                     <div className="text-right">
                       <p className="text-[10px] text-muted-foreground">Value</p>
-                      <p className="font-semibold tabular-nums">{formatMoneyInr(row.stockValueAtPurchase)}</p>
+                      <p className="font-semibold tabular-nums">
+                        {formatMoneyInr(row.stockValueAtPurchase)}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -3314,7 +3338,9 @@ export function PrivateCashInventoryModule() {
                     <div className="min-w-0">
                       <p className="text-sm font-medium break-words">
                         {mov.itemName}{" "}
-                        <span className="font-mono text-xs text-muted-foreground">({mov.itemCode})</span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          ({mov.itemCode})
+                        </span>
                       </p>
                       <p className="text-xs text-muted-foreground">{mov.date}</p>
                     </div>
@@ -3447,7 +3473,9 @@ export function PrivateCashInventoryModule() {
                       {inv.invoiceNumber} · {inv.date}
                     </p>
                     <p className="text-sm font-semibold break-words">{inv.customerName}</p>
-                    <p className="text-xs text-muted-foreground">{inv.customerPhone || "No phone"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {inv.customerPhone || "No phone"}
+                    </p>
                   </div>
                   <PrivateInvoiceStatusBadge status={inv.status} />
                 </div>
@@ -3462,7 +3490,9 @@ export function PrivateCashInventoryModule() {
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] text-muted-foreground">Due</p>
-                    <p className="font-semibold text-rose-700 tabular-nums">{formatMoneyInr(inv.balanceDue)}</p>
+                    <p className="font-semibold text-rose-700 tabular-nums">
+                      {formatMoneyInr(inv.balanceDue)}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
