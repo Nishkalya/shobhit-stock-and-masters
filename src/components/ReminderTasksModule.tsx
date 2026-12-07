@@ -422,12 +422,12 @@ export function ReminderTasksModule({
     >
       {/* Top Toolbar: Single-Line Sliding Tabs + Global Search + Actions */}
       <div className="border-b border-border bg-muted/20 px-3.5 py-3 sm:px-5 space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           {/* Single-Line Sliding Tabs with Horizontal Scroll Support on Narrow Screens */}
           <div
             role="tablist"
             aria-label="Task status sliding tabs"
-            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 max-w-full"
+            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1 xl:pb-0 max-w-full"
           >
             {filterViewTabs.map((tab) => {
               const isSelected = activeView === tab.id;
@@ -438,7 +438,7 @@ export function ReminderTasksModule({
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setActiveView(tab.id)}
-                  className={`relative inline-flex shrink-0 items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`relative inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
                     isSelected
                       ? "border-primary bg-primary text-primary-foreground shadow-xs"
                       : "border-border bg-background text-foreground hover:bg-muted/60"
@@ -461,7 +461,7 @@ export function ReminderTasksModule({
 
           {/* Search Box + Filter Reset + Full-Screen Toggle */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[200px] sm:w-72">
+            <div className="relative flex-1 min-w-[200px] xl:w-60 xl:flex-none">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -469,7 +469,7 @@ export function ReminderTasksModule({
               <Input
                 type="search"
                 aria-label="Search reminder tasks"
-                placeholder="Search tasks, notes, vendor, item, doc..."
+                placeholder="Search tasks, notes, vendor, doc..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="h-9 pl-9 bg-background text-xs sm:text-sm"
@@ -522,18 +522,26 @@ export function ReminderTasksModule({
         </div>
       </div>
 
-      {/* Unified Excel-Like Data Table / Grid with Filter Options on Every Column Header */}
-      <div className="w-full overflow-x-auto">
-        <table className="w-full min-w-[860px] border-collapse text-left text-xs sm:text-sm">
+      {/* Unified Excel-Like Data Table / Grid with Fixed Non-Overlapping Column Proportions */}
+      <div className="w-full overflow-x-auto lg:overflow-x-visible">
+        <table className="w-full min-w-[680px] lg:min-w-0 table-fixed border-collapse text-left text-xs">
+          <colgroup>
+            <col className="w-[13%]" />
+            <col />
+            <col className="w-[12%]" />
+            <col className="w-[19%]" />
+            <col className="w-[21%]" />
+            <col className="w-[90px]" />
+          </colgroup>
           <thead>
             {/* Row 1: Column Titles */}
-            <tr className="border-b border-border bg-muted/50 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground divide-x divide-border/60">
-              <th className="w-28 px-3 py-2.5">Status</th>
-              <th className="min-w-[240px] px-3 py-2.5">Task Title &amp; Action Notes</th>
-              <th className="w-32 px-3 py-2.5">Priority</th>
-              <th className="w-44 px-3 py-2.5">Due Date &amp; Schedule</th>
-              <th className="min-w-[240px] px-3 py-2.5">Linked ERP Entity</th>
-              <th className="w-36 px-3 py-2.5 text-right">Actions</th>
+            <tr className="border-b border-border bg-muted/50 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground divide-x divide-border/60">
+              <th className="px-2 py-2.5">Status</th>
+              <th className="px-2.5 py-2.5">Task Title &amp; Notes</th>
+              <th className="px-2 py-2.5">Priority</th>
+              <th className="px-2 py-2.5">Due Date</th>
+              <th className="px-2 py-2.5">Linked Entity</th>
+              <th className="px-2 py-2.5 text-right">Actions</th>
             </tr>
 
             {/* Row 2: Excel-Style Column Header Filters on Every Column */}
@@ -544,11 +552,11 @@ export function ReminderTasksModule({
                   aria-label="Column filter status"
                   value={statusColumnFilter}
                   onChange={(e) => setStatusColumnFilter(e.target.value as TaskStatus | "ALL")}
-                  className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="h-8 w-full rounded-md border border-border bg-background px-1.5 text-[11px] font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 >
-                  <option value="ALL">All Status</option>
+                  <option value="ALL">All</option>
                   <option value="Pending">Pending</option>
-                  <option value="Completed">Completed</option>
+                  <option value="Completed">Done</option>
                 </select>
               </th>
 
@@ -570,9 +578,9 @@ export function ReminderTasksModule({
                   aria-label="Column filter priority"
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | "ALL")}
-                  className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="h-8 w-full rounded-md border border-border bg-background px-1.5 text-[11px] font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 >
-                  <option value="ALL">All Priorities</option>
+                  <option value="ALL">All</option>
                   {PRIORITY_OPTIONS.map((p) => (
                     <option key={p} value={p}>
                       {p}
@@ -588,7 +596,7 @@ export function ReminderTasksModule({
                     aria-label="Column filter due schedule"
                     value={dueStateFilter}
                     onChange={(e) => setDueStateFilter(e.target.value as TaskDueStateFilter)}
-                    className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    className="h-8 w-full rounded-md border border-border bg-background px-1.5 text-[11px] font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                   >
                     <option value="ALL">All Schedules</option>
                     <option value="overdue">Overdue</option>
@@ -601,21 +609,21 @@ export function ReminderTasksModule({
                     aria-label="Column filter exact due date"
                     value={dueDateExactFilter}
                     onChange={(e) => setDueDateExactFilter(e.target.value)}
-                    className="h-7 w-full rounded-md border border-border bg-background px-1.5 font-mono text-[11px] font-normal text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    className="h-7 w-full rounded-md border border-border bg-background px-1 font-mono text-[10px] font-normal text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />
                 </div>
               </th>
 
               {/* Column 5 Filter: Linked ERP Entity */}
               <th className="p-1.5 align-top">
-                <div className="flex gap-1">
+                <div className="flex flex-col gap-1">
                   <select
                     aria-label="Column filter link category"
                     value={linkCategoryFilter}
                     onChange={(e) =>
                       setLinkCategoryFilter(e.target.value as TaskLinkCategory | "ALL")
                     }
-                    className="h-8 w-28 shrink-0 rounded-md border border-border bg-background px-1.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    className="h-8 w-full rounded-md border border-border bg-background px-1.5 text-[11px] font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                   >
                     <option value="ALL">All Links</option>
                     <option value="Master Record">Master</option>
@@ -629,7 +637,7 @@ export function ReminderTasksModule({
                     placeholder="Code / party..."
                     value={linkedEntityColumnFilter}
                     onChange={(e) => setLinkedEntityColumnFilter(e.target.value)}
-                    className="h-8 bg-background text-xs font-normal"
+                    className="h-7 bg-background text-[11px] font-normal"
                   />
                 </div>
               </th>
@@ -642,9 +650,9 @@ export function ReminderTasksModule({
                   size="sm"
                   onClick={resetAllFilters}
                   disabled={!hasAnyColumnOrSearchFilter}
-                  className="h-8 w-full justify-center gap-1 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="h-8 w-full justify-center gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
                 >
-                  <Filter className="size-3" aria-hidden="true" />
+                  <Filter className="size-3 shrink-0" aria-hidden="true" />
                   Clear
                 </Button>
               </th>
@@ -666,7 +674,7 @@ export function ReminderTasksModule({
                     }`}
                   >
                     {/* Column 1: Status & Completion Checkbox */}
-                    <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                    <td className="px-2 py-2.5 align-middle overflow-hidden">
                       <button
                         type="button"
                         onClick={() => handleToggleComplete(task.id)}
@@ -675,49 +683,53 @@ export function ReminderTasksModule({
                             ? `Mark task "${task.title}" as pending`
                             : `Mark task "${task.title}" as complete`
                         }
-                        className="inline-flex items-center gap-2 rounded-md px-1.5 py-1 text-xs font-semibold hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1 py-1 text-[11px] font-semibold hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
                       >
                         {isDone ? (
                           <CheckCircle2
-                            className="size-4 text-emerald-600 shrink-0"
+                            className="size-3.5 text-emerald-600 shrink-0"
                             aria-hidden="true"
                           />
                         ) : (
                           <Circle
-                            className="size-4 text-muted-foreground shrink-0"
+                            className="size-3.5 text-muted-foreground shrink-0"
                             aria-hidden="true"
                           />
                         )}
-                        <span className={isDone ? "text-emerald-700" : "text-foreground"}>
+                        <span
+                          className={`truncate ${isDone ? "text-emerald-700" : "text-foreground"}`}
+                        >
                           {task.status}
                         </span>
                       </button>
                     </td>
 
                     {/* Column 2: Task Title & Notes (Click to Open Full-Screen Task Detail) */}
-                    <td className="px-3 py-2.5 align-middle">
+                    <td className="px-2.5 py-2.5 align-middle overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setExpandedTaskId(task.id)}
                         className="group text-left w-full space-y-0.5 cursor-pointer"
                       >
                         <p
-                          className={`font-semibold group-hover:text-primary transition-colors ${
+                          className={`font-semibold leading-snug break-words group-hover:text-primary transition-colors ${
                             isDone ? "line-through text-muted-foreground" : "text-foreground"
                           }`}
                         >
                           {task.title}
                         </p>
                         {task.notes && (
-                          <p className="text-xs text-muted-foreground line-clamp-1">{task.notes}</p>
+                          <p className="text-[11px] text-muted-foreground line-clamp-2 break-words">
+                            {task.notes}
+                          </p>
                         )}
                       </button>
                     </td>
 
                     {/* Column 3: Priority */}
-                    <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                    <td className="px-2 py-2.5 align-middle overflow-hidden">
                       <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${getPriorityBadgeStyle(
+                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold ${getPriorityBadgeStyle(
                           task.priority,
                         )}`}
                       >
@@ -726,32 +738,31 @@ export function ReminderTasksModule({
                     </td>
 
                     {/* Column 4: Due Date & Schedule */}
-                    <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                    <td className="px-2 py-2.5 align-middle overflow-hidden">
                       <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${dueBadge.style}`}
+                        className={`inline-flex max-w-full items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium break-words leading-tight ${dueBadge.style}`}
                       >
                         {dueBadge.label}
                       </span>
                     </td>
 
                     {/* Column 5: Linked ERP Entity */}
-                    <td className="px-3 py-2.5 align-middle">
+                    <td className="px-2 py-2.5 align-middle overflow-hidden">
                       {task.linkCategory !== "None" && task.linkedRecordLabel ? (
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="inline-flex items-center gap-1.5 text-xs min-w-0">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-start gap-1 text-[11px] min-w-0">
                             <LinkIcon
-                              className="size-3.5 text-primary shrink-0"
+                              className="mt-0.5 size-3 text-primary shrink-0"
                               aria-hidden="true"
                             />
-                            <span className="font-semibold text-foreground shrink-0">
-                              {task.linkCategory}:
-                            </span>
-                            <span className="font-mono text-muted-foreground shrink-0">
-                              {task.linkedRecordCode}
-                            </span>
-                            <span className="truncate font-medium text-foreground">
-                              · {task.linkedRecordLabel}
-                            </span>
+                            <div className="min-w-0 leading-snug">
+                              <span className="font-semibold text-foreground break-words">
+                                {task.linkedRecordLabel}
+                              </span>
+                              <span className="block font-mono text-[10px] text-muted-foreground truncate">
+                                {task.linkCategory} · {task.linkedRecordCode}
+                              </span>
+                            </div>
                           </div>
                           {task.linkedModuleTarget && onNavigateToModule && (
                             <button
@@ -760,7 +771,7 @@ export function ReminderTasksModule({
                                 setIsFullScreenGrid(false);
                                 onNavigateToModule(task.linkedModuleTarget as ErpModuleTarget);
                               }}
-                              className="inline-flex items-center gap-0.5 rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/10 shrink-0 cursor-pointer"
+                              className="inline-flex items-center gap-0.5 rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/10 shrink-0 cursor-pointer"
                             >
                               Open
                               <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -773,15 +784,16 @@ export function ReminderTasksModule({
                     </td>
 
                     {/* Column 6: Actions */}
-                    <td className="px-3 py-2.5 align-middle text-right whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-1">
+                    <td className="px-1.5 py-2.5 align-middle text-right">
+                      <div className="inline-flex items-center justify-end gap-0.5">
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
+                          title="Expand task"
                           aria-label={`Expand task "${task.title}"`}
                           onClick={() => setExpandedTaskId(task.id)}
-                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          className="h-7 w-7 p-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                         >
                           <Maximize2 className="size-3.5" aria-hidden="true" />
                         </Button>
@@ -789,9 +801,10 @@ export function ReminderTasksModule({
                           type="button"
                           variant="ghost"
                           size="sm"
+                          title="Edit task"
                           aria-label={`Edit task "${task.title}"`}
                           onClick={() => openEditTaskModal(task)}
-                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          className="h-7 w-7 p-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
                         >
                           <Pencil className="size-3.5" aria-hidden="true" />
                         </Button>
@@ -799,9 +812,10 @@ export function ReminderTasksModule({
                           type="button"
                           variant="ghost"
                           size="sm"
+                          title="Delete task"
                           aria-label={`Delete task "${task.title}"`}
                           onClick={() => handleDeleteTask(task.id)}
-                          className="h-7 px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                          className="h-7 w-7 p-0 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
                         >
                           <Trash2 className="size-3.5" aria-hidden="true" />
                         </Button>

@@ -22,6 +22,7 @@ import {
   Pencil,
   Menu,
   Receipt,
+  Send,
   Truck,
   UserCheck,
   Wallet,
@@ -49,6 +50,7 @@ import { PrivateCashInventoryModule } from "@/components/PrivateCashInventoryMod
 import { SalespersonSellingModule } from "@/components/SalespersonSellingModule";
 import { ReminderTasksModule } from "@/components/ReminderTasksModule";
 import { DebitCreditNoteModule } from "@/components/DebitCreditNoteModule";
+import { BillingTallyPunchModule } from "@/components/BillingTallyPunchModule";
 import { ItemLedgerView } from "@/components/ItemLedgerView";
 import {
   loadStoredDirectPayments,
@@ -65,6 +67,11 @@ import {
   persistDebitCreditNotes,
   type DebitCreditNoteRecord,
 } from "@/utils/debit-credit-notes";
+import {
+  loadStoredTallyState,
+  persistTallyState,
+  type TallyPersistedState,
+} from "@/utils/tally-punch";
 import {
   getProcurementStatusLabel,
   validatePurchaseRequestEditMutation,
@@ -129,6 +136,7 @@ type Module =
   | "receiving"
   | "sales"
   | "payment"
+  | "billing-tally"
   | "debit-credit-notes"
   | "report"
   | "reminder-tasks"
@@ -210,6 +218,7 @@ const navigation = [
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
   { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
   { id: "payment", label: "Payment", icon: Wallet },
+  { id: "billing-tally", label: "Billing & Punch to Tally", icon: Send },
   { id: "debit-credit-notes", label: "Debit & Credit Notes", icon: Scale },
   { id: "report", label: "Report", icon: BarChart3 },
   { id: "reminder-tasks", label: "Reminder Tasks", icon: ListTodo },
@@ -437,6 +446,7 @@ function ErpApplication() {
   const [debitCreditNotes, setDebitCreditNotes] = useState<DebitCreditNoteRecord[]>(() =>
     loadStoredDebitCreditNotes(),
   );
+  const [tallyState, setTallyState] = useState<TallyPersistedState>(() => loadStoredTallyState());
   const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
   const [masterCategoryTab, setMasterCategoryTab] = useState<"All" | MasterCategory>("All");
@@ -5558,6 +5568,17 @@ function ErpApplication() {
               onSaveVendorBill={handleSaveVendorBill}
               onSaveSalesInvoicePayment={handleSaveSalesInvoicePayment}
               onAddDirectPayment={handleAddDirectPayment}
+            />
+          ) : activeModule === "billing-tally" ? (
+            <BillingTallyPunchModule
+              goodsReceipts={goodsReceipts}
+              saleOrders={saleOrders}
+              masterRecords={masterRecords}
+              tallyState={tallyState}
+              onTallyStateChange={(nextState) => {
+                setTallyState(nextState);
+                persistTallyState(nextState);
+              }}
             />
           ) : activeModule === "debit-credit-notes" ? (
             <DebitCreditNoteModule

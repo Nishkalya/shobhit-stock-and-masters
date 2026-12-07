@@ -483,7 +483,7 @@ export function DebitCreditNoteModule({
 
       {/* Filter Bar & Status Tabs */}
       <section className="rounded-xl border border-border bg-card overflow-hidden">
-        <div className="border-b border-border bg-muted/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="border-b border-border bg-muted/20 px-4 py-3 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
           {/* Status Sliding Tabs */}
           <div
             role="tablist"
@@ -512,8 +512,8 @@ export function DebitCreditNoteModule({
           </div>
 
           {/* Search & Dropdown Filters */}
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-            <div className="relative flex-1 sm:w-56">
+          <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto">
+            <div className="relative flex-1 min-w-[180px] xl:w-52 xl:flex-none">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -521,7 +521,7 @@ export function DebitCreditNoteModule({
               <Input
                 type="search"
                 aria-label="Search debit and credit notes"
-                placeholder="Search note no, party, reference..."
+                placeholder="Search note no, party, ref..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="h-8 pl-8 bg-background text-xs"
@@ -567,14 +567,14 @@ export function DebitCreditNoteModule({
               aria-label="Notes from date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="h-8 w-32 bg-background text-xs font-mono"
+              className="h-8 w-[152px] bg-background text-xs font-mono"
             />
             <Input
               type="date"
               aria-label="Notes to date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="h-8 w-32 bg-background text-xs font-mono"
+              className="h-8 w-[152px] bg-background text-xs font-mono"
             />
 
             {hasFilters && (
@@ -599,113 +599,126 @@ export function DebitCreditNoteModule({
           </div>
         </div>
 
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs sm:text-sm">
+        {/* Desktop Table — Fixed Non-Overlapping Column Proportions */}
+        <div className="hidden lg:block w-full">
+          <table className="w-full table-fixed border-collapse text-left text-xs">
+            <colgroup>
+              <col className="w-[17%]" />
+              <col />
+              <col className="w-[19%]" />
+              <col className="w-[16%]" />
+              <col className="w-[14%]" />
+              <col className="w-[152px] xl:w-[198px]" />
+            </colgroup>
             <thead>
-              <tr className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <th className="py-2.5 pl-4 pr-3">Note No</th>
-                <th className="py-2.5 px-3">Note Type</th>
-                <th className="py-2.5 px-3">Date</th>
-                <th className="py-2.5 px-3">Party / Ledger Account</th>
-                <th className="py-2.5 px-3">Attached Reference</th>
-                <th className="py-2.5 px-3 text-right">Subtotal</th>
-                <th className="py-2.5 px-3 text-right">GST</th>
-                <th className="py-2.5 px-3 text-right">Total Amount</th>
-                <th className="py-2.5 px-3 text-center">Approval Status</th>
-                <th className="py-2.5 pl-3 pr-4 text-right">Workflow Actions</th>
+              <tr className="border-b border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <th className="py-2.5 pl-4 pr-2">Note / Date</th>
+                <th className="py-2.5 px-2">Party / Ledger</th>
+                <th className="py-2.5 px-2">Reference</th>
+                <th className="py-2.5 px-2 text-right">Amount &amp; GST</th>
+                <th className="py-2.5 px-2 text-center">Status</th>
+                <th className="py-2.5 pl-2 pr-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filteredNotes.map((note) => (
                 <tr key={note.id} className="hover:bg-muted/20">
-                  <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
-                    {note.noteNumber}
+                  <td className="py-3 pl-4 pr-2 align-middle overflow-hidden">
+                    <p className="font-mono font-bold text-foreground break-all leading-tight">
+                      {note.noteNumber}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <span
+                        className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-none ${getNoteTypeBadgeClass(
+                          note.noteType,
+                        )}`}
+                      >
+                        {note.noteType}
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {note.dateIso}
+                      </span>
+                    </div>
                   </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <span
-                      className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${getNoteTypeBadgeClass(
-                        note.noteType,
-                      )}`}
-                    >
-                      {note.noteType}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                    {note.dateIso}
-                  </td>
-                  <td className="py-3 px-3">
-                    <p className="font-semibold text-foreground">{note.partyName}</p>
-                    <p className="text-[11px] text-muted-foreground font-mono">
+                  <td className="py-3 px-2 align-middle overflow-hidden">
+                    <p className="font-semibold text-foreground leading-snug break-words">
+                      {note.partyName}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground font-mono break-words">
                       {note.partyContext} · {getLedgerEffectLabel(note.noteType, note.partyContext)}
                     </p>
                   </td>
-                  <td className="py-3 px-3">
-                    <p className="font-mono text-xs font-semibold text-foreground">
+                  <td className="py-3 px-2 align-middle overflow-hidden">
+                    <p className="font-mono text-[11px] font-semibold text-foreground break-words">
                       {note.referenceDocNumber}
                     </p>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
                       <span>{note.referenceDocType}</span>
                       {note.attachment && (
-                        <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
-                          <Paperclip className="size-2.5" aria-hidden="true" />
-                          {note.attachment.fileName}
+                        <span
+                          className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground truncate"
+                          title={note.attachment.fileName}
+                        >
+                          <Paperclip className="size-2.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{note.attachment.fileName}</span>
                         </span>
                       )}
                     </div>
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                    {formatInr(note.subtotalAmount)}
+                  <td className="py-3 px-2 align-middle text-right font-mono overflow-hidden">
+                    <p className="font-bold tabular-nums text-foreground">
+                      {formatInr(note.totalAmount)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums break-words">
+                      Base {formatInr(note.subtotalAmount)}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground tabular-nums break-words">
+                      GST {note.taxPercent}% ({formatInr(note.taxAmount)})
+                    </p>
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                    <span className="font-semibold text-foreground">{note.taxPercent}%</span>
-                    <span className="block text-[11px] text-muted-foreground">
-                      {formatInr(note.taxAmount)}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-foreground whitespace-nowrap">
-                    {formatInr(note.totalAmount)}
-                  </td>
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
+                  <td className="py-3 px-2 align-middle text-center overflow-hidden">
                     <span
-                      className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(
+                      className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-center ${getStatusBadgeClass(
                         note.status,
                       )}`}
                     >
                       {note.status}
                     </span>
                   </td>
-                  <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-1.5">
+                  <td className="py-3 pl-2 pr-4 align-middle text-right">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
                       {note.status === "Pending Approval" && (
                         <>
                           <Button
                             type="button"
-                            variant="outline"
                             size="sm"
-                            onClick={() => handleTransitionStatus(note.id, "Approved")}
-                            className="h-7 gap-1 px-2 text-xs font-semibold border-blue-300 text-blue-700 hover:bg-blue-50 cursor-pointer"
+                            onClick={() => handleApproveAndPost(note.id)}
+                            className="h-7 gap-1 px-2 text-[11px] font-semibold cursor-pointer"
                           >
-                            <Check className="size-3" aria-hidden="true" />
-                            Approve
+                            <CheckCheck className="size-3 shrink-0" aria-hidden="true" />
+                            <span>Post</span>
                           </Button>
                           <Button
                             type="button"
+                            variant="outline"
                             size="sm"
-                            onClick={() => handleApproveAndPost(note.id)}
-                            className="h-7 gap-1 px-2.5 text-xs font-semibold cursor-pointer"
+                            title="Approve only (post later)"
+                            onClick={() => handleTransitionStatus(note.id, "Approved")}
+                            className="h-7 gap-1 px-1.5 text-[11px] font-semibold border-blue-300 text-blue-700 hover:bg-blue-50 cursor-pointer"
                           >
-                            <CheckCheck className="size-3.5" aria-hidden="true" />
-                            Approve &amp; Post
+                            <Check className="size-3 shrink-0" aria-hidden="true" />
+                            <span className="hidden xl:inline">Approve</span>
                           </Button>
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
+                            title="Reject note"
                             onClick={() => handleTransitionStatus(note.id, "Rejected")}
-                            className="h-7 px-2 text-xs text-red-600 hover:text-red-700 cursor-pointer"
+                            className="h-7 px-1.5 text-[11px] text-red-600 hover:text-red-700 cursor-pointer"
                           >
-                            Reject
+                            <X className="size-3 xl:hidden" aria-hidden="true" />
+                            <span className="hidden xl:inline">Reject</span>
                           </Button>
                         </>
                       )}
@@ -716,17 +729,17 @@ export function DebitCreditNoteModule({
                             type="button"
                             size="sm"
                             onClick={() => handleTransitionStatus(note.id, "Posted")}
-                            className="h-7 gap-1 px-2.5 text-xs font-semibold cursor-pointer"
+                            className="h-7 gap-1 px-2 text-[11px] font-semibold cursor-pointer"
                           >
-                            <FileCheck2 className="size-3.5" aria-hidden="true" />
-                            Post to Ledger
+                            <FileCheck2 className="size-3 shrink-0" aria-hidden="true" />
+                            Post
                           </Button>
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => handleTransitionStatus(note.id, "Rejected")}
-                            className="h-7 px-2 text-xs text-red-600 hover:text-red-700 cursor-pointer"
+                            className="h-7 px-1.5 text-[11px] text-red-600 hover:text-red-700 cursor-pointer"
                           >
                             Reject
                           </Button>
@@ -739,9 +752,9 @@ export function DebitCreditNoteModule({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleTransitionStatus(note.id, "Rejected")}
-                          className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-red-600 cursor-pointer"
+                          className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-red-600 cursor-pointer"
                         >
-                          <RotateCcw className="size-3" aria-hidden="true" />
+                          <RotateCcw className="size-3 shrink-0" aria-hidden="true" />
                           Reverse
                         </Button>
                       )}
@@ -752,7 +765,7 @@ export function DebitCreditNoteModule({
                           variant="outline"
                           size="sm"
                           onClick={() => handleTransitionStatus(note.id, "Pending Approval")}
-                          className="h-7 px-2 text-xs cursor-pointer"
+                          className="h-7 px-2 text-[11px] cursor-pointer"
                         >
                           Reopen
                         </Button>
@@ -762,9 +775,10 @@ export function DebitCreditNoteModule({
                         type="button"
                         variant="ghost"
                         size="sm"
+                        title={`Inspect ${note.noteNumber}`}
                         aria-label={`Inspect ${note.noteNumber}`}
                         onClick={() => setActiveNoteId(note.id)}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="h-7 w-7 p-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
                       >
                         <Eye className="size-3.5" aria-hidden="true" />
                       </Button>
@@ -775,7 +789,7 @@ export function DebitCreditNoteModule({
 
               {filteredNotes.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center text-xs text-muted-foreground">
+                  <td colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
                     No Debit or Credit Notes found.
                   </td>
                 </tr>
@@ -784,8 +798,8 @@ export function DebitCreditNoteModule({
           </table>
         </div>
 
-        {/* Mobile Cards */}
-        <div className="md:hidden divide-y divide-border">
+        {/* Tablet & Mobile Cards (< 1024px) */}
+        <div className="lg:hidden divide-y divide-border">
           {filteredNotes.map((note) => (
             <div key={note.id} className="p-3.5 space-y-2.5 text-xs">
               <div className="flex items-start justify-between gap-2">
