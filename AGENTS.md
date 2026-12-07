@@ -34,7 +34,3 @@ use the editor.
 ## Project rules
 
 - Keep the ERP's two-module experience in the root route with local UI state; add separate routes or persistence only when requested, so the starter stays lightweight.
-- Validate existing salesperson RPC inputs through shared Zod schemas and revalidate signed sessions server-side; UI gates are not authorization.
-- Use bcrypt for new passwords and verify legacy scrypt hashes on login; do not modify stored credentials in bulk.
-- Apply common security headers in request middleware and nonce-protect production SSR scripts in the server entry; preserve explicit preview and existing font/style exceptions.
-- Keep login throttling out of process-local memory; reliable limits require approved shared storage.

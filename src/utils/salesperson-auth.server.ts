@@ -6,8 +6,6 @@ import {
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
-import { hashSync, compareSync } from "bcryptjs";
-import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import {
   getNextSalespersonCode,
@@ -33,6 +31,7 @@ export type SalespersonMemoryStore = {
 };
 
 const GLOBAL_KEY = "__ssaSalespersonPhase1Store";
+const SECRET_KEY = "__ssaSalespersonSessionSecret";
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
 export function getSalespersonMemoryStore(): SalespersonMemoryStore {
@@ -54,25 +53,11 @@ function getSigningSecret(): string {
   if (fromEnv && fromEnv.length >= 16) {
     return fromEnv;
   }
-  if (process.env["NODE_ENV"] === "test") return "test-only-sales-session-signing-secret";
-  throw new Error("Sign-in is temporarily unavailable.");
-}
-
-export function hashPassword(password: string): string {
-  // Bcrypt truncates after 72 bytes; prehash uniformly so legacy long passwords stay distinct.
-  const digest = createHash("sha256").update(password).digest("base64");
-  return `bcrypt-sha256$${hashSync(digest, 12)}`;
-}
-
-export function verifyPassword(password: string, storedHash: string): boolean {
-  if (storedHash.startsWith("scrypt$")) return verifyPasswordScrypt(password, storedHash);
-  try {
-    if (storedHash.startsWith("bcrypt-sha256$")) {
-      return compareSync(createHash("sha256").update(password).digest("base64"), storedHash.slice(14));
-    }
-    if (/^\$2[aby]\$/.test(storedHash)) return compareSync(password, storedHash);
-    return false;
-  } catch { return false; }
+  const g = globalThis as Record<string, unknown>;
+  if (!g[SECRET_KEY]) {
+    g[SECRET_KEY] = randomBytes(32).toString("hex");
+  }
+  return g[SECRET_KEY] as string;
 }
 
 export function hashPasswordScrypt(password: string): string {
@@ -137,13 +122,7 @@ export function verifySignedToken(rawToken: string | null | undefined): TokenCla
   }
 
   try {
-    const parsed = z.object({
-      role: z.enum(["admin", "salesperson"]), displayName: z.string().max(200),
-      salespersonId: z.string().min(1).max(200).optional(),
-      salespersonCode: z.string().max(200).optional(), loginId: z.string().max(200).optional(),
-      exp: z.number().finite(),
-    }).parse(JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")));
-    if (parsed.role === "salesperson" && !parsed.salespersonId) return null;
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as TokenClaims;
     if (!parsed || typeof parsed.exp !== "number" || parsed.exp <= Date.now()) {
       return null;
     }
@@ -422,7 +401,7 @@ export async function claimInitialAdminPasswordServer(input: {
   if (envPasscode.length > 0) {
     return {
       ok: false,
-      error: "Admin setup is unavailable.",
+      error: "Admin passcode is already managed by server configuration (SALES_ADMIN_PASSCODE).",
     };
   }
 
@@ -439,24 +418,25 @@ export async function claimInitialAdminPasswordServer(input: {
     return validated;
   }
 
-  const passwordHash = hashPassword(validated.password);
+  const passwordHash = hashPasswordScrypt(validated.password);
   const mem = getMemoryStore();
+  mem.adminPasswordHash = passwordHash;
 
   const cloudReady = await checkCloudTablesAvailable();
   if (cloudReady) {
-    const { error } = await untypedSupabase.from("salesperson_auth_config").insert(
+    const { error } = await untypedSupabase.from("salesperson_auth_config").upsert(
       {
         id: "admin",
         password_hash: passwordHash,
         updated_at: new Date().toISOString(),
       },
+      { onConflict: "id" },
     );
     if (error) {
-      return { ok: false, error: "Unable to complete the request. Please try again." };
+      return { ok: false, error: `Failed to store admin credentials: ${error.message}` };
     }
   }
 
-  mem.adminPasswordHash = passwordHash;
   await appendAuditLog({
     actorRole: "admin",
     actorName: "Admin",
@@ -495,15 +475,15 @@ export async function loginAdminServer(input: {
   const envPasscode = process.env["SALES_ADMIN_PASSCODE"]?.trim() ?? "";
   if (envPasscode.length > 0) {
     if (!constantTimeStringEqual(password, envPasscode)) {
-      return { ok: false, error: "Invalid login credentials." };
+      return { ok: false, error: "Invalid Admin password." };
     }
   } else {
     const { hash } = await readAdminConfigHash();
     if (!hash) {
-      return { ok: false, error: "Invalid login credentials." };
+      return { ok: false, error: "Admin password is not configured yet. Complete setup first." };
     }
-    if (!verifyPassword(password, hash)) {
-      return { ok: false, error: "Invalid login credentials." };
+    if (!verifyPasswordScrypt(password, hash)) {
+      return { ok: false, error: "Invalid Admin password." };
     }
   }
 
@@ -550,13 +530,13 @@ export async function loginSalespersonServer(input: {
   if (!matched) {
     return { ok: false, error: "Invalid Login ID or Password." };
   }
-  if (!verifyPassword(password, matched.passwordHash)) {
+  if (!verifyPasswordScrypt(password, matched.passwordHash)) {
     return { ok: false, error: "Invalid Login ID or Password." };
   }
   if (matched.status !== "Active") {
     return {
       ok: false,
-      error: "Invalid Login ID or Password.",
+      error: "This salesperson account is Inactive. Please contact Admin to activate it.",
     };
   }
 
@@ -590,17 +570,6 @@ export async function loginSalespersonServer(input: {
     },
     profile: toPublicRecord(matched),
   };
-}
-
-export async function authorizeSession(token: string | null | undefined, role?: "admin" | "salesperson"): Promise<TokenClaims> {
-  const claims = verifySignedToken(token);
-  if (!claims || (role && claims.role !== role)) throw new Error("Sign-in required or access denied.");
-  if (claims.role === "salesperson") {
-    const { rows } = await readAllSalespersonsInternal();
-    const current = rows.find((row) => row.id === claims.salespersonId);
-    if (!current || current.status !== "Active") throw new Error("Sign-in required or access denied.");
-  }
-  return claims;
 }
 
 export async function authorizeAdmin(token: string | null | undefined): Promise<TokenClaims> {
@@ -673,7 +642,7 @@ export async function createSalespersonAdminServer(
     name: validation.normalized.name,
     mobile: validation.normalized.mobile,
     loginId: validation.normalized.loginId,
-    passwordHash: hashPassword(validation.normalized.password ?? ""),
+    passwordHash: hashPasswordScrypt(validation.normalized.password!),
     address: validation.normalized.address,
     status: validation.normalized.status,
     createdBy: claims.displayName || "Admin",
@@ -696,7 +665,7 @@ export async function createSalespersonAdminServer(
       updated_at: newRow.updatedAt,
     });
     if (error) {
-      return { ok: false, error: "Unable to complete the request. Please try again." };
+      return { ok: false, error: `Failed to save salesperson: ${error.message}` };
     }
   }
 
@@ -744,7 +713,7 @@ export async function updateSalespersonAdminServer(
     mobile: validation.normalized.mobile,
     loginId: validation.normalized.loginId,
     passwordHash: validation.normalized.password
-      ? hashPassword(validation.normalized.password)
+      ? hashPasswordScrypt(validation.normalized.password)
       : target.passwordHash,
     address: validation.normalized.address,
     status: validation.normalized.status,
@@ -765,7 +734,7 @@ export async function updateSalespersonAdminServer(
       })
       .eq("id", id);
     if (error) {
-      return { ok: false, error: "Unable to complete the request. Please try again." };
+      return { ok: false, error: `Failed to update salesperson: ${error.message}` };
     }
   }
 
@@ -811,7 +780,7 @@ export async function toggleSalespersonStatusAdminServer(
       .update({ status: nextStatus, updated_at: updatedRow.updatedAt })
       .eq("id", id);
     if (error) {
-      return { ok: false, error: "Unable to complete the request. Please try again." };
+      return { ok: false, error: `Failed to change status: ${error.message}` };
     }
   }
 

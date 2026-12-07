@@ -80,7 +80,6 @@ import {
   updateSalespersonAdminFn,
 } from "@/utils/salesperson-server-fns";
 import { SalespersonStockTransferDialog } from "./SalespersonStockTransferDialog";
-import { SalespersonOverviewDashboard } from "./SalespersonOverviewDashboard";
 
 export function SalespersonAdminPanel({
   session,
@@ -121,7 +120,7 @@ export function SalespersonAdminPanel({
   onStockMutated: (info: { updatedLiveInventory: boolean }) => Promise<void>;
   onSignOut: () => void;
 }) {
-  const [adminTab, setAdminTab] = useState<"overview" | "master" | "stock" | "sales">("overview");
+  const [adminTab, setAdminTab] = useState<"master" | "stock" | "sales">("master");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | SalespersonStatus>("All");
   const [copiedSql, setCopiedSql] = useState(false);
@@ -433,9 +432,6 @@ export function SalespersonAdminPanel({
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-medium text-muted-foreground">
-              Workspace / Salesperson Selling
-            </p>
             <span className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
               <ShieldCheck className="size-3" aria-hidden="true" />
               Admin Mode
@@ -611,18 +607,6 @@ export function SalespersonAdminPanel({
       >
         <button
           type="button"
-          onClick={() => setAdminTab("overview")}
-          className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
-            adminTab === "overview"
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border bg-card text-foreground hover:bg-muted/50"
-          }`}
-        >
-          <Receipt className="size-3.5" aria-hidden="true" />
-          Dashboard
-        </button>
-        <button
-          type="button"
           onClick={() => setAdminTab("master")}
           className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer ${
             adminTab === "master"
@@ -658,16 +642,6 @@ export function SalespersonAdminPanel({
           Sales &amp; Invoices ({invoices.length})
         </button>
       </nav>
-
-      {adminTab === "overview" ? (
-        <SalespersonOverviewDashboard
-          salespersons={salespersons}
-          invoices={invoices}
-          stockIssues={stockIssues}
-          stockLedger={stockLedger}
-          stockBalances={stockBalances}
-        />
-      ) : null}
 
       {adminTab === "master" ? (
         <>
@@ -1035,7 +1009,8 @@ export function SalespersonAdminPanel({
             </div>
 
             {filteredIssues.length > 0 ? (
-              <div className="overflow-x-auto">
+              <>
+                <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                     <tr>
@@ -1125,7 +1100,65 @@ export function SalespersonAdminPanel({
                   </tbody>
                 </table>
               </div>
-            ) : (
+
+              {/* Mobile Stacked Slips Cards */}
+              <div className="divide-y divide-border sm:hidden">
+                {filteredIssues.map((iss) => {
+                  const expanded = expandedIssueId === iss.id;
+                  return (
+                    <div
+                      key={iss.id}
+                      onClick={() => setExpandedIssueId(expanded ? null : iss.id)}
+                      className="p-3.5 space-y-2 cursor-pointer hover:bg-muted/10 transition-colors"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-bold text-xs text-foreground flex items-center gap-1">
+                            {iss.issueNumber}
+                            {expanded ? (
+                              <ChevronDown className="size-3 text-muted-foreground" />
+                            ) : (
+                              <ChevronRight className="size-3 text-muted-foreground" />
+                            )}
+                          </p>
+                          <p className="text-xs font-medium text-foreground">{iss.salespersonName}</p>
+                          <p className="text-[11px] text-muted-foreground font-mono">{iss.issueDate}</p>
+                        </div>
+                        <span
+                          className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                            iss.transferType === "Issue"
+                              ? "border-primary/30 bg-primary/10 text-primary"
+                              : "border-amber-200 bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {iss.transferType}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-1 border-t border-border/50 font-mono">
+                        <span className="text-muted-foreground">{iss.items.length} item(s) · {iss.totalQty} units</span>
+                        <span className="font-bold text-foreground">₹{iss.totalValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</span>
+                      </div>
+
+                      {expanded && iss.items.length > 0 && (
+                        <div className="mt-2 rounded-lg border border-border bg-muted/20 p-2.5 space-y-1.5 text-xs">
+                          {iss.items.map((it) => (
+                            <div key={it.id} className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                              <span className="truncate">{it.itemName}</span>
+                              <span className="shrink-0 font-medium">{it.qty} {it.uom} × ₹{it.rate.toFixed(2)}</span>
+                            </div>
+                          ))}
+                          {iss.notes && (
+                            <p className="pt-1 text-[11px] text-muted-foreground italic">Note: {iss.notes}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
               <div className="px-6 py-10 text-center text-xs text-muted-foreground">
                 No stock issue or return slips recorded yet. Click &ldquo;New Stock Issue&rdquo; to
                 transfer company stock to an Active salesperson.
@@ -1145,7 +1178,8 @@ export function SalespersonAdminPanel({
             </div>
 
             {filteredLedger.length > 0 ? (
-              <div className="overflow-x-auto">
+              <>
+                <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                     <tr>
@@ -1202,6 +1236,42 @@ export function SalespersonAdminPanel({
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile Stacked Stock Ledger Movement Cards */}
+              <div className="divide-y divide-border sm:hidden">
+                {filteredLedger.map((entry) => (
+                  <div key={entry.id} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium text-xs text-foreground truncate">{entry.itemName}</p>
+                        <p className="font-mono text-[11px] text-muted-foreground">{entry.itemCode} · {entry.salespersonName}</p>
+                      </div>
+                      <span
+                        className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                          entry.movementType === "Issued"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : entry.movementType === "Returned"
+                              ? "border-amber-200 bg-amber-50 text-amber-800"
+                              : "border-border bg-muted text-foreground"
+                        }`}
+                      >
+                        {entry.movementType}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs pt-1 border-t border-border/50 font-mono">
+                      <span className="text-muted-foreground">{entry.movementDate} · {entry.referenceNumber}</span>
+                      <div className="flex items-center gap-2">
+                        <span className={`font-semibold ${entry.qtyChange >= 0 ? "text-emerald-700" : "text-amber-700"}`}>
+                          {entry.qtyChange >= 0 ? `+${entry.qtyChange}` : entry.qtyChange}
+                        </span>
+                        <span className="text-muted-foreground font-normal">(Bal: {entry.balanceAfter})</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                </div>
+              </>
             ) : (
               <div className="px-6 py-8 text-center text-xs text-muted-foreground">
                 Stock ledger movements will appear here as stock is issued or returned.
@@ -1492,43 +1562,69 @@ export function SalespersonAdminPanel({
                           </div>
 
                           {spBalances.length > 0 ? (
-                            <div className="overflow-x-auto rounded-lg border border-border">
-                              <table className="w-full text-left text-xs">
-                                <thead className="bg-muted/40 border-b border-border text-[11px] text-muted-foreground">
-                                  <tr>
-                                    <th className="py-2 px-3">Item</th>
-                                    <th className="py-2 px-2 text-right">Issued</th>
-                                    <th className="py-2 px-2 text-right">Sold</th>
-                                    <th className="py-2 px-2 text-right">Returned</th>
-                                    <th className="py-2 px-3 text-right">Available</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-border">
-                                  {spBalances.map((b) => (
-                                    <tr key={b.id}>
-                                      <td className="py-2 px-3">
-                                        <span className="font-mono text-muted-foreground">
-                                          {b.itemCode}
-                                        </span>{" "}
-                                        · {b.itemName}
-                                      </td>
-                                      <td className="py-2 px-2 text-right font-mono">
-                                        {b.issuedQty}
-                                      </td>
-                                      <td className="py-2 px-2 text-right font-mono">
-                                        {b.soldQty}
-                                      </td>
-                                      <td className="py-2 px-2 text-right font-mono">
-                                        {b.returnedQty}
-                                      </td>
-                                      <td className="py-2 px-3 text-right font-mono font-semibold text-foreground">
-                                        {b.availableQty} {b.uom}
-                                      </td>
+                            <>
+                              <div className="hidden sm:block overflow-x-auto rounded-lg border border-border">
+                                <table className="w-full text-left text-xs">
+                                  <thead className="bg-muted/40 border-b border-border text-[11px] text-muted-foreground">
+                                    <tr>
+                                      <th className="py-2 px-3">Item</th>
+                                      <th className="py-2 px-2 text-right">Issued</th>
+                                      <th className="py-2 px-2 text-right">Sold</th>
+                                      <th className="py-2 px-2 text-right">Returned</th>
+                                      <th className="py-2 px-3 text-right">Available</th>
                                     </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
+                                  </thead>
+                                  <tbody className="divide-y divide-border">
+                                    {spBalances.map((b) => (
+                                      <tr key={b.id}>
+                                        <td className="py-2 px-3">
+                                          <span className="font-mono text-muted-foreground">
+                                            {b.itemCode}
+                                          </span>{" "}
+                                          · {b.itemName}
+                                        </td>
+                                        <td className="py-2 px-2 text-right font-mono">
+                                          {b.issuedQty}
+                                        </td>
+                                        <td className="py-2 px-2 text-right font-mono">
+                                          {b.soldQty}
+                                        </td>
+                                        <td className="py-2 px-2 text-right font-mono">
+                                          {b.returnedQty}
+                                        </td>
+                                        <td className="py-2 px-3 text-right font-mono font-semibold text-foreground">
+                                          {b.availableQty} {b.uom}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                              <div className="sm:hidden divide-y divide-border rounded-lg border border-border">
+                                {spBalances.map((b) => (
+                                  <div key={b.id} className="p-3 space-y-1.5 text-xs">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-foreground break-words">
+                                          {b.itemName}
+                                        </p>
+                                        <p className="font-mono text-[11px] text-muted-foreground">
+                                          {b.itemCode}
+                                        </p>
+                                      </div>
+                                      <span className="font-mono font-bold text-foreground shrink-0">
+                                        {b.availableQty} {b.uom}
+                                      </span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2 font-mono text-[11px] text-muted-foreground pt-1 border-t border-border/50">
+                                      <span>Issued: {b.issuedQty}</span>
+                                      <span>Sold: {b.soldQty}</span>
+                                      <span className="text-right">Ret: {b.returnedQty}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
                           ) : (
                             <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                               No stock issued to {viewingRecord.name} yet.

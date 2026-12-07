@@ -317,10 +317,7 @@ export function VendorBillsModule({
       {/* Header */}
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">
-            Workspace / Finance &amp; Procurement
-          </p>
-          <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">
             Vendor Bills &amp; Payments
           </h1>
         </div>
@@ -510,116 +507,185 @@ export function VendorBillsModule({
         className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs"
       >
         {displayedReceipts.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                <tr>
-                  <th className="py-2.5 pl-4 pr-3">Bill No</th>
-                  <th className="py-2.5 px-3">GRN / Source POs</th>
-                  <th className="py-2.5 px-3">Vendor / Party</th>
-                  <th className="py-2.5 px-3 text-right">Accepted Units</th>
-                  <th className="py-2.5 px-3 text-right">GST</th>
-                  <th className="py-2.5 px-3 text-right">Bill Total</th>
-                  <th className="py-2.5 px-3 text-right">Paid</th>
-                  <th className="py-2.5 px-3 text-right">Balance Due</th>
-                  <th className="py-2.5 px-3 text-center">Status</th>
-                  <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {displayedReceipts.map((rcv) => {
-                  const bill = rcv.vendorBill!;
-                  const isFocused = focusedReceiptId === rcv.id;
-                  const totalUnits = bill.lines.reduce((s, ln) => s + ln.receivedQty, 0);
-                  const balanceDue = roundCurrency(Math.max(0, bill.totalAmount - bill.paidAmount));
-                  const gstPct = bill.taxPercent ?? 0;
-                  const gstAmt = bill.taxAmount ?? 0;
+          <>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                  <tr>
+                    <th className="py-2.5 pl-4 pr-3">Bill No</th>
+                    <th className="py-2.5 px-3">GRN / Source POs</th>
+                    <th className="py-2.5 px-3">Vendor / Party</th>
+                    <th className="py-2.5 px-3 text-right">Accepted Units</th>
+                    <th className="py-2.5 px-3 text-right">GST</th>
+                    <th className="py-2.5 px-3 text-right">Bill Total</th>
+                    <th className="py-2.5 px-3 text-right">Paid</th>
+                    <th className="py-2.5 px-3 text-right">Balance Due</th>
+                    <th className="py-2.5 px-3 text-center">Status</th>
+                    <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {displayedReceipts.map((rcv) => {
+                    const bill = rcv.vendorBill!;
+                    const isFocused = focusedReceiptId === rcv.id;
+                    const totalUnits = bill.lines.reduce((s, ln) => s + ln.receivedQty, 0);
+                    const balanceDue = roundCurrency(Math.max(0, bill.totalAmount - bill.paidAmount));
+                    const gstPct = bill.taxPercent ?? 0;
+                    const gstAmt = bill.taxAmount ?? 0;
 
-                  return (
-                    <tr
-                      key={rcv.id}
-                      className={
-                        isFocused
-                          ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
-                          : "hover:bg-muted/20"
-                      }
-                    >
-                      <td className="py-3 pl-4 pr-3 whitespace-nowrap">
-                        <p className="font-mono font-bold text-foreground">{bill.billNumber}</p>
-                        <p className="text-[11px] text-muted-foreground">{bill.billDate}</p>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <p className="font-mono font-semibold text-foreground">{rcv.grnNumber}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">
-                          {rcv.poNumbers.join(", ")}
-                        </p>
-                      </td>
-                      <td className="py-3 px-3">
-                        <p className="font-semibold text-foreground">{bill.vendorName}</p>
-                        {bill.paymentReference && (
-                          <p className="font-mono text-[11px] text-muted-foreground">
-                            Ref: {bill.paymentReference}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-foreground">{totalUnits}</span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {bill.lines.length} {bill.lines.length === 1 ? "line" : "lines"}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-foreground">{gstPct}%</span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {formatInr(gstAmt)}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
-                        {formatInr(bill.totalAmount)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-emerald-700 whitespace-nowrap">
-                        {formatInr(bill.paidAmount)}
-                      </td>
-                      <td
-                        className={`py-3 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                          balanceDue > 0 ? "text-amber-700" : "text-emerald-700"
-                        }`}
+                    return (
+                      <tr
+                        key={rcv.id}
+                        className={
+                          isFocused
+                            ? "bg-primary/[0.04] hover:bg-primary/[0.06]"
+                            : "hover:bg-muted/20"
+                        }
                       >
-                        {formatInr(balanceDue)}
-                      </td>
-                      <td className="py-3 px-3 text-center whitespace-nowrap">
-                        {bill.paymentStatus === "Paid" ? (
-                          <span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            Paid
+                        <td className="py-3 pl-4 pr-3 whitespace-nowrap">
+                          <p className="font-mono font-bold text-foreground">{bill.billNumber}</p>
+                          <p className="text-[11px] text-muted-foreground">{bill.billDate}</p>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <p className="font-mono font-semibold text-foreground">{rcv.grnNumber}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {rcv.poNumbers.join(", ")}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-semibold text-foreground">{bill.vendorName}</p>
+                          {bill.paymentReference && (
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              Ref: {bill.paymentReference}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-foreground">{totalUnits}</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {bill.lines.length} {bill.lines.length === 1 ? "line" : "lines"}
                           </span>
-                        ) : bill.paymentStatus === "Partial" ? (
-                          <span className="inline-flex rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
-                            Partial
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-foreground">{gstPct}%</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatInr(gstAmt)}
                           </span>
-                        ) : (
-                          <span className="inline-flex rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                            Unpaid
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={bill.paymentStatus === "Paid" ? "outline" : "default"}
-                          onClick={() => openBillModal(rcv)}
-                          className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
+                          {formatInr(bill.totalAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-emerald-700 whitespace-nowrap">
+                          {formatInr(bill.paidAmount)}
+                        </td>
+                        <td
+                          className={`py-3 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                            balanceDue > 0 ? "text-amber-700" : "text-emerald-700"
+                          }`}
                         >
-                          <CreditCard className="size-3.5" aria-hidden="true" />
-                          {bill.paymentStatus === "Paid" ? "View / Edit Bill" : "Record Payment"}
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {formatInr(balanceDue)}
+                        </td>
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
+                          {bill.paymentStatus === "Paid" ? (
+                            <span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              Paid
+                            </span>
+                          ) : bill.paymentStatus === "Partial" ? (
+                            <span className="inline-flex rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                              Partial
+                            </span>
+                          ) : (
+                            <span className="inline-flex rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              Unpaid
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={bill.paymentStatus === "Paid" ? "outline" : "default"}
+                            onClick={() => openBillModal(rcv)}
+                            className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                          >
+                            <CreditCard className="size-3.5" aria-hidden="true" />
+                            {bill.paymentStatus === "Paid" ? "View / Edit Bill" : "Record Payment"}
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked Cards for Vendor Bills */}
+            <div className="md:hidden divide-y divide-border">
+              {displayedReceipts.map((rcv) => {
+                const bill = rcv.vendorBill!;
+                const isFocused = focusedReceiptId === rcv.id;
+                const totalUnits = bill.lines.reduce((s, ln) => s + ln.receivedQty, 0);
+                const balanceDue = roundCurrency(Math.max(0, bill.totalAmount - bill.paidAmount));
+                return (
+                  <div
+                    key={rcv.id}
+                    className={`p-3.5 space-y-2.5 ${isFocused ? "bg-primary/[0.04]" : ""}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-sm text-foreground">{bill.billNumber}</p>
+                        <p className="text-xs font-semibold text-foreground break-words">{bill.vendorName}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground">
+                          {bill.billDate} · {rcv.grnNumber} · {totalUnits} units
+                        </p>
+                      </div>
+                      {bill.paymentStatus === "Paid" ? (
+                        <span className="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 shrink-0">
+                          Paid
+                        </span>
+                      ) : bill.paymentStatus === "Partial" ? (
+                        <span className="inline-flex rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800 shrink-0">
+                          Partial
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 shrink-0">
+                          Unpaid
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Bill Total</span>
+                        <span className="font-semibold text-foreground">{formatInr(bill.totalAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Paid</span>
+                        <span className="font-semibold text-emerald-700">{formatInr(bill.paidAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Due</span>
+                        <span className={`font-bold ${balanceDue > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                          {formatInr(balanceDue)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={bill.paymentStatus === "Paid" ? "outline" : "default"}
+                      onClick={() => openBillModal(rcv)}
+                      className="h-9 w-full text-xs font-semibold cursor-pointer"
+                    >
+                      <CreditCard className="size-3.5" aria-hidden="true" />
+                      {bill.paymentStatus === "Paid" ? "View / Edit Bill" : "Record Payment"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         ) : (
           <div className="px-6 py-12 text-center space-y-3">
             <IndianRupee aria-hidden="true" className="mx-auto size-10 text-muted-foreground/60" />
@@ -628,11 +694,6 @@ export function VendorBillsModule({
                 {sentBillReceipts.length === 0
                   ? "No Vendor Bills Sent Yet"
                   : "No matching Vendor Bills"}
-              </p>
-              <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                {sentBillReceipts.length === 0
-                  ? 'Bills only appear here after you complete receiving details and click "Send Bill" in Purchase Receiving.'
-                  : "Try clearing your status filter or search query."}
               </p>
             </div>
             {sentBillReceipts.length === 0 ? (
@@ -744,7 +805,7 @@ export function VendorBillsModule({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <div className="hidden sm:block overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                       <tr>
@@ -805,6 +866,46 @@ export function VendorBillsModule({
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile Modal Line Items Cards */}
+                <div className="sm:hidden divide-y divide-border rounded-lg border border-border bg-card">
+                  {activeBillComputation.lines.map((ln) => {
+                    const effectiveGstPct = normalizeGstPercent(billTaxPercent);
+                    const lineTax = roundCurrency((ln.amount * effectiveGstPct) / 100);
+                    return (
+                      <div key={ln.itemId} className="p-3 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground break-words">{ln.itemName}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {ln.code} · {ln.piNumber} · Qty: {ln.receivedQty}{ln.uom ? ` ${ln.uom}` : ""}
+                            </p>
+                          </div>
+                          <span className="font-mono font-bold text-foreground shrink-0">
+                            {formatInr(roundCurrency(ln.amount + lineTax))}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
+                          <label className="text-[11px] text-muted-foreground">Rate (₹):</label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            aria-label={`Mobile bill rate for ${ln.itemName}`}
+                            value={billLineRates[ln.itemId] ?? String(ln.rate)}
+                            onChange={(e) =>
+                              setBillLineRates((prev) => ({
+                                ...prev,
+                                [ln.itemId]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-28 text-right font-mono text-xs bg-background"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {(activeReceipt.creditNotes?.length ?? 0) > 0 && (

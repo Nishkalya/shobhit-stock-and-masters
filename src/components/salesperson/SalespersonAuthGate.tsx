@@ -113,8 +113,7 @@ export function SalespersonAuthGate({
   return (
     <div className="mx-auto max-w-4xl py-2 space-y-6">
       <header className="border-b border-border pb-5">
-        <p className="text-sm font-medium text-muted-foreground">Workspace / Salesperson Selling</p>
-        <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
+        <h1 className="text-3xl font-semibold leading-tight text-foreground">
           Salesperson Selling &amp; Invoice Management
         </h1>
       </header>

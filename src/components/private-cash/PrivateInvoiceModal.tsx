@@ -71,7 +71,7 @@ export function PrivateInvoiceModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[780px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[780px]">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center justify-between gap-2 pr-6">
             <span>Invoice {invoice.invoiceNumber}</span>
@@ -82,7 +82,7 @@ export function PrivateInvoiceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 rounded-lg border border-border bg-card p-5 text-sm">
+        <div className="space-y-4 sm:space-y-5 rounded-lg border border-border bg-card p-3.5 sm:p-5 text-sm">
           {/* Header with Logo & Business Name */}
           <div className="flex flex-col justify-between gap-4 border-b border-border pb-4 sm:flex-row sm:items-start">
             <div className="flex items-center gap-3">
@@ -158,7 +158,7 @@ export function PrivateInvoiceModal({
           </div>
 
           {/* Items Table (No GST column) */}
-          <div className="overflow-x-auto rounded-md border border-border">
+          <div className="hidden sm:block overflow-x-auto rounded-md border border-border">
             <table className="w-full min-w-[520px] border-collapse text-left text-sm">
               <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
@@ -190,6 +190,26 @@ export function PrivateInvoiceModal({
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="sm:hidden divide-y divide-border rounded-md border border-border">
+            {invoice.items.map((line, index) => (
+              <div key={line.id} className="p-3 space-y-1 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-foreground break-words">
+                      #{index + 1} · {line.itemName}
+                    </p>
+                    <p className="font-mono text-[11px] text-muted-foreground">{line.itemCode}</p>
+                  </div>
+                  <span className="font-mono font-semibold text-foreground shrink-0">
+                    {formatMoneyInr(line.amount)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground font-mono">
+                  {line.quantity} {line.unit} × {formatMoneyInr(line.rate)}
+                </p>
+              </div>
+            ))}
           </div>
 
           {/* Totals */}

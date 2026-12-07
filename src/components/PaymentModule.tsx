@@ -701,8 +701,7 @@ export function PaymentModule({
       {/* Header */}
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">Workspace / Finance / Payment</p>
-          <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">Payment</h1>
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">Payment</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onRefresh && (
@@ -1070,20 +1069,20 @@ export function PaymentModule({
           </div>
 
           {activeTab !== "mixed" && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
               <Input
                 type="date"
                 aria-label="From date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="h-9 w-36 bg-background text-xs font-mono"
+                className="h-9 flex-1 min-w-[130px] sm:flex-none sm:w-36 bg-background text-xs font-mono"
               />
               <Input
                 type="date"
                 aria-label="To date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="h-9 w-36 bg-background text-xs font-mono"
+                className="h-9 flex-1 min-w-[130px] sm:flex-none sm:w-36 bg-background text-xs font-mono"
               />
               <div className="relative w-full sm:w-56">
                 <Search
@@ -1119,20 +1118,20 @@ export function PaymentModule({
                 className="h-9 pl-9 bg-background text-sm"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <Input
                 type="date"
                 aria-label="From date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="h-9 w-36 bg-background text-xs font-mono"
+                className="h-9 flex-1 min-w-[130px] sm:flex-none sm:w-36 bg-background text-xs font-mono"
               />
               <Input
                 type="date"
                 aria-label="To date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="h-9 w-36 bg-background text-xs font-mono"
+                className="h-9 flex-1 min-w-[130px] sm:flex-none sm:w-36 bg-background text-xs font-mono"
               />
             </div>
           </div>
@@ -1146,96 +1145,150 @@ export function PaymentModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {filteredVendorRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">Bill / Voucher</th>
-                    <th className="py-2.5 px-2 whitespace-nowrap">Date</th>
-                    <th className="py-2.5 px-2">Vendor / Party</th>
-                    <th className="py-2.5 px-2 whitespace-nowrap">GRN / Source Ref</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">GST</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Bill Total</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Paid</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Balance Due</th>
-                    <th className="py-2.5 px-2 text-center whitespace-nowrap">Status</th>
-                    <th className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredVendorRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-muted/20">
-                      <td className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">
-                        <p className="font-mono text-sm font-bold text-foreground">
-                          {row.docNumber}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {row.sourceKind === "vendor-bill" ? "GRN Vendor Bill" : "Direct Voucher"}
-                        </p>
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.dateIso}
-                      </td>
-                      <td className="py-2.5 px-2 max-w-[165px]">
-                        <p className="font-semibold text-foreground truncate">{row.vendorName}</p>
-                        {row.paymentReference && (
-                          <p className="font-mono text-[11px] text-muted-foreground truncate">
-                            {row.paymentMode ? `${row.paymentMode} · ` : ""}Ref:{" "}
-                            {row.paymentReference}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.sourceRef}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-foreground">{row.taxPercent}%</span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {formatInr(row.taxAmount)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
-                        {formatInr(row.totalAmount)}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-emerald-700 whitespace-nowrap">
-                        {formatInr(row.paidAmount)}
-                      </td>
-                      <td
-                        className={`py-2.5 px-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                          row.balanceDue > 0 ? "text-amber-700" : "text-emerald-700"
-                        }`}
-                      >
-                        {formatInr(row.balanceDue)}
-                      </td>
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                        <StatusBadge status={row.paymentStatus} />
-                      </td>
-                      <td className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">
-                        {row.sourceKind === "vendor-bill" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={row.paymentStatus === "Paid" ? "outline" : "default"}
-                            onClick={() => openVendorBillModal(row)}
-                            className="h-8 px-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
-                          >
-                            <CreditCard className="size-3.5" aria-hidden="true" />
-                            {row.paymentStatus === "Paid" ? "View / Edit" : "Record Payment"}
-                          </Button>
-                        ) : (
-                          <span
-                            title={row.paymentMode || "Recorded"}
-                            className="inline-block max-w-[110px] truncate align-middle text-[11px] text-muted-foreground font-mono"
-                          >
-                            {row.paymentMode || "Recorded"}
-                          </span>
-                        )}
-                      </td>
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">Bill / Voucher</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Date</th>
+                      <th className="py-2.5 px-2">Vendor / Party</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">GRN / Source Ref</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">GST</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Bill Total</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Paid</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Balance Due</th>
+                      <th className="py-2.5 px-2 text-center whitespace-nowrap">Status</th>
+                      <th className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredVendorRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">
+                          <p className="font-mono text-sm font-bold text-foreground">
+                            {row.docNumber}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {row.sourceKind === "vendor-bill" ? "GRN Vendor Bill" : "Direct Voucher"}
+                          </p>
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.dateIso}
+                        </td>
+                        <td className="py-2.5 px-2 max-w-[165px]">
+                          <p className="font-semibold text-foreground truncate">{row.vendorName}</p>
+                          {row.paymentReference && (
+                            <p className="font-mono text-[11px] text-muted-foreground truncate">
+                              {row.paymentMode ? `${row.paymentMode} · ` : ""}Ref:{" "}
+                              {row.paymentReference}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.sourceRef}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatInr(row.taxAmount)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
+                          {formatInr(row.totalAmount)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-emerald-700 whitespace-nowrap">
+                          {formatInr(row.paidAmount)}
+                        </td>
+                        <td
+                          className={`py-2.5 px-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                            row.balanceDue > 0 ? "text-amber-700" : "text-emerald-700"
+                          }`}
+                        >
+                          {formatInr(row.balanceDue)}
+                        </td>
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <StatusBadge status={row.paymentStatus} />
+                        </td>
+                        <td className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">
+                          {row.sourceKind === "vendor-bill" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={row.paymentStatus === "Paid" ? "outline" : "default"}
+                              onClick={() => openVendorBillModal(row)}
+                              className="h-8 px-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                            >
+                              <CreditCard className="size-3.5" aria-hidden="true" />
+                              {row.paymentStatus === "Paid" ? "View / Edit" : "Record Payment"}
+                            </Button>
+                          ) : (
+                            <span
+                              title={row.paymentMode || "Recorded"}
+                              className="inline-block max-w-[110px] truncate align-middle text-[11px] text-muted-foreground font-mono"
+                            >
+                              {row.paymentMode || "Recorded"}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Stacked Cards for Vendor Payments */}
+              <div className="md:hidden divide-y divide-border">
+                {filteredVendorRows.map((row) => (
+                  <div key={row.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-sm text-foreground">{row.docNumber}</p>
+                        <p className="text-xs font-semibold text-foreground break-words">{row.vendorName}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground">
+                          {row.dateIso} · {row.sourceRef}
+                        </p>
+                      </div>
+                      <StatusBadge status={row.paymentStatus} />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Total</span>
+                        <span className="font-semibold text-foreground">{formatInr(row.totalAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Paid</span>
+                        <span className="font-semibold text-emerald-700">{formatInr(row.paidAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Due</span>
+                        <span className={`font-bold ${row.balanceDue > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                          {formatInr(row.balanceDue)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {row.sourceKind === "vendor-bill" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={row.paymentStatus === "Paid" ? "outline" : "default"}
+                        onClick={() => openVendorBillModal(row)}
+                        className="h-9 w-full text-xs font-semibold cursor-pointer"
+                      >
+                        <CreditCard className="size-3.5" aria-hidden="true" />
+                        {row.paymentStatus === "Paid" ? "View / Edit" : "Record Payment"}
+                      </Button>
+                    ) : (
+                      <p className="text-[11px] font-mono text-muted-foreground">
+                        Mode: {row.paymentMode || "Recorded"}{row.paymentReference ? ` · Ref: ${row.paymentReference}` : ""}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-3">
               <Wallet aria-hidden="true" className="mx-auto size-10 text-muted-foreground/60" />
@@ -1266,98 +1319,152 @@ export function PaymentModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {filteredSalesRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">Invoice / Voucher</th>
-                    <th className="py-2.5 px-2 whitespace-nowrap">Date</th>
-                    <th className="py-2.5 px-2">Customer / Party</th>
-                    <th className="py-2.5 px-2 whitespace-nowrap">SO / Source Ref</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">GST</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Invoice Total</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Received</th>
-                    <th className="py-2.5 px-2 text-right whitespace-nowrap">Balance Due</th>
-                    <th className="py-2.5 px-2 text-center whitespace-nowrap">Status</th>
-                    <th className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredSalesRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-muted/20">
-                      <td className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">
-                        <p className="font-mono text-sm font-bold text-foreground">
-                          {row.docNumber}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {row.sourceKind === "sale-order"
-                            ? "Sale Order Invoice"
-                            : "Direct Receipt"}
-                        </p>
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.dateIso}
-                      </td>
-                      <td className="py-2.5 px-2 max-w-[165px]">
-                        <p className="font-semibold text-foreground truncate">{row.partyName}</p>
-                        {row.paymentReference && (
-                          <p className="font-mono text-[11px] text-muted-foreground truncate">
-                            {row.paymentMode ? `${row.paymentMode} · ` : ""}Ref:{" "}
-                            {row.paymentReference}
-                          </p>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.sourceRef}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-foreground">{row.taxPercent}%</span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {formatInr(row.taxAmount)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
-                        {formatInr(row.totalAmount)}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-emerald-700 whitespace-nowrap">
-                        {formatInr(row.receivedAmount)}
-                      </td>
-                      <td
-                        className={`py-2.5 px-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                          row.balanceDue > 0 ? "text-blue-700" : "text-emerald-700"
-                        }`}
-                      >
-                        {formatInr(row.balanceDue)}
-                      </td>
-                      <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                        <StatusBadge status={row.paymentStatus} />
-                      </td>
-                      <td className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">
-                        {row.sourceKind === "sale-order" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={row.paymentStatus === "Paid" ? "outline" : "default"}
-                            onClick={() => openSalesInvoiceModal(row)}
-                            className="h-8 px-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
-                          >
-                            <IndianRupee className="size-3.5" aria-hidden="true" />
-                            {row.paymentStatus === "Paid" ? "View / Edit" : "Record Payment"}
-                          </Button>
-                        ) : (
-                          <span
-                            title={row.paymentMode || "Recorded"}
-                            className="inline-block max-w-[110px] truncate align-middle text-[11px] text-muted-foreground font-mono"
-                          >
-                            {row.paymentMode || "Recorded"}
-                          </span>
-                        )}
-                      </td>
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">Invoice / Voucher</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Date</th>
+                      <th className="py-2.5 px-2">Customer / Party</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">SO / Source Ref</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">GST</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Invoice Total</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Received</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Balance Due</th>
+                      <th className="py-2.5 px-2 text-center whitespace-nowrap">Status</th>
+                      <th className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredSalesRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">
+                          <p className="font-mono text-sm font-bold text-foreground">
+                            {row.docNumber}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {row.sourceKind === "sale-order"
+                              ? "Sale Order Invoice"
+                              : "Direct Receipt"}
+                          </p>
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.dateIso}
+                        </td>
+                        <td className="py-2.5 px-2 max-w-[165px]">
+                          <p className="font-semibold text-foreground truncate">{row.partyName}</p>
+                          {row.paymentReference && (
+                            <p className="font-mono text-[11px] text-muted-foreground truncate">
+                              {row.paymentMode ? `${row.paymentMode} · ` : ""}Ref:{" "}
+                              {row.paymentReference}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.sourceRef}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatInr(row.taxAmount)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
+                          {formatInr(row.totalAmount)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-emerald-700 whitespace-nowrap">
+                          {formatInr(row.receivedAmount)}
+                        </td>
+                        <td
+                          className={`py-2.5 px-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                            row.balanceDue > 0 ? "text-blue-700" : "text-emerald-700"
+                          }`}
+                        >
+                          {formatInr(row.balanceDue)}
+                        </td>
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <StatusBadge status={row.paymentStatus} />
+                        </td>
+                        <td className="py-2.5 pl-2 pr-3.5 text-right whitespace-nowrap">
+                          {row.sourceKind === "sale-order" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={row.paymentStatus === "Paid" ? "outline" : "default"}
+                              onClick={() => openSalesInvoiceModal(row)}
+                              className="h-8 px-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                            >
+                              <IndianRupee className="size-3.5" aria-hidden="true" />
+                              {row.paymentStatus === "Paid" ? "View / Edit" : "Record Payment"}
+                            </Button>
+                          ) : (
+                            <span
+                              title={row.paymentMode || "Recorded"}
+                              className="inline-block max-w-[110px] truncate align-middle text-[11px] text-muted-foreground font-mono"
+                            >
+                              {row.paymentMode || "Recorded"}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Stacked Cards for Sales Invoice Payments */}
+              <div className="md:hidden divide-y divide-border">
+                {filteredSalesRows.map((row) => (
+                  <div key={row.id} className="p-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-sm text-foreground">{row.docNumber}</p>
+                        <p className="text-xs font-semibold text-foreground break-words">{row.partyName}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground">
+                          {row.dateIso} · {row.sourceRef}
+                        </p>
+                      </div>
+                      <StatusBadge status={row.paymentStatus} />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Invoice</span>
+                        <span className="font-semibold text-foreground">{formatInr(row.totalAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Received</span>
+                        <span className="font-semibold text-emerald-700">{formatInr(row.receivedAmount)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-muted-foreground block font-sans">Due</span>
+                        <span className={`font-bold ${row.balanceDue > 0 ? "text-blue-700" : "text-emerald-700"}`}>
+                          {formatInr(row.balanceDue)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {row.sourceKind === "sale-order" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={row.paymentStatus === "Paid" ? "outline" : "default"}
+                        onClick={() => openSalesInvoiceModal(row)}
+                        className="h-9 w-full text-xs font-semibold cursor-pointer"
+                      >
+                        <IndianRupee className="size-3.5" aria-hidden="true" />
+                        {row.paymentStatus === "Paid" ? "View / Edit" : "Record Payment"}
+                      </Button>
+                    ) : (
+                      <p className="text-[11px] font-mono text-muted-foreground">
+                        Mode: {row.paymentMode || "Recorded"}{row.paymentReference ? ` · Ref: ${row.paymentReference}` : ""}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-3">
               <IndianRupee
@@ -1393,128 +1500,198 @@ export function PaymentModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {mixedRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-3 pr-1.5 whitespace-nowrap">Date</th>
-                    <th className="py-2.5 px-1.5 whitespace-nowrap">Type</th>
-                    <th className="py-2.5 px-1.5 whitespace-nowrap">Doc No</th>
-                    <th className="py-2.5 px-1.5">Party / Vendor</th>
-                    <th className="py-2.5 px-1.5 whitespace-nowrap">Source Ref</th>
-                    <th className="py-2.5 px-1.5 text-right whitespace-nowrap">GST</th>
-                    <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Total</th>
-                    <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Paid / Recv</th>
-                    <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Balance</th>
-                    <th className="py-2.5 px-1.5 text-center whitespace-nowrap">Status</th>
-                    <th className="py-2.5 pl-1.5 pr-3 text-right whitespace-nowrap">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {mixedRows.map((row) => {
-                    const isInflow = row.direction === "Inflow";
-                    return (
-                      <tr key={row.id} className="hover:bg-muted/20">
-                        <td className="py-2.5 pl-3 pr-1.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                          {row.dateIso}
-                        </td>
-                        <td className="py-2.5 px-1.5 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                              isInflow
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                                : "border-amber-300 bg-amber-50 text-amber-800"
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-3 pr-1.5 whitespace-nowrap">Date</th>
+                      <th className="py-2.5 px-1.5 whitespace-nowrap">Type</th>
+                      <th className="py-2.5 px-1.5 whitespace-nowrap">Doc No</th>
+                      <th className="py-2.5 px-1.5">Party / Vendor</th>
+                      <th className="py-2.5 px-1.5 whitespace-nowrap">Source Ref</th>
+                      <th className="py-2.5 px-1.5 text-right whitespace-nowrap">GST</th>
+                      <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Total</th>
+                      <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Paid / Recv</th>
+                      <th className="py-2.5 px-1.5 text-right whitespace-nowrap">Balance</th>
+                      <th className="py-2.5 px-1.5 text-center whitespace-nowrap">Status</th>
+                      <th className="py-2.5 pl-1.5 pr-3 text-right whitespace-nowrap">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {mixedRows.map((row) => {
+                      const isInflow = row.direction === "Inflow";
+                      return (
+                        <tr key={row.id} className="hover:bg-muted/20">
+                          <td className="py-2.5 pl-3 pr-1.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                            {row.dateIso}
+                          </td>
+                          <td className="py-2.5 px-1.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isInflow
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                  : "border-amber-300 bg-amber-50 text-amber-800"
+                              }`}
+                            >
+                              {isInflow ? (
+                                <ArrowDownLeft className="size-3" aria-hidden="true" />
+                              ) : (
+                                <ArrowUpRight className="size-3" aria-hidden="true" />
+                              )}
+                              {row.category}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-1.5 font-mono font-bold text-foreground whitespace-nowrap">
+                            {row.docNumber}
+                          </td>
+                          <td className="py-2.5 px-1.5 max-w-[140px]">
+                            <p
+                              title={row.counterpartyName}
+                              className="font-semibold text-foreground truncate"
+                            >
+                              {row.counterpartyName}
+                            </p>
+                            {row.paymentReference && (
+                              <p className="font-mono text-[10px] text-muted-foreground truncate">
+                                Ref: {row.paymentReference}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-1.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                            {row.sourceRef}
+                          </td>
+                          <td className="py-2.5 px-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                            <span className="block text-[10px] text-muted-foreground">
+                              {formatInr(row.taxAmount)}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-1.5 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
+                            {formatInr(row.totalAmount)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-1.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
+                              isInflow ? "text-emerald-700" : "text-amber-700"
                             }`}
                           >
-                            {isInflow ? (
-                              <ArrowDownLeft className="size-3" aria-hidden="true" />
+                            {isInflow ? "+" : "-"}
+                            {formatInr(row.settledAmount)}
+                          </td>
+                          <td className="py-2.5 px-1.5 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
+                            {formatInr(row.balanceDue)}
+                          </td>
+                          <td className="py-2.5 px-1.5 text-center whitespace-nowrap">
+                            <StatusBadge status={row.paymentStatus} />
+                          </td>
+                          <td className="py-2.5 pl-1.5 pr-3 text-right whitespace-nowrap">
+                            {row.sourceKind === "vendor-bill" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const found = vendorRows.find((v) => v.id === row.id);
+                                  if (found) openVendorBillModal(found);
+                                }}
+                                className="h-7 px-2 text-[11px] font-medium cursor-pointer"
+                              >
+                                View / Pay
+                              </Button>
+                            ) : row.sourceKind === "sale-order" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const found = salesRows.find((s) => s.id === row.id);
+                                  if (found) openSalesInvoiceModal(found);
+                                }}
+                                className="h-7 px-2 text-[11px] font-medium cursor-pointer"
+                              >
+                                View / Pay
+                              </Button>
                             ) : (
-                              <ArrowUpRight className="size-3" aria-hidden="true" />
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                Recorded
+                              </span>
                             )}
-                            {row.category}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-1.5 font-mono font-bold text-foreground whitespace-nowrap">
-                          {row.docNumber}
-                        </td>
-                        <td className="py-2.5 px-1.5 max-w-[140px]">
-                          <p
-                            title={row.counterpartyName}
-                            className="font-semibold text-foreground truncate"
-                          >
-                            {row.counterpartyName}
-                          </p>
-                          {row.paymentReference && (
-                            <p className="font-mono text-[10px] text-muted-foreground truncate">
-                              Ref: {row.paymentReference}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-1.5 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                          {row.sourceRef}
-                        </td>
-                        <td className="py-2.5 px-1.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          <span className="font-semibold text-foreground">{row.taxPercent}%</span>
-                          <span className="block text-[10px] text-muted-foreground">
-                            {formatInr(row.taxAmount)}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-1.5 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
-                          {formatInr(row.totalAmount)}
-                        </td>
-                        <td
-                          className={`py-2.5 px-1.5 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${
-                            isInflow ? "text-emerald-700" : "text-amber-700"
-                          }`}
-                        >
-                          {isInflow ? "+" : "-"}
-                          {formatInr(row.settledAmount)}
-                        </td>
-                        <td className="py-2.5 px-1.5 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
-                          {formatInr(row.balanceDue)}
-                        </td>
-                        <td className="py-2.5 px-1.5 text-center whitespace-nowrap">
-                          <StatusBadge status={row.paymentStatus} />
-                        </td>
-                        <td className="py-2.5 pl-1.5 pr-3 text-right whitespace-nowrap">
-                          {row.sourceKind === "vendor-bill" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                const found = vendorRows.find((v) => v.id === row.id);
-                                if (found) openVendorBillModal(found);
-                              }}
-                              className="h-7 px-2 text-[11px] font-medium cursor-pointer"
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Stacked Cards for Combined Mix Ledger */}
+              <div className="md:hidden divide-y divide-border">
+                {mixedRows.map((row) => {
+                  const isInflow = row.direction === "Inflow";
+                  return (
+                    <div key={row.id} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-sm text-foreground">{row.docNumber}</span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isInflow
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                  : "border-amber-300 bg-amber-50 text-amber-800"
+                              }`}
                             >
-                              View / Pay
-                            </Button>
-                          ) : row.sourceKind === "sale-order" ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                const found = salesRows.find((s) => s.id === row.id);
-                                if (found) openSalesInvoiceModal(found);
-                              }}
-                              className="h-7 px-2 text-[11px] font-medium cursor-pointer"
-                            >
-                              View / Pay
-                            </Button>
-                          ) : (
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              Recorded
+                              {isInflow ? <ArrowDownLeft className="size-3" /> : <ArrowUpRight className="size-3" />}
+                              {row.category}
                             </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          </div>
+                          <p className="text-xs font-semibold text-foreground break-words mt-0.5">{row.counterpartyName}</p>
+                          <p className="text-[11px] font-mono text-muted-foreground">{row.dateIso} · {row.sourceRef}</p>
+                        </div>
+                        <StatusBadge status={row.paymentStatus} />
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">Total</span>
+                          <span className="font-semibold text-foreground">{formatInr(row.totalAmount)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">Settled</span>
+                          <span className={`font-semibold ${isInflow ? "text-emerald-700" : "text-amber-700"}`}>
+                            {isInflow ? "+" : "-"}{formatInr(row.settledAmount)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">Balance</span>
+                          <span className="font-bold text-foreground">{formatInr(row.balanceDue)}</span>
+                        </div>
+                      </div>
+
+                      {(row.sourceKind === "vendor-bill" || row.sourceKind === "sale-order") && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (row.sourceKind === "vendor-bill") {
+                              const found = vendorRows.find((v) => v.id === row.id);
+                              if (found) openVendorBillModal(found);
+                            } else {
+                              const found = salesRows.find((s) => s.id === row.id);
+                              if (found) openSalesInvoiceModal(found);
+                            }
+                          }}
+                          className="h-9 w-full text-xs font-semibold cursor-pointer"
+                        >
+                          View / Pay
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-2">
               <Layers aria-hidden="true" className="mx-auto size-10 text-muted-foreground/60" />
@@ -1607,7 +1784,7 @@ export function PaymentModule({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <div className="hidden sm:block overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                       <tr>
@@ -1662,6 +1839,45 @@ export function PaymentModule({
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile Modal Vendor Bill Lines */}
+                <div className="sm:hidden divide-y divide-border rounded-lg border border-border bg-card">
+                  {activeVendorBillComputation.lines.map((ln) => {
+                    const effectiveGstPct = normalizeGstPercent(vbTaxPct);
+                    const lineTax = roundCurrency((ln.amount * effectiveGstPct) / 100);
+                    return (
+                      <div key={ln.itemId} className="p-3 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground break-words">{ln.itemName}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {ln.code} · Qty: {ln.receivedQty} {ln.uom ?? ""}
+                            </p>
+                          </div>
+                          <span className="font-mono font-bold text-foreground shrink-0">
+                            {formatInr(roundCurrency(ln.amount + lineTax))}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
+                          <label className="text-[11px] text-muted-foreground">Rate (₹):</label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={vbLineRates[ln.itemId] ?? String(ln.rate)}
+                            onChange={(e) =>
+                              setVbLineRates((prev) => ({
+                                ...prev,
+                                [ln.itemId]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-28 text-right font-mono text-xs"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="rounded-lg border border-border bg-muted/25 p-3 grid gap-2 sm:grid-cols-3 text-xs">
@@ -1879,7 +2095,7 @@ export function PaymentModule({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-border">
+                <div className="hidden sm:block overflow-x-auto rounded-lg border border-border">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                       <tr>
@@ -1935,6 +2151,46 @@ export function PaymentModule({
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile Modal Sales Invoice Lines */}
+                <div className="sm:hidden divide-y divide-border rounded-lg border border-border bg-card">
+                  {activeSalesInvoiceComputation.lines.map((ln) => {
+                    const effectiveGstPct = normalizeGstPercent(siTaxPct);
+                    const lineTax = roundCurrency((ln.amount * effectiveGstPct) / 100);
+                    return (
+                      <div key={ln.itemId} className="p-3 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground break-words">{ln.itemName}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {ln.code} · Qty: {ln.qty} {ln.uom ?? ""}
+                            </p>
+                          </div>
+                          <span className="font-mono font-bold text-foreground shrink-0">
+                            {formatInr(roundCurrency(ln.amount + lineTax))}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
+                          <label className="text-[11px] text-muted-foreground">Rate (₹):</label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            aria-label={`Mobile invoice rate for ${ln.itemName}`}
+                            value={siLineRates[ln.itemId] ?? String(ln.rate)}
+                            onChange={(e) =>
+                              setSiLineRates((prev) => ({
+                                ...prev,
+                                [ln.itemId]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-28 text-right font-mono text-xs"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="rounded-lg border border-border bg-muted/25 p-3 grid gap-2 sm:grid-cols-3 text-xs">

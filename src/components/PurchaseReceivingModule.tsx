@@ -601,6 +601,30 @@ export function PurchaseReceivingModule({
     );
   }
 
+  // Update receiving rate for an item within a stacked PI
+  function handleRateChange(piNumber: string, itemId: string, rawVal: string) {
+    const trimmed = rawVal.trim();
+    const parsed = trimmed === "" ? undefined : Math.max(0, Number(trimmed) || 0);
+    setSelectedPIs((prev) =>
+      prev.map((pi) => {
+        if (pi.piNumber !== piNumber) return pi;
+        return {
+          ...pi,
+          items: pi.items.map((it) => (it.id === itemId ? { ...it, rate: parsed } : it)),
+        };
+      }),
+    );
+  }
+
+  // Update receiving rate for a direct extra item
+  function handleExtraRateChange(extraId: string, rawVal: string) {
+    const trimmed = rawVal.trim();
+    const parsed = trimmed === "" ? undefined : Math.max(0, Number(trimmed) || 0);
+    setExtraItems((prev) =>
+      prev.map((it) => (it.id === extraId ? { ...it, rate: parsed } : it)),
+    );
+  }
+
   // Fill all items of a PI to their remaining pending quantity
   function fillAllPendingQty(piNumber: string) {
     setSelectedPIs((prev) =>
@@ -608,7 +632,10 @@ export function PurchaseReceivingModule({
         if (pi.piNumber !== piNumber) return pi;
         return {
           ...pi,
-          items: pi.items.map((it) => ({ ...it, receivedQty: it.pendingQty })),
+          items: pi.items.map((it) => ({
+            ...it,
+            receivedQty: it.pendingQty,
+          })),
         };
       }),
     );
@@ -839,14 +866,15 @@ export function PurchaseReceivingModule({
   );
   const totalReceivedUnits =
     selectedPIs.reduce(
-      (sum, pi) => sum + pi.items.reduce((iSum, it) => iSum + it.receivedQty, 0),
+      (sum, pi) => sum + pi.items.reduce((iSum, it) => iSum + sanitizeReceivedQty(it.receivedQty), 0),
       0,
     ) + extraItems.reduce((sum, it) => sum + it.receivedQty, 0);
   const totalRemainingBalanceUnits = selectedPIs.reduce(
     (sum, pi) =>
       sum +
       pi.items.reduce(
-        (iSum, it) => iSum + calculatePendingBalanceAfterCurrent(it.pendingQty, it.receivedQty),
+        (iSum, it) =>
+          iSum + calculatePendingBalanceAfterCurrent(it.pendingQty, sanitizeReceivedQty(it.receivedQty)),
         0,
       ),
     0,
@@ -882,7 +910,7 @@ export function PurchaseReceivingModule({
             code: it.code,
             size: it.size,
             uom: it.uom,
-            rate: it.rate,
+            rate: it.rate !== undefined ? roundCurrency(it.rate) : undefined,
             orderedQty: it.orderedQty,
             receivedQty: safeReceived,
           });
@@ -979,10 +1007,7 @@ export function PurchaseReceivingModule({
               Back to Receiving List
             </Button>
             <div>
-              <p className="text-sm font-medium text-muted-foreground">
-                Workspace / Procurement / Purchase Receiving
-              </p>
-              <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
+              <h1 className="text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
                 Create Goods Receiving (GRN)
               </h1>
             </div>
@@ -999,9 +1024,6 @@ export function PurchaseReceivingModule({
               <h2 className="text-base font-semibold text-foreground">
                 1. Receiving Type &amp; Details
               </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Choose whether goods enter your warehouse or ship directly from vendor to a party.
-              </p>
             </div>
 
             {/* Receiving Type / Mode Selector */}
@@ -1077,10 +1099,6 @@ export function PurchaseReceivingModule({
                       <Truck className="size-4 text-primary" aria-hidden="true" />
                       Party-to-Party Direct Shipment Details
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      Select the destination party/customer. Saving will automatically generate a
-                      confirmed Sale Order (SO) and keep warehouse stock unchanged.
-                    </p>
                   </div>
                 </div>
 
@@ -1115,7 +1133,7 @@ export function PurchaseReceivingModule({
                       </PopoverTrigger>
                       <PopoverContent
                         align="start"
-                        className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                        className="w-(--radix-popover-trigger-width) min-w-[240px] max-w-[calc(100vw-2rem)] p-0"
                       >
                         <Command shouldFilter={false}>
                           <CommandInput
@@ -1260,7 +1278,7 @@ export function PurchaseReceivingModule({
                     </PopoverTrigger>
                     <PopoverContent
                       align="start"
-                      className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                      className="w-(--radix-popover-trigger-width) min-w-[240px] max-w-[calc(100vw-2rem)] p-0"
                     >
                       <Command shouldFilter={false}>
                         <CommandInput
@@ -1646,50 +1664,35 @@ export function PurchaseReceivingModule({
                     </div>
 
                     {/* PI Stacked Items Table */}
-                    <div className="overflow-x-auto">
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left text-sm">
                         <thead className="bg-muted/15 border-b border-border text-[11px] font-medium text-muted-foreground">
                           <tr>
                             <th className="py-2.5 pl-4 pr-2 w-10">#</th>
                             <th className="py-2.5 px-3 min-w-[200px]">Item Description</th>
-                            <th className="py-2.5 px-3 w-32">Size / Unit</th>
                             <th className="py-2.5 px-3 w-32 text-center">Receivable Qty</th>
-                            <th className="py-2.5 px-3 w-48 text-center">Received Qty</th>
-                            <th className="py-2.5 px-3 w-32 text-center">Pending Balance</th>
-                            <th className="py-2.5 px-3 w-44 text-center">Receipt Status</th>
-                            <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
+                            <th className="py-2.5 px-3 w-44 text-center">Received Qty</th>
+                            <th className="py-2.5 px-3 w-40 text-center">Add Receiving Rate</th>
+                            <th className="py-2.5 px-3 w-32 text-right">Total</th>
+                            <th className="py-2.5 pl-2 pr-4 w-16 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border bg-background">
                           {pi.items.map((it, idx) => {
-                            const sizeOrUom = it.size || it.uom || "—";
-                            const pendingBalance = calculatePendingBalanceAfterCurrent(
-                              it.pendingQty,
-                              it.receivedQty,
+                            const unitRate =
+                              it.rate !== undefined && Number.isFinite(it.rate) ? it.rate : 0;
+                            const rowTotalAmount = roundCurrency(
+                              sanitizeReceivedQty(it.receivedQty) * unitRate,
                             );
-                            const overQty = Math.max(0, it.receivedQty - it.pendingQty);
-                            const isOver = it.receivedQty > it.pendingQty;
-                            const isFull = it.receivedQty === it.pendingQty && it.receivedQty > 0;
-                            const isPartial = it.receivedQty > 0 && it.receivedQty < it.pendingQty;
-                            const isZero = it.receivedQty === 0;
-
                             return (
                               <tr key={it.id} className="transition-colors hover:bg-muted/20">
                                 <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground tabular-nums">
                                   {idx + 1}
                                 </td>
                                 <td className="py-3 px-3">
-                                  <div className="space-y-0.5">
-                                    <p className="font-semibold text-foreground text-sm">
-                                      {it.itemName}
-                                    </p>
-                                    <p className="font-mono text-xs text-muted-foreground">
-                                      {it.code}
-                                    </p>
-                                  </div>
-                                </td>
-                                <td className="py-3 px-3 text-xs text-muted-foreground">
-                                  {sizeOrUom}
+                                  <p className="font-semibold text-foreground text-sm">
+                                    {it.itemName}
+                                  </p>
                                 </td>
                                 <td className="py-3 px-3 text-center">
                                   <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
@@ -1749,36 +1752,29 @@ export function PurchaseReceivingModule({
                                     </Button>
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 text-center">
-                                  <span
-                                    className={`font-mono text-sm font-semibold tabular-nums ${
-                                      pendingBalance === 0 ? "text-success" : "text-amber-700"
-                                    }`}
-                                  >
-                                    {pendingBalance}
-                                  </span>
+                                <td className="py-3 px-3">
+                                  <div className="relative mx-auto w-28">
+                                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
+                                      ₹
+                                    </span>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      aria-label={`Add receiving rate for ${it.itemName}`}
+                                      placeholder="0.00"
+                                      value={it.rate !== undefined ? it.rate : ""}
+                                      onChange={(e) =>
+                                        handleRateChange(pi.piNumber, it.id, e.target.value)
+                                      }
+                                      className="h-8 w-full pl-6 pr-2 text-right font-mono font-semibold tabular-nums bg-background"
+                                    />
+                                  </div>
                                 </td>
-                                <td className="py-3 px-3 text-center">
-                                  {isOver && (
-                                    <span className="inline-flex items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
-                                      Over-Qty (+{overQty}) · Closed
-                                    </span>
-                                  )}
-                                  {isFull && (
-                                    <span className="inline-flex items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success whitespace-nowrap">
-                                      Full · Closed
-                                    </span>
-                                  )}
-                                  {isPartial && (
-                                    <span className="inline-flex items-center rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
-                                      Accepted ({it.receivedQty}/{it.pendingQty}) · Closed
-                                    </span>
-                                  )}
-                                  {isZero && (
-                                    <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
-                                      Not Received (0)
-                                    </span>
-                                  )}
+                                <td className="py-3 px-3 text-right">
+                                  <span className="font-mono text-sm font-bold tabular-nums text-primary">
+                                    {formatInr(rowTotalAmount)}
+                                  </span>
                                 </td>
                                 <td className="py-3 pl-2 pr-4 text-right">
                                   <Button
@@ -1796,7 +1792,116 @@ export function PurchaseReceivingModule({
                             );
                           })}
                         </tbody>
+                        <tfoot className="border-t border-border bg-muted/25 text-xs font-semibold">
+                          <tr>
+                            <td colSpan={2} className="py-2.5 pl-4 pr-3 text-right text-muted-foreground">
+                              Total
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums text-foreground">
+                              {pi.items.reduce((sum, it) => sum + it.pendingQty, 0)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums text-foreground">
+                              {pi.items.reduce((sum, it) => sum + it.receivedQty, 0)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono text-muted-foreground">
+                              —
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-sm font-bold tabular-nums text-primary">
+                              {formatInr(
+                                roundCurrency(
+                                  pi.items.reduce((sum, it) => {
+                                    const rate =
+                                      it.rate !== undefined && Number.isFinite(it.rate)
+                                        ? it.rate
+                                        : 0;
+                                    return sum + sanitizeReceivedQty(it.receivedQty) * rate;
+                                  }, 0),
+                                ),
+                              )}
+                            </td>
+                            <td className="py-2.5 pl-2 pr-4" />
+                          </tr>
+                        </tfoot>
                       </table>
+                    </div>
+                    <div className="md:hidden divide-y divide-border bg-background">
+                      {pi.items.map((it, idx) => {
+                        const unitRate =
+                          it.rate !== undefined && Number.isFinite(it.rate) ? it.rate : 0;
+                        const rowTotalAmount = roundCurrency(
+                          sanitizeReceivedQty(it.receivedQty) * unitRate,
+                        );
+                        return (
+                          <div key={it.id} className="p-3.5 space-y-2.5 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-foreground text-sm break-words">
+                                  #{idx + 1} · {it.itemName}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove ${it.itemName}`}
+                                onClick={() => removeLineItem(pi.piNumber, it.id)}
+                                className="size-9 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                              <span className="text-muted-foreground">
+                                Receivable:{" "}
+                                <strong className="text-foreground">{it.pendingQty}</strong>
+                              </span>
+                              <span className="text-foreground">
+                                Total:{" "}
+                                <strong className="text-primary">{formatInr(rowTotalAmount)}</strong>
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
+                              <div className="space-y-1">
+                                <span className="block text-[11px] text-muted-foreground">
+                                  Received Qty
+                                </span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  aria-label={`Mobile Received quantity for ${it.itemName}`}
+                                  value={it.receivedQty}
+                                  onChange={(e) =>
+                                    handleQtyChange(
+                                      pi.piNumber,
+                                      it.id,
+                                      Number(e.target.value) || 0,
+                                    )
+                                  }
+                                  className="h-9 w-full text-center font-mono font-semibold tabular-nums bg-background"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <span className="block text-[11px] text-muted-foreground">
+                                  Add Receiving Rate (₹)
+                                </span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  placeholder="0.00"
+                                  aria-label={`Mobile Add receiving rate for ${it.itemName}`}
+                                  value={it.rate !== undefined ? it.rate : ""}
+                                  onChange={(e) =>
+                                    handleRateChange(pi.piNumber, it.id, e.target.value)
+                                  }
+                                  className="h-9 w-full text-right font-mono font-semibold tabular-nums bg-background"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </article>
                 ))}
@@ -1827,109 +1932,220 @@ export function PurchaseReceivingModule({
                       </Button>
                     </div>
 
-                    <div className="overflow-x-auto">
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left text-sm">
                         <thead className="bg-muted/15 border-b border-border text-[11px] font-medium text-muted-foreground">
                           <tr>
                             <th className="py-2.5 pl-4 pr-2 w-10">#</th>
                             <th className="py-2.5 px-3 min-w-[200px]">Item Description</th>
-                            <th className="py-2.5 px-3 w-28">UOM</th>
-                            <th className="py-2.5 px-3 w-28 text-center">Source</th>
-                            <th className="py-2.5 px-3 w-48 text-center">Received Qty</th>
-                            <th className="py-2.5 px-3 w-32 text-center">Pending Balance</th>
-                            <th className="py-2.5 px-3 w-40 text-center">Status</th>
-                            <th className="py-2.5 pl-2 pr-4 w-12 text-right">Action</th>
+                            <th className="py-2.5 px-3 w-32 text-center">Receivable Qty</th>
+                            <th className="py-2.5 px-3 w-44 text-center">Received Qty</th>
+                            <th className="py-2.5 px-3 w-40 text-center">Add Receiving Rate</th>
+                            <th className="py-2.5 px-3 w-32 text-right">Total</th>
+                            <th className="py-2.5 pl-2 pr-4 w-16 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border bg-background">
-                          {extraItems.map((ex, idx) => (
-                            <tr key={ex.id} className="transition-colors hover:bg-muted/20">
-                              <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground tabular-nums">
-                                {idx + 1}
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="space-y-0.5">
+                          {extraItems.map((ex, idx) => {
+                            const unitRate =
+                              ex.rate !== undefined && Number.isFinite(ex.rate) ? ex.rate : 0;
+                            const rowTotalAmount = roundCurrency(
+                              sanitizeReceivedQty(ex.receivedQty) * unitRate,
+                            );
+                            return (
+                              <tr key={ex.id} className="transition-colors hover:bg-muted/20">
+                                <td className="py-3 pl-4 pr-2 font-mono text-xs text-muted-foreground tabular-nums">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-3 px-3">
                                   <p className="font-semibold text-foreground text-sm">
                                     {ex.itemName}
                                   </p>
-                                  <p className="font-mono text-xs text-muted-foreground">
-                                    {ex.code}
-                                    {ex.rate !== undefined ? ` · Rate ${formatInr(ex.rate)}` : ""}
-                                  </p>
-                                </div>
-                              </td>
-                              <td className="py-3 px-3 text-xs font-medium text-foreground">
-                                {ex.uom}
-                              </td>
-                              <td className="py-3 px-3 text-center">
-                                <span className="inline-flex rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                                  Direct Entry
-                                </span>
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="flex items-center justify-center gap-1.5">
+                                </td>
+                                <td className="py-3 px-3 text-center">
+                                  <span className="inline-flex rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                    Direct Entry
+                                  </span>
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      aria-label={`Decrease quantity for ${ex.itemName}`}
+                                      disabled={ex.receivedQty <= 0}
+                                      onClick={() =>
+                                        handleExtraQtyChange(ex.id, Math.max(0, ex.receivedQty - 1))
+                                      }
+                                      className="size-8 shrink-0 cursor-pointer"
+                                    >
+                                      <Minus className="size-3.5" aria-hidden="true" />
+                                    </Button>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      aria-label={`Received quantity for ${ex.itemName}`}
+                                      value={ex.receivedQty}
+                                      onChange={(e) =>
+                                        handleExtraQtyChange(ex.id, Number(e.target.value) || 0)
+                                      }
+                                      className="h-8 w-20 text-center font-mono font-semibold tabular-nums bg-background"
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      aria-label={`Increase quantity for ${ex.itemName}`}
+                                      onClick={() =>
+                                        handleExtraQtyChange(ex.id, ex.receivedQty + 1)
+                                      }
+                                      className="size-8 shrink-0 cursor-pointer"
+                                    >
+                                      <Plus className="size-3.5" aria-hidden="true" />
+                                    </Button>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3">
+                                  <div className="relative mx-auto w-28">
+                                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
+                                      ₹
+                                    </span>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      aria-label={`Add receiving rate for ${ex.itemName}`}
+                                      placeholder="0.00"
+                                      value={ex.rate !== undefined ? ex.rate : ""}
+                                      onChange={(e) => handleExtraRateChange(ex.id, e.target.value)}
+                                      className="h-8 w-full pl-6 pr-2 text-right font-mono font-semibold tabular-nums bg-background"
+                                    />
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3 text-right">
+                                  <span className="font-mono text-sm font-bold tabular-nums text-primary">
+                                    {formatInr(rowTotalAmount)}
+                                  </span>
+                                </td>
+                                <td className="py-3 pl-2 pr-4 text-right">
                                   <Button
                                     type="button"
-                                    variant="outline"
+                                    variant="ghost"
                                     size="icon"
-                                    aria-label={`Decrease quantity for ${ex.itemName}`}
-                                    disabled={ex.receivedQty <= 0}
-                                    onClick={() =>
-                                      handleExtraQtyChange(ex.id, Math.max(0, ex.receivedQty - 1))
-                                    }
-                                    className="size-8 shrink-0 cursor-pointer"
+                                    aria-label={`Remove ${ex.itemName}`}
+                                    onClick={() => removeExtraItem(ex.id)}
+                                    className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
                                   >
-                                    <Minus className="size-3.5" aria-hidden="true" />
+                                    <Trash2 className="size-3.5" aria-hidden="true" />
                                   </Button>
-                                  <Input
-                                    type="number"
-                                    min="0"
-                                    step="any"
-                                    aria-label={`Received quantity for ${ex.itemName}`}
-                                    value={ex.receivedQty}
-                                    onChange={(e) =>
-                                      handleExtraQtyChange(ex.id, Number(e.target.value) || 0)
-                                    }
-                                    className="h-8 w-20 text-center font-mono font-semibold tabular-nums bg-background"
-                                  />
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="icon"
-                                    aria-label={`Increase quantity for ${ex.itemName}`}
-                                    onClick={() => handleExtraQtyChange(ex.id, ex.receivedQty + 1)}
-                                    className="size-8 shrink-0 cursor-pointer"
-                                  >
-                                    <Plus className="size-3.5" aria-hidden="true" />
-                                  </Button>
-                                </div>
-                              </td>
-                              <td className="py-3 px-3 text-center">
-                                <span className="font-mono text-sm font-semibold tabular-nums text-success">
-                                  0
-                                </span>
-                              </td>
-                              <td className="py-3 px-3 text-center">
-                                <span className="inline-flex items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
-                                  Extra · Closed
-                                </span>
-                              </td>
-                              <td className="py-3 pl-2 pr-4 text-right">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Remove ${ex.itemName}`}
-                                  onClick={() => removeExtraItem(ex.id)}
-                                  className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
-                                >
-                                  <Trash2 className="size-3.5" aria-hidden="true" />
-                                </Button>
-                              </td>
-                            </tr>
-                          ))}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
+                        <tfoot className="border-t border-border bg-muted/25 text-xs font-semibold">
+                          <tr>
+                            <td colSpan={2} className="py-2.5 pl-4 pr-3 text-right text-muted-foreground">
+                              Total
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono text-muted-foreground">
+                              —
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums text-foreground">
+                              {extraItems.reduce((sum, ex) => sum + ex.receivedQty, 0)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono text-muted-foreground">
+                              —
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-sm font-bold tabular-nums text-primary">
+                              {formatInr(
+                                roundCurrency(
+                                  extraItems.reduce((sum, ex) => {
+                                    const rate =
+                                      ex.rate !== undefined && Number.isFinite(ex.rate)
+                                        ? ex.rate
+                                        : 0;
+                                    return sum + sanitizeReceivedQty(ex.receivedQty) * rate;
+                                  }, 0),
+                                ),
+                              )}
+                            </td>
+                            <td className="py-2.5 pl-2 pr-4" />
+                          </tr>
+                        </tfoot>
                       </table>
+                    </div>
+                    <div className="md:hidden divide-y divide-border bg-background">
+                      {extraItems.map((ex, idx) => {
+                        const unitRate =
+                          ex.rate !== undefined && Number.isFinite(ex.rate) ? ex.rate : 0;
+                        const rowTotalAmount = roundCurrency(
+                          sanitizeReceivedQty(ex.receivedQty) * unitRate,
+                        );
+                        return (
+                          <div key={ex.id} className="p-3.5 space-y-2.5 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-foreground text-sm break-words">
+                                  #{idx + 1} · {ex.itemName}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove ${ex.itemName}`}
+                                onClick={() => removeExtraItem(ex.id)}
+                                className="size-9 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                              <span className="text-muted-foreground">Receivable: Direct Entry</span>
+                              <span className="text-foreground">
+                                Total:{" "}
+                                <strong className="text-primary">{formatInr(rowTotalAmount)}</strong>
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
+                              <div className="space-y-1">
+                                <span className="block text-[11px] text-muted-foreground">
+                                  Received Qty
+                                </span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  aria-label={`Mobile Received quantity for ${ex.itemName}`}
+                                  value={ex.receivedQty}
+                                  onChange={(e) =>
+                                    handleExtraQtyChange(ex.id, Number(e.target.value) || 0)
+                                  }
+                                  className="h-9 w-full text-center font-mono font-semibold tabular-nums bg-background"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <span className="block text-[11px] text-muted-foreground">
+                                  Add Receiving Rate (₹)
+                                </span>
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  placeholder="0.00"
+                                  aria-label={`Mobile Add receiving rate for ${ex.itemName}`}
+                                  value={ex.rate !== undefined ? ex.rate : ""}
+                                  onChange={(e) => handleExtraRateChange(ex.id, e.target.value)}
+                                  className="h-9 w-full text-right font-mono font-semibold tabular-nums bg-background"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </article>
                 )}
@@ -1938,7 +2154,7 @@ export function PurchaseReceivingModule({
           </section>
 
           {/* Form Actions Footer */}
-          <div className="sticky bottom-0 z-10 -mx-6 -mb-6 bg-background/95 backdrop-blur-sm p-4 sm:p-5 border-t border-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-b-xl shadow-lg">
+          <div className="sticky bottom-2 z-10 bg-background/95 backdrop-blur-sm p-4 sm:p-5 border border-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl shadow-lg">
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <span className="text-muted-foreground">
                 Mode:{" "}
@@ -1962,11 +2178,27 @@ export function PurchaseReceivingModule({
                 <strong className="text-success text-base">{totalReceivedUnits}</strong>
               </span>
               <span className="text-muted-foreground">
-                Pending Balance:{" "}
-                <strong
-                  className={totalRemainingBalanceUnits === 0 ? "text-success" : "text-amber-700"}
-                >
-                  {totalRemainingBalanceUnits}
+                Total:{" "}
+                <strong className="font-mono text-primary text-base">
+                  {formatInr(
+                    roundCurrency(
+                      selectedPIs.reduce(
+                        (piSum, pi) =>
+                          piSum +
+                          pi.items.reduce((sum, it) => {
+                            const rate =
+                              it.rate !== undefined && Number.isFinite(it.rate) ? it.rate : 0;
+                            return sum + sanitizeReceivedQty(it.receivedQty) * rate;
+                          }, 0),
+                        0,
+                      ) +
+                        extraItems.reduce((sum, ex) => {
+                          const rate =
+                            ex.rate !== undefined && Number.isFinite(ex.rate) ? ex.rate : 0;
+                          return sum + sanitizeReceivedQty(ex.receivedQty) * rate;
+                        }, 0),
+                    ),
+                  )}
                 </strong>
               </span>
             </div>
@@ -2206,8 +2438,7 @@ export function PurchaseReceivingModule({
       {/* Top Header */}
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">Workspace / Procurement</p>
-          <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">
             Purchase Receiving
           </h1>
         </div>
@@ -2347,10 +2578,6 @@ export function PurchaseReceivingModule({
               <h2 className="text-sm font-semibold text-foreground">
                 Available Purchase Orders (POs) Ready for Receiving
               </h2>
-              <p className="text-xs text-muted-foreground">
-                Click Receive Now to launch Goods Receiving pre-loaded with a PO&rsquo;s remaining
-                items.
-              </p>
             </div>
             {onSwitchToPI && (
               <Button
@@ -2366,79 +2593,145 @@ export function PurchaseReceivingModule({
           </div>
 
           {availablePIRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">PO Number</th>
-                    <th className="py-2.5 px-3">Vendor</th>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Pending Line Items</th>
-                    <th className="py-2.5 px-3 text-right">Ordered</th>
-                    <th className="py-2.5 px-3 text-right">Received</th>
-                    <th className="py-2.5 px-3 text-right">Pending Qty</th>
-                    <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {availablePIRows.map((row) => {
-                    const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
-                    const canReceive = sourcePO ? isPIReadyForReceiving(sourcePO) : false;
-                    return (
-                      <tr key={row.piId} className="hover:bg-muted/20">
-                        <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
-                          {row.piNumber}
-                        </td>
-                        <td className="py-3 px-3 font-medium text-foreground">
-                          {row.supplierName}
-                        </td>
-                        <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
-                          {row.piDate}
-                        </td>
-                        <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-4 pr-3">PO Number</th>
+                      <th className="py-2.5 px-3">Vendor</th>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3">Pending Line Items</th>
+                      <th className="py-2.5 px-3 text-right">Ordered</th>
+                      <th className="py-2.5 px-3 text-right">Received</th>
+                      <th className="py-2.5 px-3 text-right">Pending Qty</th>
+                      <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {availablePIRows.map((row) => {
+                      const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
+                      const canReceive = sourcePO ? isPIReadyForReceiving(sourcePO) : false;
+                      return (
+                        <tr key={row.piId} className="hover:bg-muted/20">
+                          <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
+                            {row.piNumber}
+                          </td>
+                          <td className="py-3 px-3 font-medium text-foreground">
+                            {row.supplierName}
+                          </td>
+                          <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+                            {row.piDate}
+                          </td>
+                          <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+                            {getProcurementStatusLabel(row.piStatus)}
+                          </td>
+                          <td className="py-3 px-3 text-xs text-muted-foreground">
+                            {row.pendingItems
+                              .map((it) => `${it.itemName} (${it.pendingQty})`)
+                              .join(", ")}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                            {row.orderedTotal}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-success">
+                            {row.receivedTotal}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-amber-700">
+                            {row.pendingTotal}
+                          </td>
+                          <td className="py-3 pl-3 pr-4 text-right">
+                            {canReceive ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => openCreateReceiving(sourcePO)}
+                                className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                              >
+                                <Plus className="size-3.5" aria-hidden="true" />
+                                Receive Now
+                              </Button>
+                            ) : (
+                              <span
+                                className="inline-flex items-center rounded border border-border bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
+                                title="Only Purchase Orders with status 'Sent to Vendor' can be received"
+                              >
+                                Send to Vendor First
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Stacked Cards for POs ready for receiving */}
+              <div className="divide-y divide-border md:hidden">
+                {availablePIRows.map((row) => {
+                  const sourcePO = purchaseOrders.find((po) => po.id === row.piId);
+                  const canReceive = sourcePO ? isPIReadyForReceiving(sourcePO) : false;
+                  return (
+                    <div key={row.piId} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-mono font-bold text-sm text-foreground">{row.piNumber}</p>
+                          <p className="text-xs font-medium text-foreground">{row.supplierName}</p>
+                          <p className="text-[11px] text-muted-foreground">{row.piDate}</p>
+                        </div>
+                        <span className="inline-flex items-center rounded border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
                           {getProcurementStatusLabel(row.piStatus)}
-                        </td>
-                        <td className="py-3 px-3 text-xs text-muted-foreground">
-                          {row.pendingItems
-                            .map((it) => `${it.itemName} (${it.pendingQty})`)
-                            .join(", ")}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-muted-foreground">
-                          {row.orderedTotal}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-success">
-                          {row.receivedTotal}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-amber-700">
-                          {row.pendingTotal}
-                        </td>
-                        <td className="py-3 pl-3 pr-4 text-right">
-                          {canReceive ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => openCreateReceiving(sourcePO)}
-                              className="h-8 px-3 text-xs font-semibold cursor-pointer"
-                            >
-                              <Plus className="size-3.5" aria-hidden="true" />
-                              Receive Now
-                            </Button>
-                          ) : (
-                            <span
-                              className="inline-flex items-center rounded border border-border bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground"
-                              title="Only Purchase Orders with status 'Sent to Vendor' can be received"
-                            >
-                              Send to Vendor First
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/30 p-2 text-center text-xs font-mono">
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">Ordered</span>
+                          <span className="font-medium text-foreground">{row.orderedTotal}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">Received</span>
+                          <span className="font-medium text-success">{row.receivedTotal}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-muted-foreground block font-sans">Pending</span>
+                          <span className="font-bold text-amber-700">{row.pendingTotal}</span>
+                        </div>
+                      </div>
+
+                      {row.pendingItems.length > 0 && (
+                        <p className="text-xs text-muted-foreground truncate">
+                          Items: {row.pendingItems.map((it) => `${it.itemName} (${it.pendingQty})`).join(", ")}
+                        </p>
+                      )}
+
+                      <div className="pt-1 flex justify-end">
+                        {canReceive ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openCreateReceiving(sourcePO)}
+                            className="h-9 px-4 text-xs font-semibold cursor-pointer w-full sm:w-auto"
+                          >
+                            <Plus className="size-3.5" aria-hidden="true" />
+                            Receive Now
+                          </Button>
+                        ) : (
+                          <span
+                            className="inline-flex w-full justify-center items-center rounded border border-border bg-muted/50 px-3 py-1.5 text-xs font-medium text-muted-foreground"
+                            title="Only Purchase Orders with status 'Sent to Vendor' can be received"
+                          >
+                            Send to Vendor First
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-10 text-center space-y-2">
               <p className="text-sm font-semibold text-foreground">
@@ -2479,7 +2772,7 @@ export function PurchaseReceivingModule({
               </Button>
             )}
           </div>
-          <div className="overflow-x-auto">
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                 <tr>
@@ -2511,6 +2804,25 @@ export function PurchaseReceivingModule({
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="divide-y divide-border sm:hidden">
+            {pendingApprovalPRs.map((po) => (
+              <div key={po.id} className="p-3 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono font-bold text-xs text-foreground">{po.poNumber}</p>
+                    <p className="text-xs font-medium text-foreground">{po.supplierName}</p>
+                  </div>
+                  <span className="font-mono text-[11px] text-muted-foreground">{po.date}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
+                  <span>{po.items.length} line items</span>
+                  <span className="font-mono font-semibold text-foreground">
+                    Total: {po.items.reduce((s, it) => s + Number(it.indentQty ?? it.expectedQty ?? 0), 0)} units
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       )}
@@ -2895,7 +3207,7 @@ export function PurchaseReceivingModule({
                       </div>
                     )}
 
-                    <div className="overflow-x-auto rounded-md border border-border bg-card">
+                    <div className="hidden md:block overflow-x-auto rounded-md border border-border bg-card">
                       <table className="w-full text-left text-xs sm:text-sm">
                         <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                           <tr>
@@ -3071,6 +3383,143 @@ export function PurchaseReceivingModule({
                         </tbody>
                       </table>
                     </div>
+                    <div className="md:hidden divide-y divide-border rounded-md border border-border bg-card">
+                      {rcv.items.map((it, idx) => {
+                        const isExtra = isExtraReceiptItem(it);
+                        const balanceInfo = calculateHistoryItemPendingBalance(
+                          it,
+                          goodsReceipts,
+                          purchaseOrders,
+                        );
+                        const editBounds = isEditing
+                          ? calculateEditableBoundsForReceiptItem(
+                              rcv.id,
+                              it,
+                              goodsReceipts,
+                              purchaseOrders,
+                            )
+                          : null;
+                        const draftRaw = isEditing
+                          ? (editedQtyMap[it.id] ?? String(it.receivedQty))
+                          : String(it.receivedQty);
+                        const draftNum = Number(draftRaw);
+                        const isInvalidDraft =
+                          isEditing && (!Number.isFinite(draftNum) || draftNum < 0);
+                        const livePendingBalance =
+                          isEditing && editBounds !== null
+                            ? isExtra
+                              ? 0
+                              : Number.isFinite(draftNum) && draftNum > 0
+                                ? 0
+                                : Math.max(0, editBounds.orderedQty - editBounds.otherReceiptsQty)
+                            : balanceInfo.pendingBalance;
+
+                        return (
+                          <div key={it.id} className="p-3 space-y-2 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-foreground break-words">
+                                  #{idx + 1} · {it.itemName}
+                                </p>
+                                <p className="font-mono text-[11px] text-muted-foreground">
+                                  {isExtra ? "EXTRA" : it.piNumber} · {it.code} ·{" "}
+                                  {it.size || it.uom || "—"}
+                                </p>
+                              </div>
+                              <span
+                                className={`font-mono font-semibold shrink-0 ${
+                                  livePendingBalance === 0 ? "text-success" : "text-amber-700"
+                                }`}
+                              >
+                                {livePendingBalance === 0 ? "Closed" : `Bal: ${livePendingBalance}`}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-1.5">
+                              <span className="font-mono text-muted-foreground">
+                                Ordered: {isExtra ? "—" : balanceInfo.orderedQty}
+                              </span>
+                              {isEditing && editBounds ? (
+                                <div className="flex flex-col items-end gap-1">
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      aria-label={`Decrease quantity for ${it.itemName}`}
+                                      disabled={!Number.isFinite(draftNum) || draftNum <= 0}
+                                      onClick={() =>
+                                        setEditedQtyMap((prev) => ({
+                                          ...prev,
+                                          [it.id]: String(Math.max(0, (draftNum || 0) - 1)),
+                                        }))
+                                      }
+                                      className="size-8 cursor-pointer"
+                                    >
+                                      <Minus className="size-3" aria-hidden="true" />
+                                    </Button>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      step="any"
+                                      aria-label={`Adjusted quantity for ${it.itemName}`}
+                                      value={draftRaw}
+                                      onChange={(e) =>
+                                        setEditedQtyMap((prev) => ({
+                                          ...prev,
+                                          [it.id]: e.target.value,
+                                        }))
+                                      }
+                                      className={`h-8 w-20 text-center font-mono text-xs font-semibold bg-background ${
+                                        isInvalidDraft
+                                          ? "border-destructive text-destructive"
+                                          : "text-foreground"
+                                      }`}
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      aria-label={`Increase quantity for ${it.itemName}`}
+                                      onClick={() =>
+                                        setEditedQtyMap((prev) => ({
+                                          ...prev,
+                                          [it.id]: String((draftNum || 0) + 1),
+                                        }))
+                                      }
+                                      className="size-8 cursor-pointer"
+                                    >
+                                      <Plus className="size-3" aria-hidden="true" />
+                                    </Button>
+                                  </div>
+                                  <span
+                                    className={`text-[10px] font-mono ${
+                                      isInvalidDraft
+                                        ? "text-destructive font-semibold"
+                                        : "text-muted-foreground"
+                                    }`}
+                                  >
+                                    {isInvalidDraft
+                                      ? "Must be >= 0"
+                                      : `Orig ${it.receivedQty} (Over-qty allowed)`}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="font-mono font-bold text-success">
+                                  Recv: {it.receivedQty}
+                                  {!isExtra &&
+                                    balanceInfo.orderedQty > 0 &&
+                                    it.receivedQty > balanceInfo.orderedQty && (
+                                      <span className="ml-1 text-[10px] font-medium text-emerald-700">
+                                        (+{it.receivedQty - balanceInfo.orderedQty})
+                                      </span>
+                                    )}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
 
                     {vendorBill && (
                       <div className="rounded-md border border-emerald-200/80 bg-emerald-50/40 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -3163,15 +3612,6 @@ export function PurchaseReceivingModule({
                       : goodsReceipts.length === 0
                         ? "No Goods Receipts created yet"
                         : "No matching Goods Receipts"}
-                </p>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  {activeKpiFilter === "pending-approvals"
-                    ? "All recorded Goods Receipts are currently Approved & Locked."
-                    : activeKpiFilter === "pending-send-bill"
-                      ? "Only Approved & Locked Goods Receipts that have not yet been sent to billing appear here."
-                      : goodsReceipts.length === 0
-                        ? 'Click "Create Receiving" above to receive goods against one or multiple Purchase Orders (PO).'
-                        : "Try adjusting your search query."}
                 </p>
               </div>
               {activeKpiFilter !== "all" || overviewSearch.trim() !== "" ? (

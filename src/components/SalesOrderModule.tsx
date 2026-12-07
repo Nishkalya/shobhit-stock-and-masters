@@ -641,10 +641,7 @@ export function SalesOrderModule({
               Back to Sale Orders
             </Button>
             <div>
-              <p className="text-sm font-medium text-muted-foreground">
-                Workspace / Sales / Sale Orders (SO)
-              </p>
-              <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
+              <h1 className="text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
                 Create New Sale Order
               </h1>
             </div>
@@ -657,10 +654,6 @@ export function SalesOrderModule({
               <h2 className="text-base font-semibold text-foreground">
                 1. Backing Source &amp; Customer Details
               </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Choose whether this Sale Order is fulfilled from an existing Purchase Order (PO) or
-                available warehouse stock.
-              </p>
             </div>
 
             {/* Backing Source Selector */}
@@ -775,7 +768,7 @@ export function SalesOrderModule({
                   </PopoverTrigger>
                   <PopoverContent
                     align="start"
-                    className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                    className="w-(--radix-popover-trigger-width) min-w-[240px] max-w-[calc(100vw-2rem)] p-0"
                   >
                     <Command shouldFilter={false}>
                       <CommandInput
@@ -1113,8 +1106,9 @@ export function SalesOrderModule({
             </div>
 
             {soRows.length > 0 && (
-              <div className="overflow-x-auto rounded-lg border border-border bg-background">
-                <table className="w-full text-left text-sm">
+              <>
+                <div className="hidden md:block overflow-x-auto rounded-lg border border-border bg-background">
+                  <table className="w-full text-left text-sm">
                   <thead className="bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
                     <tr>
                       <th className="py-2.5 pl-4 pr-2 w-10">#</th>
@@ -1262,6 +1256,142 @@ export function SalesOrderModule({
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile Card View for SO Form Items */}
+              <div className="md:hidden space-y-2.5">
+                {soRows.map((row, idx) => {
+                  const numericQty = Number(row.qty);
+                  const exceedsMax =
+                    Number.isFinite(numericQty) && numericQty > row.maxAllowedQty;
+                  const invalidLow = !Number.isFinite(numericQty) || numericQty <= 0;
+
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-lg border border-border bg-background p-3.5 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            #{idx + 1} · {row.code}
+                          </span>
+                          <p className="font-semibold text-sm text-foreground break-words">
+                            {row.itemName}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {backingSource === "PI"
+                              ? `PO: ${row.piNumber || "—"}`
+                              : row.size || row.uom || "—"}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remove ${row.itemName}`}
+                          onClick={() =>
+                            setSoRows((rows) => rows.filter((r) => r.id !== row.id))
+                          }
+                          className="size-9 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+                        <div className="text-xs">
+                          <span className="text-muted-foreground">
+                            {backingSource === "PI" ? "Avail PO: " : "Avail Stock: "}
+                          </span>
+                          <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                            {row.maxAllowedQty}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            disabled={numericQty <= 1}
+                            onClick={() =>
+                              setSoRows((rows) =>
+                                rows.map((r) =>
+                                  r.id === row.id
+                                    ? {
+                                        ...r,
+                                        qty: String(Math.max(1, (Number(r.qty) || 1) - 1)),
+                                      }
+                                    : r,
+                                ),
+                              )
+                            }
+                            className="size-9 cursor-pointer"
+                          >
+                            <Minus className="size-3.5" />
+                          </Button>
+                          <Input
+                            type="number"
+                            min="1"
+                            max={row.maxAllowedQty}
+                            step="1"
+                            aria-label={`Mobile SO quantity for ${row.itemName}`}
+                            value={row.qty}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const num = Number(val);
+                              if (Number.isFinite(num) && num > row.maxAllowedQty) {
+                                toast.warning(
+                                  `Maximum allowed quantity for ${row.itemName} is ${row.maxAllowedQty}.`,
+                                );
+                              }
+                              setSoRows((rows) =>
+                                rows.map((r) => (r.id === row.id ? { ...r, qty: val } : r)),
+                              );
+                            }}
+                            className={`h-9 w-16 text-center font-mono font-semibold bg-background ${
+                              exceedsMax || invalidLow
+                                ? "border-destructive text-destructive"
+                                : ""
+                            }`}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            disabled={numericQty >= row.maxAllowedQty}
+                            onClick={() =>
+                              setSoRows((rows) =>
+                                rows.map((r) =>
+                                  r.id === row.id
+                                    ? {
+                                        ...r,
+                                        qty: String(
+                                          Math.min(
+                                            row.maxAllowedQty,
+                                            (Number(r.qty) || 0) + 1,
+                                          ),
+                                        ),
+                                      }
+                                    : r,
+                                ),
+                              )
+                            }
+                            className="size-9 cursor-pointer"
+                          >
+                            <Plus className="size-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      {exceedsMax && (
+                        <p className="text-[11px] font-medium text-destructive text-right">
+                          Exceeds max ({row.maxAllowedQty})
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              </>
             )}
           </section>
 
@@ -1325,8 +1455,7 @@ export function SalesOrderModule({
     <div className="space-y-8">
       <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">Workspace / Sales</p>
-          <h1 className="mt-2 text-3xl font-semibold leading-tight text-foreground">
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">
             Sale Orders (SO)
           </h1>
         </div>
@@ -1506,7 +1635,7 @@ export function SalesOrderModule({
                     <span className="font-mono font-medium">Total Qty: {totalQty}</span>
                   </div>
 
-                  <div className="overflow-x-auto rounded-md border border-border bg-card">
+                  <div className="hidden md:block overflow-x-auto rounded-md border border-border bg-card">
                     <table className="w-full text-left text-xs sm:text-sm">
                       <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                         <tr>
@@ -1549,6 +1678,35 @@ export function SalesOrderModule({
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Mobile Expanded SO Items Cards */}
+                  <div className="md:hidden divide-y divide-border rounded-md border border-border bg-card">
+                    {order.items.map((item, idx) => (
+                      <div key={item.id} className="p-3 space-y-1 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground break-words">
+                              {idx + 1}. {item.itemName}
+                            </p>
+                            <p className="font-mono text-[11px] text-muted-foreground">
+                              {item.code}
+                              {item.size || item.uom ? ` · ${item.size || item.uom}` : ""}
+                            </p>
+                          </div>
+                          <span className="font-mono font-bold text-foreground shrink-0 tabular-nums">
+                            Qty: {item.qty}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/50">
+                          Source:{" "}
+                          {item.piNumber ||
+                            (item.backingSource === "Stock" || order.backingSource === "Stock"
+                              ? "Warehouse Stock"
+                              : "—")}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </article>
@@ -1561,11 +1719,6 @@ export function SalesOrderModule({
             <div className="space-y-1">
               <p className="text-base font-semibold text-foreground">
                 {saleOrders.length === 0 ? "No Sale Orders created yet" : "No matching Sale Orders"}
-              </p>
-              <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                {saleOrders.length === 0
-                  ? "Create a Sale Order backed by an existing Purchase Order (PO) or available warehouse stock, or record a Party-to-Party Direct Shipment in Purchase Receiving."
-                  : "Try adjusting your filter or search query."}
               </p>
             </div>
             {saleOrders.length === 0 && (

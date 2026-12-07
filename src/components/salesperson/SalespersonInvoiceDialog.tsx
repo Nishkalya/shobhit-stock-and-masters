@@ -143,11 +143,11 @@ export function SalespersonInvoiceDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Create Selling Invoice</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2.5 sm:p-4 backdrop-blur-sm">
+      <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col rounded-xl bg-white shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">Create Selling Invoice</h2>
             <p className="text-xs text-slate-500">
               Issue customer invoice from your assigned live stock balance.
             </p>
@@ -155,13 +155,13 @@ export function SalespersonInvoiceDialog({
           <button
             type="button"
             onClick={resetAndClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {createdInvoice ? (
             <div className="space-y-6 py-4 text-center">
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
@@ -270,7 +270,7 @@ export function SalespersonInvoiceDialog({
                   </button>
                 </div>
 
-                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200">
                   <table className="w-full text-left text-sm text-slate-700">
                     <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
                       <tr>
@@ -359,6 +359,96 @@ export function SalespersonInvoiceDialog({
                       })}
                     </tbody>
                   </table>
+                </div>
+
+                <div className="md:hidden space-y-3">
+                  {lines.map((line, idx) => {
+                    const matchingBal = stockBalances.find(
+                      (b) => b.itemCode.toUpperCase() === line.itemCode.toUpperCase(),
+                    );
+                    const available = matchingBal ? matchingBal.availableQty : 0;
+                    const lineAmt = (Number(line.qty) || 0) * (Number(line.rate) || 0);
+
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-700">
+                            Item #{idx + 1} · Avail: {available} {matchingBal?.uom ?? "PCS"}
+                          </span>
+                          {lines.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeLine(idx)}
+                              aria-label={`Remove line ${idx + 1}`}
+                              className="p-1 text-slate-400 hover:text-red-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          required
+                          value={line.itemCode}
+                          onChange={(e) => handleItemSelect(idx, e.target.value)}
+                          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                        >
+                          <option value="">Select Item from Stock...</option>
+                          {stockBalances.map((b) => (
+                            <option key={b.itemCode} value={b.itemCode}>
+                              {b.itemName} ({b.itemCode}) · Avail: {b.availableQty} {b.uom}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Quantity
+                            </label>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="any"
+                              required
+                              value={line.qty}
+                              onChange={(e) => {
+                                const next = [...lines];
+                                if (next[idx]) next[idx].qty = Number(e.target.value);
+                                setLines(next);
+                              }}
+                              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Rate (Rs.)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              required
+                              value={line.rate}
+                              onChange={(e) => {
+                                const next = [...lines];
+                                if (next[idx]) next[idx].rate = Number(e.target.value);
+                                setLines(next);
+                              }}
+                              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-xs">
+                          <span className="text-slate-500">Line Amount</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            Rs. {lineAmt.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

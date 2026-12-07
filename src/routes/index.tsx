@@ -132,11 +132,45 @@ type MasterRecord = {
   rate?: number | undefined;
   category: MasterCategory;
   partyType?: PartyType | undefined;
+  phone?: string | undefined;
   itemCategory?: string | undefined;
   uom?: string | undefined;
   updatedAt: string;
   status: RecordStatus;
 };
+
+const PARTY_PHONES_STORAGE_KEY = "ssa_erp_party_phones_v1";
+
+function loadStoredPartyPhones(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(PARTY_PHONES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredPartyPhone(id: string, name: string, phone: string | undefined) {
+  if (typeof window === "undefined") return;
+  try {
+    const map = loadStoredPartyPhones();
+    const cleanPhone = phone?.trim();
+    const normName = name.trim().toLowerCase();
+    if (cleanPhone) {
+      if (id) map[`id:${id}`] = cleanPhone;
+      if (normName) map[`name:${normName}`] = cleanPhone;
+    } else {
+      if (id) delete map[`id:${id}`];
+      if (normName) delete map[`name:${normName}`];
+    }
+    window.localStorage.setItem(PARTY_PHONES_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
 
 type InventoryItem = {
   id: string;
@@ -197,6 +231,7 @@ create table if not exists public.masters (
   size text,
   category text not null,
   party_type text,
+  phone text,
   item_category text,
   uom text,
   updated_at text not null,
@@ -205,6 +240,7 @@ create table if not exists public.masters (
 
 alter table public.masters add column if not exists size text;
 alter table public.masters add column if not exists party_type text;
+alter table public.masters add column if not exists phone text;
 alter table public.masters add column if not exists item_category text;
 alter table public.masters add column if not exists uom text;
 
@@ -399,6 +435,7 @@ function ErpApplication() {
   const [partyDragOver, setPartyDragOver] = useState(false);
   const [newMasterCode, setNewMasterCode] = useState("");
   const [newMasterName, setNewMasterName] = useState("");
+  const [newMasterPhone, setNewMasterPhone] = useState("");
   const [newMasterSize, setNewMasterSize] = useState("");
   const [newMasterRate, setNewMasterRate] = useState("");
   const [editMasterRate, setEditMasterRate] = useState("");
@@ -416,6 +453,7 @@ function ErpApplication() {
   const [editingRecord, setEditingRecord] = useState<MasterRecord | null>(null);
   const [editMasterCode, setEditMasterCode] = useState("");
   const [editMasterName, setEditMasterName] = useState("");
+  const [editMasterPhone, setEditMasterPhone] = useState("");
   const [editMasterStatus, setEditMasterStatus] = useState<RecordStatus>("Active");
   const [editPartyType, setEditPartyType] = useState<PartyType>("Customer");
   const [editMasterSize, setEditMasterSize] = useState("");
@@ -534,6 +572,7 @@ function ErpApplication() {
     setPartyDragOver(false);
     setNewMasterCode("");
     setNewMasterName("");
+    setNewMasterPhone("");
     setNewMasterSize("");
     setNewMasterRate("");
     setNewMasterItemCategory("");
@@ -547,6 +586,7 @@ function ErpApplication() {
     setEditingRecord(record);
     setEditMasterCode(record.code);
     setEditMasterName(record.name);
+    setEditMasterPhone(record.phone ?? "");
     setEditMasterStatus(record.status);
     setEditPartyType(record.partyType ?? "Customer");
     setEditMasterSize(record.size ?? "");
@@ -608,17 +648,31 @@ function ErpApplication() {
       category = rawCategory;
     }
 
+    const recId = String(rec["id"] ?? "");
+    const recName = String(rec["name"] ?? "");
+    const storedPhones = category === "Party" ? loadStoredPartyPhones() : {};
+    const rawPhone =
+      rec["phone"] ?? (category === "Party" && uomRaw ? uomRaw : undefined);
+    const resolvedPhone =
+      category === "Party"
+        ? (rawPhone ? String(rawPhone).trim() : undefined) ||
+          storedPhones[`id:${recId}`] ||
+          storedPhones[`name:${recName.trim().toLowerCase()}`] ||
+          undefined
+        : undefined;
+
     return {
-      id: String(rec["id"] ?? ""),
+      id: recId,
       code: String(rec["code"] ?? ""),
-      name: String(rec["name"] ?? ""),
+      name: recName,
       size: sizeRaw ? String(sizeRaw) : undefined,
       rate,
       category,
       partyType,
+      phone: resolvedPhone,
       itemCategory:
         category === "Party" ? undefined : itemCategoryRaw ? String(itemCategoryRaw) : undefined,
-      uom: uomRaw ? String(uomRaw) : undefined,
+      uom: category === "Party" ? undefined : uomRaw ? String(uomRaw) : undefined,
       updatedAt: String(rec["updated_at"] || rec["updatedAt"] || "Today"),
       status: (rec["status"] as RecordStatus) || "Active",
     };
@@ -648,6 +702,7 @@ function ErpApplication() {
       (msg.includes("column") &&
         (msg.includes("rate") ||
           msg.includes("size") ||
+          msg.includes("phone") ||
           msg.includes("item_category") ||
           msg.includes("party_type") ||
           msg.includes("uom")))
@@ -1140,6 +1195,7 @@ function ErpApplication() {
         : editingRecord.category === "Party"
           ? {
               partyType: editPartyType,
+              phone: editMasterPhone.trim() || undefined,
             }
           : editingRecord.category === "UoM"
             ? {
@@ -1164,6 +1220,7 @@ function ErpApplication() {
           ? {
               ...baseUpdate,
               item_category: updated.partyType ?? "Customer",
+              uom: updated.phone ?? null,
             }
           : baseUpdate;
       const extendedUpdate =
@@ -1178,8 +1235,13 @@ function ErpApplication() {
             ? {
                 ...fallbackPartyUpdate,
                 party_type: updated.partyType ?? "Customer",
+                phone: updated.phone ?? null,
               }
             : baseUpdate;
+
+      if (updated.category === "Party") {
+        saveStoredPartyPhone(updated.id, updated.name, updated.phone);
+      }
 
       let { data: savedRow, error } = await supabase
         .from("masters")
@@ -1293,6 +1355,7 @@ function ErpApplication() {
     size?: string | undefined;
     category: MasterCategory;
     partyType?: PartyType | undefined;
+    phone?: string | undefined;
     status: RecordStatus;
     itemCategory?: string | undefined;
     uom?: string | undefined;
@@ -1311,7 +1374,12 @@ function ErpApplication() {
       code,
       name,
       category: options.category,
-      ...(options.category === "Party" ? { partyType: options.partyType ?? "Customer" } : {}),
+      ...(options.category === "Party"
+        ? {
+            partyType: options.partyType ?? "Customer",
+            phone: options.phone?.trim() || undefined,
+          }
+        : {}),
       ...(options.category === "Items" || options.category === "UoM"
         ? {
             size: options.size?.trim() || undefined,
@@ -1341,6 +1409,7 @@ function ErpApplication() {
           ? {
               ...basePayload,
               item_category: newRecord.partyType ?? "Customer",
+              uom: newRecord.phone ?? null,
             }
           : basePayload;
       const extendedPayload =
@@ -1355,8 +1424,13 @@ function ErpApplication() {
             ? {
                 ...fallbackPartyPayload,
                 party_type: newRecord.partyType ?? "Customer",
+                phone: newRecord.phone ?? null,
               }
             : basePayload;
+
+      if (newRecord.category === "Party") {
+        saveStoredPartyPhone(newRecord.id, newRecord.name, newRecord.phone);
+      }
 
       let { data: savedMaster, error: masterErr } = await supabase
         .from("masters")
@@ -1493,12 +1567,17 @@ function ErpApplication() {
         ? newMasterUom
         : undefined;
 
+    const phoneValue = masterCreatePageOpen
+      ? newMasterPhone
+      : String(formData.get("phone") ?? newMasterPhone);
+
     const saved = await saveMasterRecord({
       code,
       name,
       size: newMasterCategory === "Items" || isCreatingUomConverter ? newMasterSize : undefined,
       category: newMasterCategory,
       partyType: newMasterCategory === "Party" ? (newPartyType as PartyType) : undefined,
+      phone: newMasterCategory === "Party" ? phoneValue : undefined,
       status: newMasterStatus,
       itemCategory:
         newMasterCategory === "Items" || isCreatingUomConverter ? newMasterItemCategory : undefined,
@@ -1607,13 +1686,138 @@ function ErpApplication() {
     }
   }
 
+  async function handleQuickCreateItemMaster(payload: {
+    code: string;
+    name: string;
+    size?: string | undefined;
+    uom?: string | undefined;
+  }): Promise<ItemMasterOption | null> {
+    if (!ensureDatabaseConfigured()) return null;
+    const code = payload.code.trim();
+    const name = payload.name.trim();
+    if (!code || !name) return null;
+
+    const newRecord: MasterRecord = {
+      id: globalThis.crypto.randomUUID(),
+      code,
+      name,
+      category: "Items",
+      size: payload.size?.trim() || undefined,
+      uom: payload.uom?.trim() || undefined,
+      updatedAt: new Date().toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+      status: "Active",
+    };
+
+    try {
+      const basePayload = {
+        id: newRecord.id,
+        code: newRecord.code,
+        name: newRecord.name,
+        category: newRecord.category,
+        updated_at: newRecord.updatedAt,
+        status: newRecord.status,
+      };
+      const extendedPayload = {
+        ...basePayload,
+        size: newRecord.size ?? null,
+        item_category: null,
+        uom: newRecord.uom ?? null,
+      };
+
+      let { data: savedMaster, error: masterErr } = await supabase
+        .from("masters")
+        .upsert(extendedPayload, { onConflict: "id" })
+        .select()
+        .single();
+
+      if (masterErr && isMissingOptionalColumnError(masterErr)) {
+        const fallback = await supabase
+          .from("masters")
+          .upsert(basePayload, { onConflict: "id" })
+          .select()
+          .single();
+        savedMaster = fallback.data;
+        masterErr = fallback.error;
+      }
+
+      if (masterErr) {
+        toast.error(formatWriteError("masters", masterErr));
+        return null;
+      }
+
+      const newInvItem: InventoryItem = {
+        id: newRecord.id,
+        code,
+        name,
+        onHand: 0,
+        reorderAt: 5,
+        location: "Unassigned",
+      };
+      const { data: savedInv, error: invErr } = await supabase
+        .from("inventory")
+        .upsert(
+          {
+            id: newInvItem.id,
+            code: newInvItem.code,
+            name: newInvItem.name,
+            on_hand: newInvItem.onHand,
+            reorder_at: newInvItem.reorderAt,
+            location: newInvItem.location,
+          },
+          { onConflict: "id" },
+        )
+        .select()
+        .single();
+
+      if (invErr) {
+        await supabase.from("masters").delete().eq("id", newRecord.id);
+        toast.error(`Failed to initialize inventory for item: ${invErr.message}`);
+        return null;
+      }
+
+      const confirmedMaster = savedMaster
+        ? mapMasterRow(savedMaster as Record<string, unknown>)
+        : newRecord;
+      const confirmedInventoryItem: InventoryItem = savedInv
+        ? {
+            id: savedInv.id,
+            code: savedInv.code,
+            name: savedInv.name,
+            onHand: Number(savedInv.on_hand ?? 0),
+            reorderAt: Number(savedInv.reorder_at ?? 5),
+            location: savedInv.location || "Unassigned",
+          }
+        : newInvItem;
+
+      setMasterRecords((records) => [confirmedMaster, ...records]);
+      setInventoryRecords((records) => [confirmedInventoryItem, ...records]);
+      toast.success(`${confirmedMaster.name} (${confirmedMaster.code}) saved to Item Master.`);
+      return {
+        id: confirmedMaster.id,
+        code: confirmedMaster.code,
+        name: confirmedMaster.name,
+        size: confirmedMaster.size,
+        rate: confirmedMaster.rate,
+        uom: confirmedMaster.uom,
+      };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Unexpected database error";
+      toast.error(`Failed to create item master: ${message}`);
+      return null;
+    }
+  }
+
   async function handleCreateIndent(payload: {
     indentNumber: string;
     supplierName: string;
     date: string;
     items: POItem[];
-  }): Promise<boolean> {
-    if (!ensureDatabaseConfigured()) return false;
+  }): Promise<PurchaseOrder | null> {
+    if (!ensureDatabaseConfigured()) return null;
     setIsSavingProcurement(true);
     const newOrder: PurchaseOrder = {
       id: globalThis.crypto.randomUUID(),
@@ -1641,18 +1845,18 @@ function ErpApplication() {
       if (error) {
         console.warn("[Supabase] Purchase Order insert failed:", error);
         toast.error(formatWriteError("purchase_orders", error));
-        return false;
+        return null;
       }
 
       setPurchaseOrders((prev) => [newOrder, ...prev]);
       toast.success(
         `Purchase Order (PO) ${newOrder.poNumber} created for ${newOrder.supplierName}.`,
       );
-      return true;
+      return newOrder;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
       toast.error(`Failed to save Purchase Order: ${message}`);
-      return false;
+      return null;
     } finally {
       setIsSavingProcurement(false);
     }
@@ -1665,13 +1869,13 @@ function ErpApplication() {
       date: string;
       items: POItem[];
     },
-  ): Promise<boolean> {
-    if (!ensureDatabaseConfigured()) return false;
+  ): Promise<PurchaseOrder | null> {
+    if (!ensureDatabaseConfigured()) return null;
 
     const existingOrder = purchaseOrders.find((o) => o.id === orderId);
     if (!existingOrder) {
       toast.error("Purchase Order not found.");
-      return false;
+      return null;
     }
 
     const localLockCheck = validatePurchaseRequestEditMutation({
@@ -1681,7 +1885,7 @@ function ErpApplication() {
     });
     if (!localLockCheck.allowed) {
       toast.error(localLockCheck.error);
-      return false;
+      return null;
     }
 
     setIsSavingProcurement(true);
@@ -1695,7 +1899,7 @@ function ErpApplication() {
 
       if (fetchErr || !dbOrder) {
         toast.error("Could not verify Purchase Order status in database.");
-        return false;
+        return null;
       }
 
       if (dbOrder.status !== "Purchase Request Created") {
@@ -1703,7 +1907,7 @@ function ErpApplication() {
           `Edit rejected: ${dbOrder.po_number} is already ${getProcurementStatusLabel(dbOrder.status)} and locked in the database.`,
         );
         await loadData(false);
-        return false;
+        return null;
       }
 
       const { data: updatedRow, error: updateErr } = await supabase
@@ -1726,27 +1930,22 @@ function ErpApplication() {
             : "Edit rejected: Purchase Order status changed and is now locked.",
         );
         await loadData(false);
-        return false;
+        return null;
       }
 
-      setPurchaseOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                supplierName: payload.supplierName,
-                date: payload.date,
-                items: payload.items,
-              }
-            : o,
-        ),
-      );
+      const updatedOrder: PurchaseOrder = {
+        ...existingOrder,
+        supplierName: payload.supplierName,
+        date: payload.date,
+        items: payload.items,
+      };
+      setPurchaseOrders((prev) => prev.map((o) => (o.id === orderId ? updatedOrder : o)));
       toast.success(`Purchase Order ${existingOrder.poNumber} updated.`);
-      return true;
+      return updatedOrder;
     } catch (e) {
       const message = e instanceof Error ? e.message : "Unexpected database error";
       toast.error(`Failed to update Purchase Order: ${message}`);
-      return false;
+      return null;
     } finally {
       setIsSavingProcurement(false);
     }
@@ -1848,6 +2047,61 @@ function ErpApplication() {
     } finally {
       setIsSavingProcurement(false);
     }
+  }
+
+  async function handleSaveVendorPhone(payload: {
+    vendorId?: string | undefined;
+    supplierName: string;
+    phone: string;
+  }): Promise<string | null> {
+    const cleanPhone = payload.phone.trim();
+    const cleanName = payload.supplierName.trim();
+    if (!cleanPhone || !cleanName) return null;
+
+    const existingParty = masterRecords.find(
+      (r) =>
+        r.category === "Party" &&
+        ((payload.vendorId && r.id === payload.vendorId) ||
+          r.name.trim().toLowerCase() === cleanName.toLowerCase()),
+    );
+
+    if (existingParty) {
+      saveStoredPartyPhone(existingParty.id, existingParty.name, cleanPhone);
+      if (isSupabaseConfigured) {
+        const updatedAt = new Date().toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+        const { error } = await supabase
+          .from("masters")
+          .update({ phone: cleanPhone, updated_at: updatedAt })
+          .eq("id", existingParty.id);
+        if (error && isMissingOptionalColumnError(error)) {
+          await supabase
+            .from("masters")
+            .update({ uom: cleanPhone, updated_at: updatedAt })
+            .eq("id", existingParty.id);
+        }
+      }
+      setMasterRecords((records) =>
+        records.map((r) => (r.id === existingParty.id ? { ...r, phone: cleanPhone } : r)),
+      );
+      toast.success(`Saved WhatsApp number for ${existingParty.name} in Party Master.`);
+      return cleanPhone;
+    }
+
+    const vendorCode = `VND-${String(masterRecords.filter((r) => r.category === "Party").length + 101)}`;
+    const saved = await saveMasterRecord({
+      code: vendorCode,
+      name: cleanName,
+      category: "Party",
+      partyType: "Vendor",
+      phone: cleanPhone,
+      status: "Active",
+      stayOnPage: true,
+    });
+    return saved ? cleanPhone : null;
   }
 
   async function handleSendToVendor(orderId: string): Promise<boolean> {
@@ -3093,12 +3347,12 @@ function ErpApplication() {
           className={
             activeModule === "masters" &&
             (masterCreatePageOpen || (masterEditPageOpen && editingRecord !== null))
-              ? "w-full px-6 pb-8 sm:px-8 sm:pb-10"
+              ? "w-full px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8 pb-24 lg:pb-10"
               : activeModule === "inventory" && itemLedgerFullScreen
-                ? "w-full px-6 py-6 sm:px-8 sm:py-8"
+                ? "w-full px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8 pb-24 lg:pb-10"
                 : activeModule === "masters"
-                  ? "w-full px-6 pb-8 sm:px-10 sm:pb-10"
-                  : "mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 sm:py-10"
+                  ? "w-full px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8 pb-24 lg:pb-10"
+                  : "mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8 pb-24 lg:pb-10"
           }
         >
           {(!isSupabaseConfigured || missingTables.length > 0) && (
@@ -3225,7 +3479,7 @@ function ErpApplication() {
           {activeModule === "masters" ? (
             masterEditPageOpen && editingRecord ? (
               <div className="w-full space-y-5">
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-3 px-3 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
                     <Button
                       type="button"
@@ -3493,7 +3747,7 @@ function ErpApplication() {
                         </div>
                       </div>
                     ) : editingRecord.category === "Party" ? (
-                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
                         <FormField label="Party Type" htmlFor="edit-party-type">
                           <Select
                             value={editPartyType}
@@ -3529,6 +3783,17 @@ function ErpApplication() {
                             onChange={(e) => setEditMasterName(e.target.value)}
                             className="h-10 w-full"
                             required
+                          />
+                        </FormField>
+                        <FormField label="Phone / WhatsApp Number" htmlFor="edit-master-phone">
+                          <Input
+                            id="edit-master-phone"
+                            name="phone"
+                            type="tel"
+                            placeholder="e.g. 9876543210"
+                            value={editMasterPhone}
+                            onChange={(e) => setEditMasterPhone(e.target.value)}
+                            className="h-10 w-full font-mono"
                           />
                         </FormField>
                         <FormField label="Status" htmlFor="edit-master-status">
@@ -3618,13 +3883,10 @@ function ErpApplication() {
               </div>
             ) : masterDetailPage === null ? (
               <>
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col gap-3 border-b border-border">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-3 px-3 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 bg-background/95 backdrop-blur-sm flex flex-col gap-3 border-b border-border">
                   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
                     <div>
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Workspace / Master Creation
-                      </p>
-                      <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight">
+                      <h1 className="text-2xl sm:text-3xl font-semibold leading-tight">
                         Master Creation Dashboard
                       </h1>
                     </div>
@@ -3640,7 +3902,7 @@ function ErpApplication() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex w-full flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth snap-x snap-mandatory touch-pan-x pt-1 pb-1 [scrollbar-width:thin]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 pb-1">
                     {(["Items", "Party", "UoM", "Category"] as MasterCategory[]).map((category) => {
                       const catRecords = masterRecords.filter((r) => r.category === category);
                       const count = catRecords.length;
@@ -3654,7 +3916,7 @@ function ErpApplication() {
                             setMasterStatusFilter("All");
                             setMasterSearch("");
                           }}
-                          className="inline-flex shrink-0 whitespace-nowrap snap-start items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left transition-all hover:border-primary/50 hover:bg-muted/40 shadow-2xs group cursor-pointer"
+                          className="flex items-center justify-between gap-1.5 rounded-md border border-border bg-card px-2.5 py-2 text-left transition-all hover:border-primary/50 hover:bg-muted/40 shadow-2xs group cursor-pointer"
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <div className="grid size-6 shrink-0 place-items-center rounded bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
@@ -3668,7 +3930,7 @@ function ErpApplication() {
                                 <Layers className="size-3.5" />
                               )}
                             </div>
-                            <div className="flex items-baseline gap-1.5 min-w-0">
+                            <div className="flex items-baseline gap-1 min-w-0">
                               <span className="text-xs font-semibold text-foreground truncate">
                                 {category}
                               </span>
@@ -3693,11 +3955,6 @@ function ErpApplication() {
                             ? "All Master Records"
                             : `${masterCategoryTab} Directory`}
                         </h2>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {masterCategoryTab === "All"
-                            ? "Showing all registered master records across Items, Party, UoM, and Category"
-                            : `Showing all registered ${masterCategoryTab.toLowerCase()} records`}
-                        </p>
                       </div>
                       <div className="relative w-full sm:w-80">
                         <Search
@@ -3838,7 +4095,7 @@ function ErpApplication() {
               </>
             ) : masterCreatePageOpen ? (
               <div className="w-full space-y-5">
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-8 sm:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-3 px-3 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-3 border-b border-border sm:flex-row sm:items-center">
                   <div>
                     <Button
                       type="button"
@@ -4095,10 +4352,6 @@ function ErpApplication() {
                               <h2 className="text-lg font-semibold text-foreground">
                                 Step 1: Select Party Type
                               </h2>
-                              <p className="text-sm text-muted-foreground">
-                                Click Customer, Vendor, or Both below (or drag a card into the box)
-                                to continue to the Party details form.
-                              </p>
                             </div>
 
                             <div className="grid gap-4 sm:grid-cols-3">
@@ -4202,7 +4455,7 @@ function ErpApplication() {
                               </Button>
                             </div>
 
-                            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
                               <FormField label="Party Type" htmlFor="create-party-type">
                                 <Select
                                   value={newPartyType}
@@ -4253,6 +4506,20 @@ function ErpApplication() {
                                   onChange={(e) => setNewMasterName(e.target.value)}
                                   className="h-10 w-full"
                                   required
+                                />
+                              </FormField>
+                              <FormField
+                                label="Phone / WhatsApp Number"
+                                htmlFor="create-master-phone"
+                              >
+                                <Input
+                                  id="create-master-phone"
+                                  name="phone"
+                                  type="tel"
+                                  placeholder="e.g. 9876543210"
+                                  value={newMasterPhone}
+                                  onChange={(e) => setNewMasterPhone(e.target.value)}
+                                  className="h-10 w-full font-mono"
                                 />
                               </FormField>
                               <FormField label="Status" htmlFor="create-master-status">
@@ -4384,7 +4651,7 @@ function ErpApplication() {
               </div>
             ) : (
               <>
-                <header className="sticky top-[61px] lg:top-0 z-20 -mx-6 px-6 py-4 sm:-mx-10 sm:px-10 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
+                <header className="sticky top-[61px] lg:top-0 z-20 -mx-3 px-3 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 bg-background/95 backdrop-blur-sm flex flex-col justify-between gap-4 border-b border-border sm:flex-row sm:items-end">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
                       <Button
@@ -4578,7 +4845,7 @@ function ErpApplication() {
                         </div>
 
                         <div className="mt-4 overflow-hidden rounded-md border border-border bg-card">
-                          <div className="max-h-[calc(100vh-250px)] overflow-auto">
+                          <div className="hidden md:block max-h-[calc(100vh-250px)] overflow-auto">
                             <table className="w-full min-w-[700px] border-collapse text-left text-sm">
                               <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs text-xs font-medium text-muted-foreground border-b border-border">
                                 <tr>
@@ -4624,6 +4891,15 @@ function ErpApplication() {
                                           </p>
                                           <p className="text-xs font-normal text-muted-foreground">
                                             Size: {record.size || "—"}
+                                          </p>
+                                        </div>
+                                      ) : isPartyPage && record.phone ? (
+                                        <div className="space-y-0.5">
+                                          <p className="font-medium text-foreground">
+                                            {record.name}
+                                          </p>
+                                          <p className="text-xs font-mono font-normal text-muted-foreground">
+                                            WhatsApp / Ph: {record.phone}
                                           </p>
                                         </div>
                                       ) : (
@@ -4706,6 +4982,67 @@ function ErpApplication() {
                                 )}
                               </tbody>
                             </table>
+                          </div>
+
+                          {/* Mobile Stacked Card View for Touch Screens */}
+                          <div className="divide-y divide-border md:hidden max-h-[calc(100vh-250px)] overflow-y-auto">
+                            {filteredMasters.map((record) => (
+                              <div key={record.id} className="p-3.5 space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-sm text-foreground break-words">{record.name}</p>
+                                    <p className="font-mono text-xs text-muted-foreground">{record.code}</p>
+                                    {masterDetailPage === "Items" && record.size && (
+                                      <p className="text-xs text-muted-foreground mt-0.5">Size: {record.size}</p>
+                                    )}
+                                    {isPartyPage && record.phone && (
+                                      <p className="font-mono text-xs text-muted-foreground mt-0.5">
+                                        Ph: {record.phone}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleStatus(record.id, record.status)}
+                                    title="Click to toggle status"
+                                    className="cursor-pointer shrink-0"
+                                  >
+                                    <StatusPill status={record.status} />
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground border-t border-border/50">
+                                  <div>
+                                    {masterDetailPage === "Items" ? (
+                                      <span>{record.itemCategory || "—"} {record.uom ? `· ${record.uom}` : ""}</span>
+                                    ) : isPartyPage ? (
+                                      <span className="font-medium text-foreground">{record.partyType === "Both" ? "Both (Customer & Vendor)" : (record.partyType ?? "Customer")}</span>
+                                    ) : isUomPage && !isBaseUnitsTab ? (
+                                      <span>Base: {record.size || "—"} → Conv: {record.itemCategory || "—"} ({record.uom || "—"})</span>
+                                    ) : (
+                                      <span>{record.updatedAt}</span>
+                                    )}
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openEditMasterPage(record)}
+                                    className="h-7 px-2.5 text-xs gap-1 cursor-pointer shrink-0"
+                                  >
+                                    <Pencil className="size-3.5" /> Edit
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                            {filteredMasters.length === 0 && (
+                              <div className="p-8 text-center text-sm text-muted-foreground">
+                                {isBaseUnitsTab
+                                  ? "No base units found."
+                                  : isUomPage
+                                    ? "No unit converters found."
+                                    : `No records found in ${masterDetailPage}.`}
+                              </div>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted-foreground sm:px-5">
                             <span>
@@ -4800,34 +5137,53 @@ function ErpApplication() {
                     </span>
                   </div>
                   <div className="overflow-hidden rounded-md border border-border">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
-                        <tr>
-                          <th className="px-4 py-3.5">Item Code</th>
-                          <th className="px-4 py-3.5">Finished Good Name</th>
-                          <th className="px-4 py-3.5">Location</th>
-                          <th className="px-4 py-3.5 text-right">Stock On Hand</th>
-                          <th className="px-4 py-3.5">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {inventoryRecords.map((item) => (
-                          <tr key={item.id} className="hover:bg-muted/40">
-                            <td className="px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
-                              {item.code}
-                            </td>
-                            <td className="px-4 py-3 font-medium">{item.name}</td>
-                            <td className="px-4 py-3 text-muted-foreground">{item.location}</td>
-                            <td className="px-4 py-3 text-right font-semibold text-success tabular-nums">
-                              {item.onHand} units
-                            </td>
-                            <td className="px-4 py-3">
-                              <StockStatus inStock={item.onHand > item.reorderAt} />
-                            </td>
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
+                          <tr>
+                            <th className="px-4 py-3.5">Item Code</th>
+                            <th className="px-4 py-3.5">Finished Good Name</th>
+                            <th className="px-4 py-3.5">Location</th>
+                            <th className="px-4 py-3.5 text-right">Stock On Hand</th>
+                            <th className="px-4 py-3.5">Status</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {inventoryRecords.map((item) => (
+                            <tr key={item.id} className="hover:bg-muted/40">
+                              <td className="px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
+                                {item.code}
+                              </td>
+                              <td className="px-4 py-3 font-medium">{item.name}</td>
+                              <td className="px-4 py-3 text-muted-foreground">{item.location}</td>
+                              <td className="px-4 py-3 text-right font-semibold text-success tabular-nums">
+                                {item.onHand} units
+                              </td>
+                              <td className="px-4 py-3">
+                                <StockStatus inStock={item.onHand > item.reorderAt} />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="divide-y divide-border sm:hidden">
+                      {inventoryRecords.map((item) => (
+                        <div key={item.id} className="p-3.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm text-foreground break-words">{item.name}</p>
+                              <p className="font-mono text-xs text-muted-foreground">{item.code}</p>
+                            </div>
+                            <StockStatus inStock={item.onHand > item.reorderAt} />
+                          </div>
+                          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
+                            <span>Loc: {item.location}</span>
+                            <span className="font-bold text-success tabular-nums">{item.onHand} units</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -4869,38 +5225,57 @@ function ErpApplication() {
                     </span>
                   </div>
                   <div className="overflow-hidden rounded-md border border-border">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
-                        <tr>
-                          <th className="px-4 py-3.5">Code</th>
-                          <th className="px-4 py-3.5">Item Name</th>
-                          <th className="px-4 py-3.5">Location</th>
-                          <th className="px-4 py-3.5 text-right">Reorder Level</th>
-                          <th className="px-4 py-3.5 text-right">Current Balance</th>
-                          <th className="px-4 py-3.5">Ledger Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {inventoryRecords.map((item) => (
-                          <tr key={item.id} className="hover:bg-muted/40">
-                            <td className="px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
-                              {item.code}
-                            </td>
-                            <td className="px-4 py-3 font-medium">{item.name}</td>
-                            <td className="px-4 py-3 text-muted-foreground">{item.location}</td>
-                            <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
-                              {item.reorderAt}
-                            </td>
-                            <td className="px-4 py-3 text-right font-bold text-success tabular-nums">
-                              {item.onHand} units
-                            </td>
-                            <td className="px-4 py-3">
-                              <StockStatus inStock={item.onHand > item.reorderAt} />
-                            </td>
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-muted/70 text-xs font-medium text-muted-foreground">
+                          <tr>
+                            <th className="px-4 py-3.5">Code</th>
+                            <th className="px-4 py-3.5">Item Name</th>
+                            <th className="px-4 py-3.5">Location</th>
+                            <th className="px-4 py-3.5 text-right">Reorder Level</th>
+                            <th className="px-4 py-3.5 text-right">Current Balance</th>
+                            <th className="px-4 py-3.5">Ledger Status</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {inventoryRecords.map((item) => (
+                            <tr key={item.id} className="hover:bg-muted/40">
+                              <td className="px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
+                                {item.code}
+                              </td>
+                              <td className="px-4 py-3 font-medium">{item.name}</td>
+                              <td className="px-4 py-3 text-muted-foreground">{item.location}</td>
+                              <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
+                                {item.reorderAt}
+                              </td>
+                              <td className="px-4 py-3 text-right font-bold text-success tabular-nums">
+                                {item.onHand} units
+                              </td>
+                              <td className="px-4 py-3">
+                                <StockStatus inStock={item.onHand > item.reorderAt} />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="divide-y divide-border sm:hidden">
+                      {inventoryRecords.map((item) => (
+                        <div key={item.id} className="p-3.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm text-foreground break-words">{item.name}</p>
+                              <p className="font-mono text-xs text-muted-foreground">{item.code} · {item.location}</p>
+                            </div>
+                            <StockStatus inStock={item.onHand > item.reorderAt} />
+                          </div>
+                          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/50">
+                            <span>Reorder: {item.reorderAt}</span>
+                            <span className="font-bold text-success tabular-nums">{item.onHand} units</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -4908,10 +5283,7 @@ function ErpApplication() {
               <>
                 <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
                   <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      Workspace / Inventory
-                    </p>
-                    <h1 className="mt-2 text-3xl font-semibold leading-tight">Inventory</h1>
+                    <h1 className="text-3xl font-semibold leading-tight">Inventory</h1>
                   </div>
                   <Button
                     type="button"
@@ -4930,7 +5302,7 @@ function ErpApplication() {
 
                 <section
                   aria-label="Inventory summary cards"
-                  className="grid gap-4 border-b border-border py-6 sm:grid-cols-3"
+                  className="grid gap-4 border-b border-border py-6 sm:grid-cols-2"
                 >
                   <button
                     type="button"
@@ -4989,47 +5361,9 @@ function ErpApplication() {
                         <p className="text-2xl font-bold tabular-nums text-foreground">
                           {inventoryRecords.length}
                         </p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Click for full item kundli history
-                        </p>
                       </div>
                       <span className="text-xs font-medium text-success group-hover:underline">
                         Open Ledger →
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFinishedGoodsLedgerOpen(true);
-                      setStockLedgerOpen(false);
-                      setItemLedgerFullScreen(false);
-                    }}
-                    className="group rounded-xl border border-border bg-card p-5 text-left shadow-2xs transition-all hover:border-primary/50 hover:shadow-md cursor-pointer flex flex-col justify-between"
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
-                        Finished Goods Ledger
-                      </span>
-                      <div className="grid size-8 place-items-center rounded-lg bg-warning/15 text-warning group-hover:bg-warning group-hover:text-warning-foreground transition-colors">
-                        <Truck className="size-4" />
-                      </div>
-                    </div>
-                    <div className="mt-4 flex items-baseline justify-between w-full">
-                      <div>
-                        <p className="text-2xl font-bold tabular-nums text-foreground">
-                          {inventoryRecords.reduce(
-                            (acc, i) => acc + (i.onHand > i.reorderAt ? i.onHand : 0),
-                            0,
-                          )}
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Finished output stock
-                        </p>
-                      </div>
-                      <span className="text-xs font-medium text-warning group-hover:underline">
-                        View finished →
                       </span>
                     </div>
                   </button>
@@ -5087,6 +5421,7 @@ function ErpApplication() {
                 id: v.id,
                 code: v.code,
                 name: v.name,
+                phone: v.phone,
               }))}
               itemOptions={itemProcurementOptions.map((i) => ({
                 id: i.id,
@@ -5104,6 +5439,8 @@ function ErpApplication() {
               isSaving={isSavingProcurement}
               onCreateIndent={handleCreateIndent}
               onUpdateIndent={handleUpdateIndent}
+              onQuickCreateItemMaster={handleQuickCreateItemMaster}
+              onSaveVendorPhone={handleSaveVendorPhone}
               onApproveOrder={handleApprovePurchaseRequest}
               onReopenOrder={handleReopenPurchaseRequest}
               onSendToVendor={handleSendToVendor}
@@ -5261,6 +5598,84 @@ function ErpApplication() {
         </div>
       </main>
 
+      {/* Mobile Bottom Navigation Bar - Thumb accessible on mobile (<1024px) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border px-1 py-1 flex items-center justify-around shadow-lg"
+        style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule("masters");
+            setMasterCreatePageOpen(false);
+            closeEditMasterPage();
+          }}
+          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+            activeModule === "masters" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
+          }`}
+          aria-label="Master Creation"
+        >
+          <Layers className="size-5 shrink-0" />
+          <span className="text-[10px] mt-0.5 truncate">Masters</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule("inventory");
+            setStockLedgerOpen(false);
+            setItemLedgerFullScreen(false);
+            setFinishedGoodsLedgerOpen(false);
+          }}
+          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+            activeModule === "inventory" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
+          }`}
+          aria-label="Inventory"
+        >
+          <Boxes className="size-5 shrink-0" />
+          <span className="text-[10px] mt-0.5 truncate">Inventory</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule("receiving");
+          }}
+          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+            activeModule === "receiving" || activeModule === "procurement" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
+          }`}
+          aria-label="Purchase Receiving"
+        >
+          <Truck className="size-5 shrink-0" />
+          <span className="text-[10px] mt-0.5 truncate">Receiving</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveModule("salesperson-selling");
+          }}
+          className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+            activeModule === "salesperson-selling" ? "text-primary font-semibold" : "text-muted-foreground hover:text-foreground"
+          }`}
+          aria-label="Salesperson Selling"
+        >
+          <UserCheck className="size-5 shrink-0" />
+          <span className="text-[10px] mt-0.5 truncate">Salesperson</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileSidebarOpen(true)}
+          className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+          aria-label="More Navigation Modules"
+        >
+          <Menu className="size-5 shrink-0" />
+          <span className="text-[10px] mt-0.5 truncate">More</span>
+        </button>
+      </nav>
+
       <Dialog open={masterDialogOpen} onOpenChange={setMasterDialogOpen}>
         <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[480px]">
           <DialogHeader>
@@ -5342,6 +5757,17 @@ function ErpApplication() {
                 required
               />
             </FormField>
+            {newMasterCategory === "Party" && (
+              <FormField label="Phone / WhatsApp Number" htmlFor="master-phone">
+                <Input
+                  id="master-phone"
+                  name="phone"
+                  type="tel"
+                  placeholder="e.g. 9876543210"
+                  className="font-mono"
+                />
+              </FormField>
+            )}
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setMasterDialogOpen(false)}>
                 Cancel

@@ -100,15 +100,12 @@ export function SalespersonPortalPanel({
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-medium text-muted-foreground">
-              Workspace / Salesperson Selling
-            </p>
             <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
               <UserCheck className="size-3" aria-hidden="true" />
               {displayCode} · Active
             </span>
           </div>
-          <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">
+          <h1 className="mt-1.5 text-2xl sm:text-3xl font-semibold leading-tight text-foreground break-words">
             Welcome, {displayName}
           </h1>
         </div>
@@ -243,9 +240,9 @@ export function SalespersonPortalPanel({
       <div className="grid gap-4 lg:grid-cols-2">
         <section
           aria-label="Stock Available"
-          className="rounded-xl border border-border bg-card p-4 space-y-3"
+          className="rounded-xl border border-border bg-card p-4 space-y-3 min-w-0"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground">Stock Available</h2>
             {stockStats.availableUnits > 0 && (
               <Button
@@ -261,39 +258,66 @@ export function SalespersonPortalPanel({
           </div>
 
           {stockBalances.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2 px-3">Item</th>
-                    <th className="py-2 px-2 text-right">Issued</th>
-                    <th className="py-2 px-2 text-right">Sold</th>
-                    <th className="py-2 px-2 text-right">Returned</th>
-                    <th className="py-2 px-2 text-right">Avail</th>
-                    <th className="py-2 px-3 text-right">Rate</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {stockBalances.map((bal) => (
-                    <tr key={bal.id}>
-                      <td className="py-2 px-3">
-                        <span className="font-mono text-muted-foreground">{bal.itemCode}</span> ·{" "}
-                        <span className="font-medium text-foreground">{bal.itemName}</span>
-                      </td>
-                      <td className="py-2 px-2 text-right font-mono">{bal.issuedQty}</td>
-                      <td className="py-2 px-2 text-right font-mono">{bal.soldQty}</td>
-                      <td className="py-2 px-2 text-right font-mono">{bal.returnedQty}</td>
-                      <td className="py-2 px-2 text-right font-mono font-semibold text-foreground">
-                        {bal.availableQty} {bal.uom}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono text-muted-foreground">
-                        ₹{bal.defaultRate.toFixed(2)}
-                      </td>
+            <>
+              <div className="hidden sm:block overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2 px-3">Item</th>
+                      <th className="py-2 px-2 text-right">Issued</th>
+                      <th className="py-2 px-2 text-right">Sold</th>
+                      <th className="py-2 px-2 text-right">Returned</th>
+                      <th className="py-2 px-2 text-right">Avail</th>
+                      <th className="py-2 px-3 text-right">Rate</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {stockBalances.map((bal) => (
+                      <tr key={bal.id}>
+                        <td className="py-2 px-3">
+                          <span className="font-mono text-muted-foreground">{bal.itemCode}</span> ·{" "}
+                          <span className="font-medium text-foreground">{bal.itemName}</span>
+                        </td>
+                        <td className="py-2 px-2 text-right font-mono">{bal.issuedQty}</td>
+                        <td className="py-2 px-2 text-right font-mono">{bal.soldQty}</td>
+                        <td className="py-2 px-2 text-right font-mono">{bal.returnedQty}</td>
+                        <td className="py-2 px-2 text-right font-mono font-semibold text-foreground">
+                          {bal.availableQty} {bal.uom}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-muted-foreground">
+                          ₹{bal.defaultRate.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="sm:hidden divide-y divide-border rounded-lg border border-border">
+                {stockBalances.map((bal) => (
+                  <div key={bal.id} className="p-3 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground break-words">{bal.itemName}</p>
+                        <p className="font-mono text-[11px] text-muted-foreground">{bal.itemCode}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono font-bold text-foreground">
+                          {bal.availableQty} {bal.uom}
+                        </p>
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          ₹{bal.defaultRate.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 border-t border-border/50 pt-1.5 font-mono text-[11px] text-muted-foreground">
+                      <span>Issued: {bal.issuedQty}</span>
+                      <span>Sold: {bal.soldQty}</span>
+                      <span className="text-right">Ret: {bal.returnedQty}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
               No stock issued to your account yet. Admin stock issues will appear here

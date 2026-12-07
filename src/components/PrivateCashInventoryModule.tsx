@@ -881,7 +881,7 @@ export function PrivateCashInventoryModule() {
       {/* Sub-Navigation Bar */}
       <nav
         aria-label="Private Cash & Inventory sections"
-        className="flex flex-wrap gap-2 rounded-lg border border-border bg-card p-2"
+        className="flex flex-nowrap gap-2 overflow-x-auto no-scrollbar rounded-lg border border-border bg-card p-2 sm:flex-wrap"
       >
         {SECTION_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -893,7 +893,7 @@ export function PrivateCashInventoryModule() {
               variant={active ? "default" : "ghost"}
               aria-current={active ? "page" : undefined}
               onClick={() => switchSection(tab.id)}
-              className="h-10 gap-2 px-3.5 text-sm font-medium cursor-pointer"
+              className="h-10 shrink-0 gap-2 px-3.5 text-sm font-medium cursor-pointer"
             >
               <Icon className="size-4 shrink-0" aria-hidden="true" />
               {tab.label}
@@ -1287,74 +1287,134 @@ export function PrivateCashInventoryModule() {
                 </div>
               </form>
 
-              <div className="overflow-x-auto rounded-lg border border-border bg-card lg:col-span-2">
-                <table className="w-full min-w-[520px] border-collapse text-left text-sm">
-                  <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3">Customer Name</th>
-                      <th className="px-4 py-3">Phone Number</th>
-                      <th className="px-4 py-3">Address</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {state.customers
-                      .filter((c) => {
-                        const q = masterSearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          c.customerName.toLowerCase().includes(q) ||
-                          c.phoneNumber.toLowerCase().includes(q) ||
-                          c.address.toLowerCase().includes(q)
-                        );
-                      })
-                      .map((cust) => (
-                        <tr key={cust.id}>
-                          <td className="px-4 py-3 font-medium">{cust.customerName}</td>
-                          <td className="px-4 py-3 text-muted-foreground">
-                            {cust.phoneNumber || "—"}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{cust.address || "—"}</td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex gap-1">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Edit customer ${cust.customerName}`}
-                                onClick={() => {
-                                  setEditingCustomerId(cust.id);
-                                  setCustName(cust.customerName);
-                                  setCustPhone(cust.phoneNumber);
-                                  setCustAddress(cust.address);
-                                }}
-                                className="h-8 px-2 cursor-pointer"
-                              >
-                                <Pencil className="size-3.5" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Delete customer ${cust.customerName}`}
-                                onClick={() => void handleDeleteCustomer(cust)}
-                                className="h-8 px-2 text-rose-700 hover:text-rose-800 cursor-pointer"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            </div>
+              <div className="overflow-hidden rounded-lg border border-border bg-card lg:col-span-2 min-w-0">
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+                    <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3">Customer Name</th>
+                        <th className="px-4 py-3">Phone Number</th>
+                        <th className="px-4 py-3">Address</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {state.customers
+                        .filter((c) => {
+                          const q = masterSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            c.customerName.toLowerCase().includes(q) ||
+                            c.phoneNumber.toLowerCase().includes(q) ||
+                            c.address.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((cust) => (
+                          <tr key={cust.id}>
+                            <td className="px-4 py-3 font-medium">{cust.customerName}</td>
+                            <td className="px-4 py-3 text-muted-foreground">
+                              {cust.phoneNumber || "—"}
+                            </td>
+                            <td className="px-4 py-3 text-muted-foreground">{cust.address || "—"}</td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Edit customer ${cust.customerName}`}
+                                  onClick={() => {
+                                    setEditingCustomerId(cust.id);
+                                    setCustName(cust.customerName);
+                                    setCustPhone(cust.phoneNumber);
+                                    setCustAddress(cust.address);
+                                  }}
+                                  className="h-8 px-2 cursor-pointer"
+                                >
+                                  <Pencil className="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Delete customer ${cust.customerName}`}
+                                  onClick={() => void handleDeleteCustomer(cust)}
+                                  className="h-8 px-2 text-rose-700 hover:text-rose-800 cursor-pointer"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      {state.customers.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">
+                            No private customers yet. Add your first customer on the left.
                           </td>
                         </tr>
-                      ))}
-                    {state.customers.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">
-                          No private customers yet. Add your first customer on the left.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="md:hidden divide-y divide-border">
+                  {state.customers
+                    .filter((c) => {
+                      const q = masterSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        c.customerName.toLowerCase().includes(q) ||
+                        c.phoneNumber.toLowerCase().includes(q) ||
+                        c.address.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((cust) => (
+                      <div key={cust.id} className="p-3.5 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold break-words">{cust.customerName}</p>
+                            <p className="text-xs text-muted-foreground">{cust.phoneNumber || "No phone"}</p>
+                            {cust.address && (
+                              <p className="mt-0.5 text-xs text-muted-foreground break-words">{cust.address}</p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Edit customer ${cust.customerName}`}
+                              onClick={() => {
+                                setEditingCustomerId(cust.id);
+                                setCustName(cust.customerName);
+                                setCustPhone(cust.phoneNumber);
+                                setCustAddress(cust.address);
+                              }}
+                              className="h-9 px-2.5 cursor-pointer"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Delete customer ${cust.customerName}`}
+                              onClick={() => void handleDeleteCustomer(cust)}
+                              className="h-9 px-2.5 text-rose-700 hover:text-rose-800 cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  {state.customers.length === 0 && (
+                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      No private customers yet. Add your first customer above.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1424,74 +1484,134 @@ export function PrivateCashInventoryModule() {
                 </div>
               </form>
 
-              <div className="overflow-x-auto rounded-lg border border-border bg-card lg:col-span-2">
-                <table className="w-full min-w-[520px] border-collapse text-left text-sm">
-                  <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3">Supplier Name</th>
-                      <th className="px-4 py-3">Phone Number</th>
-                      <th className="px-4 py-3">Address</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {state.suppliers
-                      .filter((s) => {
-                        const q = masterSearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          s.supplierName.toLowerCase().includes(q) ||
-                          s.phoneNumber.toLowerCase().includes(q) ||
-                          s.address.toLowerCase().includes(q)
-                        );
-                      })
-                      .map((sup) => (
-                        <tr key={sup.id}>
-                          <td className="px-4 py-3 font-medium">{sup.supplierName}</td>
-                          <td className="px-4 py-3 text-muted-foreground">
-                            {sup.phoneNumber || "—"}
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">{sup.address || "—"}</td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex gap-1">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Edit supplier ${sup.supplierName}`}
-                                onClick={() => {
-                                  setEditingSupplierId(sup.id);
-                                  setSupName(sup.supplierName);
-                                  setSupPhone(sup.phoneNumber);
-                                  setSupAddress(sup.address);
-                                }}
-                                className="h-8 px-2 cursor-pointer"
-                              >
-                                <Pencil className="size-3.5" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Delete supplier ${sup.supplierName}`}
-                                onClick={() => void handleDeleteSupplier(sup)}
-                                className="h-8 px-2 text-rose-700 hover:text-rose-800 cursor-pointer"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            </div>
+              <div className="overflow-hidden rounded-lg border border-border bg-card lg:col-span-2 min-w-0">
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full min-w-[520px] border-collapse text-left text-sm">
+                    <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3">Supplier Name</th>
+                        <th className="px-4 py-3">Phone Number</th>
+                        <th className="px-4 py-3">Address</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {state.suppliers
+                        .filter((s) => {
+                          const q = masterSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            s.supplierName.toLowerCase().includes(q) ||
+                            s.phoneNumber.toLowerCase().includes(q) ||
+                            s.address.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((sup) => (
+                          <tr key={sup.id}>
+                            <td className="px-4 py-3 font-medium">{sup.supplierName}</td>
+                            <td className="px-4 py-3 text-muted-foreground">
+                              {sup.phoneNumber || "—"}
+                            </td>
+                            <td className="px-4 py-3 text-muted-foreground">{sup.address || "—"}</td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Edit supplier ${sup.supplierName}`}
+                                  onClick={() => {
+                                    setEditingSupplierId(sup.id);
+                                    setSupName(sup.supplierName);
+                                    setSupPhone(sup.phoneNumber);
+                                    setSupAddress(sup.address);
+                                  }}
+                                  className="h-8 px-2 cursor-pointer"
+                                >
+                                  <Pencil className="size-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Delete supplier ${sup.supplierName}`}
+                                  onClick={() => void handleDeleteSupplier(sup)}
+                                  className="h-8 px-2 text-rose-700 hover:text-rose-800 cursor-pointer"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      {state.suppliers.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">
+                            No private suppliers yet. Add your first supplier on the left.
                           </td>
                         </tr>
-                      ))}
-                    {state.suppliers.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">
-                          No private suppliers yet. Add your first supplier on the left.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="md:hidden divide-y divide-border">
+                  {state.suppliers
+                    .filter((s) => {
+                      const q = masterSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        s.supplierName.toLowerCase().includes(q) ||
+                        s.phoneNumber.toLowerCase().includes(q) ||
+                        s.address.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((sup) => (
+                      <div key={sup.id} className="p-3.5 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold break-words">{sup.supplierName}</p>
+                            <p className="text-xs text-muted-foreground">{sup.phoneNumber || "No phone"}</p>
+                            {sup.address && (
+                              <p className="mt-0.5 text-xs text-muted-foreground break-words">{sup.address}</p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Edit supplier ${sup.supplierName}`}
+                              onClick={() => {
+                                setEditingSupplierId(sup.id);
+                                setSupName(sup.supplierName);
+                                setSupPhone(sup.phoneNumber);
+                                setSupAddress(sup.address);
+                              }}
+                              className="h-9 px-2.5 cursor-pointer"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Delete supplier ${sup.supplierName}`}
+                              onClick={() => void handleDeleteSupplier(sup)}
+                              className="h-9 px-2.5 text-rose-700 hover:text-rose-800 cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  {state.suppliers.length === 0 && (
+                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      No private suppliers yet. Add your first supplier above.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1613,92 +1733,174 @@ export function PrivateCashInventoryModule() {
                 </div>
               </form>
 
-              <div className="overflow-x-auto rounded-lg border border-border bg-card lg:col-span-2">
-                <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                  <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3">Code</th>
-                      <th className="px-4 py-3">Item Name</th>
-                      <th className="px-4 py-3">Unit</th>
-                      <th className="px-4 py-3 text-right">Purchase Rate</th>
-                      <th className="px-4 py-3 text-right">Sale Rate</th>
-                      <th className="px-4 py-3 text-right">Opening</th>
-                      <th className="px-4 py-3 text-right">Available</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {state.items
-                      .filter((i) => {
-                        const q = masterSearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          i.itemName.toLowerCase().includes(q) ||
-                          i.itemCode.toLowerCase().includes(q) ||
-                          i.unit.toLowerCase().includes(q)
-                        );
-                      })
-                      .map((item) => {
-                        const avail = availableStockMap.get(item.id) ?? item.openingStock;
-                        return (
-                          <tr key={item.id}>
-                            <td className="px-4 py-3 font-mono text-xs">{item.itemCode}</td>
-                            <td className="px-4 py-3 font-medium">{item.itemName}</td>
-                            <td className="px-4 py-3">{item.unit}</td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              {formatMoneyInr(item.purchaseRate)}
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              {formatMoneyInr(item.saleRate)}
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              {item.openingStock}
-                            </td>
-                            <td className="px-4 py-3 text-right font-bold tabular-nums">{avail}</td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={`Edit item ${item.itemName}`}
-                                  onClick={() => {
-                                    setEditingItemId(item.id);
-                                    setItemName(item.itemName);
-                                    setItemCode(item.itemCode);
-                                    setItemUnit(item.unit);
-                                    setItemPurchaseRate(String(item.purchaseRate));
-                                    setItemSaleRate(String(item.saleRate));
-                                    setItemOpeningStock(String(item.openingStock));
-                                  }}
-                                  className="h-8 px-2 cursor-pointer"
-                                >
-                                  <Pencil className="size-3.5" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={`Delete item ${item.itemName}`}
-                                  onClick={() => void handleDeleteItem(item)}
-                                  className="h-8 px-2 text-rose-700 hover:text-rose-800 cursor-pointer"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    {state.items.length === 0 && (
+              <div className="overflow-hidden rounded-lg border border-border bg-card lg:col-span-2 min-w-0">
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+                    <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                       <tr>
-                        <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                          No private items yet. Add your first item on the left.
-                        </td>
+                        <th className="px-4 py-3">Code</th>
+                        <th className="px-4 py-3">Item Name</th>
+                        <th className="px-4 py-3">Unit</th>
+                        <th className="px-4 py-3 text-right">Purchase Rate</th>
+                        <th className="px-4 py-3 text-right">Sale Rate</th>
+                        <th className="px-4 py-3 text-right">Opening</th>
+                        <th className="px-4 py-3 text-right">Available</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {state.items
+                        .filter((i) => {
+                          const q = masterSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            i.itemName.toLowerCase().includes(q) ||
+                            i.itemCode.toLowerCase().includes(q) ||
+                            i.unit.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((item) => {
+                          const avail = availableStockMap.get(item.id) ?? item.openingStock;
+                          return (
+                            <tr key={item.id}>
+                              <td className="px-4 py-3 font-mono text-xs">{item.itemCode}</td>
+                              <td className="px-4 py-3 font-medium">{item.itemName}</td>
+                              <td className="px-4 py-3">{item.unit}</td>
+                              <td className="px-4 py-3 text-right tabular-nums">
+                                {formatMoneyInr(item.purchaseRate)}
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums">
+                                {formatMoneyInr(item.saleRate)}
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums">
+                                {item.openingStock}
+                              </td>
+                              <td className="px-4 py-3 text-right font-bold tabular-nums">{avail}</td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={`Edit item ${item.itemName}`}
+                                    onClick={() => {
+                                      setEditingItemId(item.id);
+                                      setItemName(item.itemName);
+                                      setItemCode(item.itemCode);
+                                      setItemUnit(item.unit);
+                                      setItemPurchaseRate(String(item.purchaseRate));
+                                      setItemSaleRate(String(item.saleRate));
+                                      setItemOpeningStock(String(item.openingStock));
+                                    }}
+                                    className="h-8 px-2 cursor-pointer"
+                                  >
+                                    <Pencil className="size-3.5" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={`Delete item ${item.itemName}`}
+                                    onClick={() => void handleDeleteItem(item)}
+                                    className="h-8 px-2 text-rose-700 hover:text-rose-800 cursor-pointer"
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      {state.items.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                            No private items yet. Add your first item on the left.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="md:hidden divide-y divide-border">
+                  {state.items
+                    .filter((i) => {
+                      const q = masterSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        i.itemName.toLowerCase().includes(q) ||
+                        i.itemCode.toLowerCase().includes(q) ||
+                        i.unit.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((item) => {
+                      const avail = availableStockMap.get(item.id) ?? item.openingStock;
+                      return (
+                        <div key={item.id} className="p-3.5 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold break-words">{item.itemName}</p>
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {item.itemCode} · {item.unit}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 gap-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-label={`Edit item ${item.itemName}`}
+                                onClick={() => {
+                                  setEditingItemId(item.id);
+                                  setItemName(item.itemName);
+                                  setItemCode(item.itemCode);
+                                  setItemUnit(item.unit);
+                                  setItemPurchaseRate(String(item.purchaseRate));
+                                  setItemSaleRate(String(item.saleRate));
+                                  setItemOpeningStock(String(item.openingStock));
+                                }}
+                                className="h-9 px-2.5 cursor-pointer"
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-label={`Delete item ${item.itemName}`}
+                                onClick={() => void handleDeleteItem(item)}
+                                className="h-9 px-2.5 text-rose-700 hover:text-rose-800 cursor-pointer"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 rounded bg-muted/40 p-2 text-xs">
+                            <div>
+                              <span className="text-muted-foreground">Purchase:</span>{" "}
+                              <span className="font-medium tabular-nums">{formatMoneyInr(item.purchaseRate)}</span>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-muted-foreground">Sale:</span>{" "}
+                              <span className="font-medium tabular-nums">{formatMoneyInr(item.saleRate)}</span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground">Opening:</span>{" "}
+                              <span className="tabular-nums">{item.openingStock}</span>
+                            </div>
+                            <div className="text-right font-bold tabular-nums">
+                              Available: {avail} {item.unit}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  {state.items.length === 0 && (
+                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      No private items yet. Add your first item above.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -2009,87 +2211,154 @@ export function PrivateCashInventoryModule() {
           </form>
 
           {/* Purchase History */}
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border px-4 py-3">
               <h3 className="text-base font-semibold">Purchase Records</h3>
             </div>
-            <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Purchase No</th>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Supplier</th>
-                  <th className="px-4 py-3">Items</th>
-                  <th className="px-4 py-3">Mode</th>
-                  <th className="px-4 py-3 text-right">Total</th>
-                  <th className="px-4 py-3 text-right">Paid</th>
-                  <th className="px-4 py-3 text-right">Balance Due</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {state.purchases.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-4 py-3 font-mono text-xs font-semibold">
-                      {p.purchaseNumber}
-                    </td>
-                    <td className="px-4 py-3">{p.date}</td>
-                    <td className="px-4 py-3 font-medium">{p.supplierName}</td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {p.items.map((i) => `${i.itemName} (${i.quantity} ${i.unit})`).join(", ")}
-                    </td>
-                    <td className="px-4 py-3">{p.paymentMode}</td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {formatMoneyInr(p.totalAmount)}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {formatMoneyInr(p.paidAmount)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
-                      {formatMoneyInr(p.balanceDue)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <PrivateInvoiceStatusBadge status={p.paymentStatus} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {p.balanceDue > 0 ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setSettleTarget({
-                              kind: "purchase",
-                              id: p.id,
-                              docNumber: p.purchaseNumber,
-                              partyName: p.supplierName,
-                              balanceDue: p.balanceDue,
-                            });
-                            setSettleDate(todayIso());
-                            setSettleAmount(String(p.balanceDue));
-                            setSettleMode("Cash");
-                            setSettleNote("");
-                          }}
-                          className="h-8 text-xs cursor-pointer"
-                        >
-                          Pay Due
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Settled</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {state.purchases.length === 0 && (
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+                <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                   <tr>
-                    <td colSpan={10} className="px-4 py-10 text-center text-muted-foreground">
-                      No purchases saved yet.
-                    </td>
+                    <th className="px-4 py-3">Purchase No</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Supplier</th>
+                    <th className="px-4 py-3">Items</th>
+                    <th className="px-4 py-3">Mode</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                    <th className="px-4 py-3 text-right">Paid</th>
+                    <th className="px-4 py-3 text-right">Balance Due</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Action</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {state.purchases.map((p) => (
+                    <tr key={p.id}>
+                      <td className="px-4 py-3 font-mono text-xs font-semibold">
+                        {p.purchaseNumber}
+                      </td>
+                      <td className="px-4 py-3">{p.date}</td>
+                      <td className="px-4 py-3 font-medium">{p.supplierName}</td>
+                      <td className="px-4 py-3 text-xs text-muted-foreground">
+                        {p.items.map((i) => `${i.itemName} (${i.quantity} ${i.unit})`).join(", ")}
+                      </td>
+                      <td className="px-4 py-3">{p.paymentMode}</td>
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                        {formatMoneyInr(p.totalAmount)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {formatMoneyInr(p.paidAmount)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
+                        {formatMoneyInr(p.balanceDue)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <PrivateInvoiceStatusBadge status={p.paymentStatus} />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {p.balanceDue > 0 ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSettleTarget({
+                                kind: "purchase",
+                                id: p.id,
+                                docNumber: p.purchaseNumber,
+                                partyName: p.supplierName,
+                                balanceDue: p.balanceDue,
+                              });
+                              setSettleDate(todayIso());
+                              setSettleAmount(String(p.balanceDue));
+                              setSettleMode("Cash");
+                              setSettleNote("");
+                            }}
+                            className="h-8 text-xs cursor-pointer"
+                          >
+                            Pay Due
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">Settled</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {state.purchases.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="px-4 py-10 text-center text-muted-foreground">
+                        No purchases saved yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="md:hidden divide-y divide-border">
+              {state.purchases.map((p) => (
+                <div key={p.id} className="p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs font-semibold text-muted-foreground">
+                        {p.purchaseNumber} · {p.date}
+                      </p>
+                      <p className="text-sm font-semibold break-words">{p.supplierName}</p>
+                    </div>
+                    <PrivateInvoiceStatusBadge status={p.paymentStatus} />
+                  </div>
+                  <p className="text-xs text-muted-foreground break-words">
+                    {p.items.map((i) => `${i.itemName} (${i.quantity} ${i.unit})`).join(", ")}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 rounded bg-muted/40 p-2 text-xs">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">Total ({p.paymentMode})</p>
+                      <p className="font-semibold tabular-nums">{formatMoneyInr(p.totalAmount)}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">Paid</p>
+                      <p className="tabular-nums">{formatMoneyInr(p.paidAmount)}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] text-muted-foreground">Due</p>
+                      <p className="font-semibold text-rose-700 tabular-nums">{formatMoneyInr(p.balanceDue)}</p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    {p.balanceDue > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSettleTarget({
+                            kind: "purchase",
+                            id: p.id,
+                            docNumber: p.purchaseNumber,
+                            partyName: p.supplierName,
+                            balanceDue: p.balanceDue,
+                          });
+                          setSettleDate(todayIso());
+                          setSettleAmount(String(p.balanceDue));
+                          setSettleMode("Cash");
+                          setSettleNote("");
+                        }}
+                        className="h-9 text-xs cursor-pointer"
+                      >
+                        Pay Due
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Settled</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {state.purchases.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  No purchases saved yet.
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -2471,101 +2740,180 @@ export function PrivateCashInventoryModule() {
           </form>
 
           {/* Sales History */}
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border px-4 py-3">
               <h3 className="text-base font-semibold">Sales History</h3>
             </div>
-            <table className="w-full min-w-[780px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Invoice No</th>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Customer</th>
-                  <th className="px-4 py-3">Items</th>
-                  <th className="px-4 py-3">Mode</th>
-                  <th className="px-4 py-3 text-right">Grand Total</th>
-                  <th className="px-4 py-3 text-right">Received</th>
-                  <th className="px-4 py-3 text-right">Balance Due</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {state.sales.map((s) => {
-                  const inv = state.invoices.find((i) => i.id === s.invoiceId);
-                  return (
-                    <tr key={s.id}>
-                      <td className="px-4 py-3 font-mono text-xs font-semibold">
-                        {s.invoiceNumber}
-                      </td>
-                      <td className="px-4 py-3">{s.date}</td>
-                      <td className="px-4 py-3 font-medium">{s.customerName}</td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
-                        {s.items.map((i) => `${i.itemName} (${i.quantity} ${i.unit})`).join(", ")}
-                      </td>
-                      <td className="px-4 py-3">{s.paymentMode}</td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                        {formatMoneyInr(s.grandTotal)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {formatMoneyInr(s.receivedAmount)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
-                        {formatMoneyInr(s.balanceDue)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <PrivateInvoiceStatusBadge status={s.paymentStatus} />
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          {inv && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              aria-label={`View invoice ${inv.invoiceNumber}`}
-                              onClick={() => setViewingInvoice(inv)}
-                              className="h-8 px-2.5 text-xs cursor-pointer"
-                            >
-                              View
-                            </Button>
-                          )}
-                          {s.balanceDue > 0 && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => {
-                                setSettleTarget({
-                                  kind: "sale",
-                                  id: s.id,
-                                  docNumber: s.invoiceNumber,
-                                  partyName: s.customerName,
-                                  balanceDue: s.balanceDue,
-                                });
-                                setSettleDate(todayIso());
-                                setSettleAmount(String(s.balanceDue));
-                                setSettleMode("Cash");
-                                setSettleNote("");
-                              }}
-                              className="h-8 px-2.5 text-xs cursor-pointer"
-                            >
-                              Collect Due
-                            </Button>
-                          )}
-                        </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+                <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-3">Invoice No</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Items</th>
+                    <th className="px-4 py-3">Mode</th>
+                    <th className="px-4 py-3 text-right">Grand Total</th>
+                    <th className="px-4 py-3 text-right">Received</th>
+                    <th className="px-4 py-3 text-right">Balance Due</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {state.sales.map((s) => {
+                    const inv = state.invoices.find((i) => i.id === s.invoiceId);
+                    return (
+                      <tr key={s.id}>
+                        <td className="px-4 py-3 font-mono text-xs font-semibold">
+                          {s.invoiceNumber}
+                        </td>
+                        <td className="px-4 py-3">{s.date}</td>
+                        <td className="px-4 py-3 font-medium">{s.customerName}</td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">
+                          {s.items.map((i) => `${i.itemName} (${i.quantity} ${i.unit})`).join(", ")}
+                        </td>
+                        <td className="px-4 py-3">{s.paymentMode}</td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                          {formatMoneyInr(s.grandTotal)}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {formatMoneyInr(s.receivedAmount)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
+                          {formatMoneyInr(s.balanceDue)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <PrivateInvoiceStatusBadge status={s.paymentStatus} />
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {inv && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                aria-label={`View invoice ${inv.invoiceNumber}`}
+                                onClick={() => setViewingInvoice(inv)}
+                                className="h-8 px-2.5 text-xs cursor-pointer"
+                              >
+                                View
+                              </Button>
+                            )}
+                            {s.balanceDue > 0 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  setSettleTarget({
+                                    kind: "sale",
+                                    id: s.id,
+                                    docNumber: s.invoiceNumber,
+                                    partyName: s.customerName,
+                                    balanceDue: s.balanceDue,
+                                  });
+                                  setSettleDate(todayIso());
+                                  setSettleAmount(String(s.balanceDue));
+                                  setSettleMode("Cash");
+                                  setSettleNote("");
+                                }}
+                                className="h-8 px-2.5 text-xs cursor-pointer"
+                              >
+                                Collect Due
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {state.sales.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="px-4 py-10 text-center text-muted-foreground">
+                        No sales recorded yet.
                       </td>
                     </tr>
-                  );
-                })}
-                {state.sales.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="px-4 py-10 text-center text-muted-foreground">
-                      No sales recorded yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="md:hidden divide-y divide-border">
+              {state.sales.map((s) => {
+                const inv = state.invoices.find((i) => i.id === s.invoiceId);
+                return (
+                  <div key={s.id} className="p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs font-semibold text-muted-foreground">
+                          {s.invoiceNumber} · {s.date}
+                        </p>
+                        <p className="text-sm font-semibold break-words">{s.customerName}</p>
+                      </div>
+                      <PrivateInvoiceStatusBadge status={s.paymentStatus} />
+                    </div>
+                    <p className="text-xs text-muted-foreground break-words">
+                      {s.items.map((i) => `${i.itemName} (${i.quantity} ${i.unit})`).join(", ")}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2 rounded bg-muted/40 p-2 text-xs">
+                      <div>
+                        <p className="text-[10px] text-muted-foreground">Total ({s.paymentMode})</p>
+                        <p className="font-semibold tabular-nums">{formatMoneyInr(s.grandTotal)}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-muted-foreground">Received</p>
+                        <p className="tabular-nums">{formatMoneyInr(s.receivedAmount)}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] text-muted-foreground">Due</p>
+                        <p className="font-semibold text-rose-700 tabular-nums">{formatMoneyInr(s.balanceDue)}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {inv && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={`View invoice ${inv.invoiceNumber}`}
+                          onClick={() => setViewingInvoice(inv)}
+                          className="h-9 px-3 text-xs cursor-pointer"
+                        >
+                          View
+                        </Button>
+                      )}
+                      {s.balanceDue > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setSettleTarget({
+                              kind: "sale",
+                              id: s.id,
+                              docNumber: s.invoiceNumber,
+                              partyName: s.customerName,
+                              balanceDue: s.balanceDue,
+                            });
+                            setSettleDate(todayIso());
+                            setSettleAmount(String(s.balanceDue));
+                            setSettleMode("Cash");
+                            setSettleNote("");
+                          }}
+                          className="h-9 px-3 text-xs cursor-pointer"
+                        >
+                          Collect Due
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {state.sales.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  No sales recorded yet.
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -2573,12 +2921,12 @@ export function PrivateCashInventoryModule() {
       {/* ==================== 5. CASH BOOK ==================== */}
       {activeSection === "cashbook" && (
         <div className="space-y-6">
-          <div className="flex flex-col justify-between gap-4 rounded-lg border border-border bg-card p-5 sm:flex-row sm:items-center">
-            <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
+          <div className="flex flex-col justify-between gap-4 rounded-lg border border-border bg-card p-4 sm:p-5 sm:flex-row sm:items-center">
+            <div className="grid grid-cols-2 gap-4 sm:gap-6 sm:grid-cols-4">
               <div>
                 <p className="text-xs font-medium text-muted-foreground">Opening Balance</p>
                 <div className="mt-1 flex items-center gap-1.5">
-                  <p className="text-lg font-bold tabular-nums">
+                  <p className="text-base sm:text-lg font-bold tabular-nums">
                     {formatMoneyInr(summary.openingCashBalance)}
                   </p>
                   <Button
@@ -2598,19 +2946,19 @@ export function PrivateCashInventoryModule() {
               </div>
               <div>
                 <p className="text-xs font-medium text-muted-foreground">+ Total Cash In</p>
-                <p className="mt-1 text-lg font-bold text-emerald-700 tabular-nums">
+                <p className="mt-1 text-base sm:text-lg font-bold text-emerald-700 tabular-nums">
                   {formatMoneyInr(summary.totalCashIn)}
                 </p>
               </div>
               <div>
                 <p className="text-xs font-medium text-muted-foreground">− Total Cash Out</p>
-                <p className="mt-1 text-lg font-bold text-rose-700 tabular-nums">
+                <p className="mt-1 text-base sm:text-lg font-bold text-rose-700 tabular-nums">
                   {formatMoneyInr(summary.totalCashOut)}
                 </p>
               </div>
               <div>
                 <p className="text-xs font-medium text-muted-foreground">= Current Balance</p>
-                <p className="mt-1 text-xl font-bold text-foreground tabular-nums">
+                <p className="mt-1 text-lg sm:text-xl font-bold text-foreground tabular-nums">
                   {formatMoneyInr(summary.currentCashBalance)}
                 </p>
               </div>
@@ -2652,8 +3000,8 @@ export function PrivateCashInventoryModule() {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Section 1: Cash In */}
-            <section className="overflow-hidden rounded-lg border border-border bg-card">
-              <div className="flex items-center justify-between border-b border-border bg-emerald-50/70 px-4 py-3">
+            <section className="overflow-hidden rounded-lg border border-border bg-card min-w-0">
+              <div className="flex items-center justify-between gap-2 border-b border-border bg-emerald-50/70 px-4 py-3">
                 <h2 className="text-base font-bold text-emerald-900">
                   Cash In ({cashInTransactions.length})
                 </h2>
@@ -2661,7 +3009,7 @@ export function PrivateCashInventoryModule() {
                   {formatMoneyInr(summary.totalCashIn)}
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full min-w-[420px] border-collapse text-left text-sm">
                   <thead className="bg-muted/60 text-xs font-semibold text-muted-foreground">
                     <tr>
@@ -2692,11 +3040,31 @@ export function PrivateCashInventoryModule() {
                   </tbody>
                 </table>
               </div>
+              <div className="sm:hidden divide-y divide-border">
+                {cashInTransactions.map((tx) => (
+                  <div key={tx.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium break-words">{tx.description}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {tx.date} · {tx.paymentMode}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-sm font-bold text-emerald-700 tabular-nums">
+                      +{formatMoneyInr(tx.amount)}
+                    </p>
+                  </div>
+                ))}
+                {cashInTransactions.length === 0 && (
+                  <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                    No Cash In entries yet.
+                  </p>
+                )}
+              </div>
             </section>
 
             {/* Section 2: Cash Out */}
-            <section className="overflow-hidden rounded-lg border border-border bg-card">
-              <div className="flex items-center justify-between border-b border-border bg-rose-50/70 px-4 py-3">
+            <section className="overflow-hidden rounded-lg border border-border bg-card min-w-0">
+              <div className="flex items-center justify-between gap-2 border-b border-border bg-rose-50/70 px-4 py-3">
                 <h2 className="text-base font-bold text-rose-900">
                   Cash Out ({cashOutTransactions.length})
                 </h2>
@@ -2704,7 +3072,7 @@ export function PrivateCashInventoryModule() {
                   {formatMoneyInr(summary.totalCashOut)}
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full min-w-[420px] border-collapse text-left text-sm">
                   <thead className="bg-muted/60 text-xs font-semibold text-muted-foreground">
                     <tr>
@@ -2734,6 +3102,26 @@ export function PrivateCashInventoryModule() {
                     )}
                   </tbody>
                 </table>
+              </div>
+              <div className="sm:hidden divide-y divide-border">
+                {cashOutTransactions.map((tx) => (
+                  <div key={tx.id} className="flex items-start justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium break-words">{tx.description}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {tx.date} · {tx.paymentMode}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-sm font-bold text-rose-700 tabular-nums">
+                      −{formatMoneyInr(tx.amount)}
+                    </p>
+                  </div>
+                ))}
+                {cashOutTransactions.length === 0 && (
+                  <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                    No Cash Out entries yet.
+                  </p>
+                )}
               </div>
             </section>
           </div>
@@ -2774,198 +3162,352 @@ export function PrivateCashInventoryModule() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border px-4 py-3">
               <h2 className="text-base font-semibold">Item-wise Private Stock</h2>
             </div>
-            <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Item Code</th>
-                  <th className="px-4 py-3">Item Name</th>
-                  <th className="px-4 py-3">Unit</th>
-                  <th className="px-4 py-3 text-right">Opening Stock</th>
-                  <th className="px-4 py-3 text-right">Purchased (+)</th>
-                  <th className="px-4 py-3 text-right">Sold (−)</th>
-                  <th className="px-4 py-3 text-right">Available Stock</th>
-                  <th className="px-4 py-3 text-right">Value (Cost)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {stockSummary.map((row) => (
-                  <tr key={row.itemId}>
-                    <td className="px-4 py-3 font-mono text-xs">{row.itemCode}</td>
-                    <td className="px-4 py-3 font-medium">{row.itemName}</td>
-                    <td className="px-4 py-3">{row.unit}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{row.openingStock}</td>
-                    <td className="px-4 py-3 text-right text-emerald-700 tabular-nums">
-                      +{row.purchasedQty}
-                    </td>
-                    <td className="px-4 py-3 text-right text-rose-700 tabular-nums">
-                      −{row.soldQty}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold tabular-nums">
-                      {row.availableStock}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                      {formatMoneyInr(row.stockValueAtPurchase)}
-                    </td>
-                  </tr>
-                ))}
-                {stockSummary.length === 0 && (
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+                <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                   <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                      No items in Private Inventory yet. Add items under Masters.
-                    </td>
+                    <th className="px-4 py-3">Item Code</th>
+                    <th className="px-4 py-3">Item Name</th>
+                    <th className="px-4 py-3">Unit</th>
+                    <th className="px-4 py-3 text-right">Opening Stock</th>
+                    <th className="px-4 py-3 text-right">Purchased (+)</th>
+                    <th className="px-4 py-3 text-right">Sold (−)</th>
+                    <th className="px-4 py-3 text-right">Available Stock</th>
+                    <th className="px-4 py-3 text-right">Value (Cost)</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {stockSummary.map((row) => (
+                    <tr key={row.itemId}>
+                      <td className="px-4 py-3 font-mono text-xs">{row.itemCode}</td>
+                      <td className="px-4 py-3 font-medium">{row.itemName}</td>
+                      <td className="px-4 py-3">{row.unit}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{row.openingStock}</td>
+                      <td className="px-4 py-3 text-right text-emerald-700 tabular-nums">
+                        +{row.purchasedQty}
+                      </td>
+                      <td className="px-4 py-3 text-right text-rose-700 tabular-nums">
+                        −{row.soldQty}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold tabular-nums">
+                        {row.availableStock}
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                        {formatMoneyInr(row.stockValueAtPurchase)}
+                      </td>
+                    </tr>
+                  ))}
+                  {stockSummary.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                        No items in Private Inventory yet. Add items under Masters.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="md:hidden divide-y divide-border">
+              {stockSummary.map((row) => (
+                <div key={row.itemId} className="p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold break-words">{row.itemName}</p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {row.itemCode} · {row.unit}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-[10px] text-muted-foreground">Available</p>
+                      <p className="text-sm font-bold tabular-nums">{row.availableStock}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 rounded bg-muted/40 p-2 text-xs">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">Opening</p>
+                      <p className="tabular-nums">{row.openingStock}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">In (+)</p>
+                      <p className="text-emerald-700 tabular-nums">+{row.purchasedQty}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">Out (−)</p>
+                      <p className="text-rose-700 tabular-nums">−{row.soldQty}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] text-muted-foreground">Value</p>
+                      <p className="font-semibold tabular-nums">{formatMoneyInr(row.stockValueAtPurchase)}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {stockSummary.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  No items in Private Inventory yet. Add items under Masters.
+                </p>
+              )}
+            </div>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
             <div className="border-b border-border px-4 py-3">
               <h2 className="text-base font-semibold">Private Stock Movement History</h2>
             </div>
-            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Item</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3 text-right">Qty</th>
-                  <th className="px-4 py-3">Reference</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {state.stockMovements.slice(0, 50).map((mov) => (
-                  <tr key={mov.id}>
-                    <td className="px-4 py-2.5 text-xs">{mov.date}</td>
-                    <td className="px-4 py-2.5 font-medium">
-                      {mov.itemName}{" "}
-                      <span className="font-mono text-xs text-muted-foreground">
-                        ({mov.itemCode})
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
-                          mov.direction === "Sale"
-                            ? "bg-rose-50 text-rose-800"
-                            : "bg-emerald-50 text-emerald-800"
-                        }`}
-                      >
-                        {mov.direction}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+                <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Item</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3 text-right">Qty</th>
+                    <th className="px-4 py-3">Reference</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {state.stockMovements.slice(0, 50).map((mov) => (
+                    <tr key={mov.id}>
+                      <td className="px-4 py-2.5 text-xs">{mov.date}</td>
+                      <td className="px-4 py-2.5 font-medium">
+                        {mov.itemName}{" "}
+                        <span className="font-mono text-xs text-muted-foreground">
+                          ({mov.itemCode})
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span
+                          className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
+                            mov.direction === "Sale"
+                              ? "bg-rose-50 text-rose-800"
+                              : "bg-emerald-50 text-emerald-800"
+                          }`}
+                        >
+                          {mov.direction}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
+                        {mov.direction === "Sale" ? "−" : "+"}
+                        {mov.quantity} {mov.unit}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-muted-foreground">{mov.reference}</td>
+                    </tr>
+                  ))}
+                  {state.stockMovements.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                        No stock movements yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="md:hidden divide-y divide-border">
+              {state.stockMovements.slice(0, 50).map((mov) => (
+                <div key={mov.id} className="p-3.5 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium break-words">
+                        {mov.itemName}{" "}
+                        <span className="font-mono text-xs text-muted-foreground">({mov.itemCode})</span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">{mov.date}</p>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${
+                        mov.direction === "Sale"
+                          ? "bg-rose-50 text-rose-800"
+                          : "bg-emerald-50 text-emerald-800"
+                      }`}
+                    >
+                      {mov.direction}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-muted-foreground break-words">{mov.reference}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">
                       {mov.direction === "Sale" ? "−" : "+"}
                       {mov.quantity} {mov.unit}
-                    </td>
-                    <td className="px-4 py-2.5 text-xs text-muted-foreground">{mov.reference}</td>
-                  </tr>
-                ))}
-                {state.stockMovements.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
-                      No stock movements yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {state.stockMovements.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  No stock movements yet.
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* ==================== 7. INVOICES (NO GST) ==================== */}
       {activeSection === "invoices" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
           <div className="border-b border-border px-4 py-3">
             <h2 className="text-base font-semibold">
               Saved Non-GST Invoices ({state.invoices.length})
             </h2>
           </div>
-          <table className="w-full min-w-[780px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Invoice Number</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3">Customer Details</th>
-                <th className="px-4 py-3">Payment Mode</th>
-                <th className="px-4 py-3 text-right">Grand Total</th>
-                <th className="px-4 py-3 text-right">Balance Due</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {state.invoices.map((inv) => (
-                <tr key={inv.id}>
-                  <td className="px-4 py-3 font-mono text-xs font-bold">{inv.invoiceNumber}</td>
-                  <td className="px-4 py-3">{inv.date}</td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium">{inv.customerName}</p>
-                    <p className="text-xs text-muted-foreground">{inv.customerPhone || "—"}</p>
-                  </td>
-                  <td className="px-4 py-3">{inv.paymentMode}</td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                    {formatMoneyInr(inv.grandTotal)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
-                    {formatMoneyInr(inv.balanceDue)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <PrivateInvoiceStatusBadge status={inv.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex flex-wrap justify-end gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-label={`View invoice ${inv.invoiceNumber}`}
-                        onClick={() => setViewingInvoice(inv)}
-                        className="h-8 gap-1 px-2.5 text-xs cursor-pointer"
-                      >
-                        <Eye className="size-3.5" aria-hidden="true" />
-                        View Invoice
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Download PDF ${inv.invoiceNumber}`}
-                        onClick={() => void downloadPrivateInvoicePdf(inv)}
-                        className="h-8 gap-1 px-2.5 text-xs cursor-pointer"
-                      >
-                        <FileDown className="size-3.5" aria-hidden="true" />
-                        PDF
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Print invoice ${inv.invoiceNumber}`}
-                        onClick={() => printPrivateInvoice(inv)}
-                        className="h-8 gap-1 px-2.5 text-xs cursor-pointer"
-                      >
-                        <Printer className="size-3.5" aria-hidden="true" />
-                        Print
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {state.invoices.length === 0 && (
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                    No invoices generated yet. Complete a Sale to generate an invoice without GST.
-                  </td>
+                  <th className="px-4 py-3">Invoice Number</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Customer Details</th>
+                  <th className="px-4 py-3">Payment Mode</th>
+                  <th className="px-4 py-3 text-right">Grand Total</th>
+                  <th className="px-4 py-3 text-right">Balance Due</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {state.invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="px-4 py-3 font-mono text-xs font-bold">{inv.invoiceNumber}</td>
+                    <td className="px-4 py-3">{inv.date}</td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium">{inv.customerName}</p>
+                      <p className="text-xs text-muted-foreground">{inv.customerPhone || "—"}</p>
+                    </td>
+                    <td className="px-4 py-3">{inv.paymentMode}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                      {formatMoneyInr(inv.grandTotal)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
+                      {formatMoneyInr(inv.balanceDue)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <PrivateInvoiceStatusBadge status={inv.status} />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={`View invoice ${inv.invoiceNumber}`}
+                          onClick={() => setViewingInvoice(inv)}
+                          className="h-8 gap-1 px-2.5 text-xs cursor-pointer"
+                        >
+                          <Eye className="size-3.5" aria-hidden="true" />
+                          View Invoice
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Download PDF ${inv.invoiceNumber}`}
+                          onClick={() => void downloadPrivateInvoicePdf(inv)}
+                          className="h-8 gap-1 px-2.5 text-xs cursor-pointer"
+                        >
+                          <FileDown className="size-3.5" aria-hidden="true" />
+                          PDF
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={`Print invoice ${inv.invoiceNumber}`}
+                          onClick={() => printPrivateInvoice(inv)}
+                          className="h-8 gap-1 px-2.5 text-xs cursor-pointer"
+                        >
+                          <Printer className="size-3.5" aria-hidden="true" />
+                          Print
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {state.invoices.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      No invoices generated yet. Complete a Sale to generate an invoice without GST.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="md:hidden divide-y divide-border">
+            {state.invoices.map((inv) => (
+              <div key={inv.id} className="p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-xs font-bold text-muted-foreground">
+                      {inv.invoiceNumber} · {inv.date}
+                    </p>
+                    <p className="text-sm font-semibold break-words">{inv.customerName}</p>
+                    <p className="text-xs text-muted-foreground">{inv.customerPhone || "No phone"}</p>
+                  </div>
+                  <PrivateInvoiceStatusBadge status={inv.status} />
+                </div>
+                <div className="grid grid-cols-3 gap-2 rounded bg-muted/40 p-2 text-xs">
+                  <div>
+                    <p className="text-[10px] text-muted-foreground">Mode</p>
+                    <p className="font-medium">{inv.paymentMode}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-muted-foreground">Total</p>
+                    <p className="font-semibold tabular-nums">{formatMoneyInr(inv.grandTotal)}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] text-muted-foreground">Due</p>
+                    <p className="font-semibold text-rose-700 tabular-nums">{formatMoneyInr(inv.balanceDue)}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`View invoice ${inv.invoiceNumber}`}
+                    onClick={() => setViewingInvoice(inv)}
+                    className="h-9 gap-1 px-2.5 text-xs cursor-pointer"
+                  >
+                    <Eye className="size-3.5" aria-hidden="true" />
+                    View
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Download PDF ${inv.invoiceNumber}`}
+                    onClick={() => void downloadPrivateInvoicePdf(inv)}
+                    className="h-9 gap-1 px-2.5 text-xs cursor-pointer"
+                  >
+                    <FileDown className="size-3.5" aria-hidden="true" />
+                    PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Print invoice ${inv.invoiceNumber}`}
+                    onClick={() => printPrivateInvoice(inv)}
+                    className="h-9 gap-1 px-2.5 text-xs cursor-pointer"
+                  >
+                    <Printer className="size-3.5" aria-hidden="true" />
+                    Print
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {state.invoices.length === 0 && (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No invoices generated yet. Complete a Sale to generate an invoice without GST.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -3016,7 +3558,7 @@ export function PrivateCashInventoryModule() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="pvt-cash-amount" className="mb-1.5 block text-sm font-medium">
                   Amount (₹) *
@@ -3139,7 +3681,7 @@ export function PrivateCashInventoryModule() {
                 required
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="pvt-settle-amt" className="mb-1.5 block text-sm font-medium">
                   Amount (₹) *

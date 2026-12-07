@@ -351,10 +351,7 @@ export function ReportsModule({
       {/* Header */}
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-5 lg:flex-row lg:items-end">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">
-            Workspace / Analytics / Report
-          </p>
-          <h1 className="mt-1.5 text-3xl font-semibold leading-tight text-foreground">Report</h1>
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">Report</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onRefresh && (
@@ -425,7 +422,7 @@ export function ReportsModule({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {activeTab !== "inventory" && (
                 <>
                   <Input
@@ -433,14 +430,14 @@ export function ReportsModule({
                     aria-label="Report from date"
                     value={fromDate}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="h-9 w-36 bg-background text-xs font-mono"
+                    className="h-9 flex-1 min-w-[130px] sm:flex-none sm:w-36 bg-background text-xs font-mono"
                   />
                   <Input
                     type="date"
                     aria-label="Report to date"
                     value={toDate}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="h-9 w-36 bg-background text-xs font-mono"
+                    className="h-9 flex-1 min-w-[130px] sm:flex-none sm:w-36 bg-background text-xs font-mono"
                   />
                 </>
               )}
@@ -521,7 +518,7 @@ export function ReportsModule({
             aria-label="Cross-module snapshot matrix"
             className="rounded-xl border border-border bg-card overflow-hidden"
           >
-            <div className="border-b border-border px-4 py-3 flex items-center justify-between">
+            <div className="border-b border-border px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-foreground">
                 Cross-Module Operational Summary
               </h2>
@@ -530,7 +527,7 @@ export function ReportsModule({
                 vendors · {executiveSummary.activeCustomersCount} customers
               </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                   <tr>
@@ -674,6 +671,130 @@ export function ReportsModule({
                 </tbody>
               </table>
             </div>
+            <div className="md:hidden divide-y divide-border">
+              <div className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Master Data &amp; Catalog</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab("inventory")}
+                    className="h-7 px-2 text-xs text-primary cursor-pointer"
+                  >
+                    View Valuation
+                  </Button>
+                </div>
+                <p className="font-mono text-muted-foreground">
+                  {executiveSummary.activeItemsCount} active items ·{" "}
+                  {executiveSummary.activeVendorsCount + executiveSummary.activeCustomersCount}{" "}
+                  parties · {executiveSummary.totalMovements} stock logs
+                </p>
+              </div>
+              <div className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Warehouse Inventory</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab("inventory")}
+                    className="h-7 px-2 text-xs text-primary cursor-pointer"
+                  >
+                    Open Report
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between font-mono">
+                  <span className="text-muted-foreground">
+                    {executiveSummary.totalInventoryUnits.toLocaleString("en-IN")} units
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {formatInr(executiveSummary.totalInventoryValue)}
+                  </span>
+                </div>
+                <p className="font-mono text-amber-700">
+                  {executiveSummary.lowStockCount} low / {executiveSummary.outOfStockCount} out
+                </p>
+              </div>
+              <div className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Procurement (PO &amp; GRN)</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab("procurement")}
+                    className="h-7 px-2 text-xs text-primary cursor-pointer"
+                  >
+                    Open Report
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between font-mono">
+                  <span className="text-muted-foreground">
+                    {executiveSummary.totalPIs} POs · {executiveSummary.totalGRNs} GRNs
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {formatInr(executiveSummary.paymentMetrics.totalVendorBilled)} billed
+                  </span>
+                </div>
+                <p className="font-mono text-amber-700">{executiveSummary.openPIs} open POs</p>
+              </div>
+              <div className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Sales Orders &amp; Invoices</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab("sales")}
+                    className="h-7 px-2 text-xs text-primary cursor-pointer"
+                  >
+                    Open Report
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between font-mono">
+                  <span className="text-muted-foreground">
+                    {executiveSummary.totalSaleOrders} orders ·{" "}
+                    {executiveSummary.dispatchedSaleOrders} dispatched
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    {formatInr(executiveSummary.paymentMetrics.totalSalesBilled)}
+                  </span>
+                </div>
+                <p className="font-mono text-blue-700">
+                  {formatInr(executiveSummary.paymentMetrics.totalSalesReceivable)} due
+                </p>
+              </div>
+              <div className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">
+                    Payments (Receivable &amp; Payable)
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab("payments")}
+                    className="h-7 px-2 text-xs text-primary cursor-pointer"
+                  >
+                    Open Report
+                  </Button>
+                </div>
+                <p className="font-mono text-muted-foreground">
+                  {executiveSummary.paymentMetrics.combinedCount} payment records
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                  <span className="font-semibold text-emerald-700">
+                    In {formatInr(executiveSummary.paymentMetrics.totalSalesReceived)} / Out{" "}
+                    {formatInr(executiveSummary.paymentMetrics.totalVendorPaid)}
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    Net {executiveSummary.paymentMetrics.netCashflow >= 0 ? "+" : ""}
+                    {formatInr(executiveSummary.paymentMetrics.netCashflow)}
+                  </span>
+                </div>
+              </div>
+            </div>
           </section>
         </div>
       )}
@@ -685,54 +806,97 @@ export function ReportsModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {procurementRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">PO Number</th>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Vendor</th>
-                    <th className="py-2.5 px-3 text-right">Ordered</th>
-                    <th className="py-2.5 px-3 text-right">Received</th>
-                    <th className="py-2.5 px-3 text-right">Pending</th>
-                    <th className="py-2.5 px-3 text-right">Fulfilled</th>
-                    <th className="py-2.5 px-3">Linked GRNs</th>
-                    <th className="py-2.5 pl-3 pr-4">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {procurementRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-muted/20">
-                      <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
-                        {row.poNumber}
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.dateIso}
-                      </td>
-                      <td className="py-3 px-3 font-medium text-foreground">{row.supplierName}</td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {row.orderedUnits}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700 font-semibold">
-                        {row.receivedUnits}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-amber-700">
-                        {row.pendingUnits}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold">
-                        {row.fulfillmentPct}%
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.linkedGrns.length > 0 ? row.linkedGrns.join(", ") : "—"}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-xs font-medium text-foreground whitespace-nowrap">
-                        {getProcurementStatusLabel(row.status)}
-                      </td>
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-4 pr-3">PO Number</th>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Vendor</th>
+                      <th className="py-2.5 px-3 text-right">Ordered</th>
+                      <th className="py-2.5 px-3 text-right">Received</th>
+                      <th className="py-2.5 px-3 text-right">Pending</th>
+                      <th className="py-2.5 px-3 text-right">Fulfilled</th>
+                      <th className="py-2.5 px-3">Linked GRNs</th>
+                      <th className="py-2.5 pl-3 pr-4">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {procurementRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="py-3 pl-4 pr-3 font-mono font-bold text-foreground whitespace-nowrap">
+                          {row.poNumber}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.dateIso}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-foreground">{row.supplierName}</td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          {row.orderedUnits}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700 font-semibold">
+                          {row.receivedUnits}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-amber-700">
+                          {row.pendingUnits}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold">
+                          {row.fulfillmentPct}%
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.linkedGrns.length > 0 ? row.linkedGrns.join(", ") : "—"}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-xs font-medium text-foreground whitespace-nowrap">
+                          {getProcurementStatusLabel(row.status)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="md:hidden divide-y divide-border">
+                {procurementRows.map((row) => (
+                  <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-foreground">{row.poNumber}</p>
+                        <p className="font-medium text-foreground break-words">
+                          {row.supplierName}
+                        </p>
+                        <p className="font-mono text-[11px] text-muted-foreground">{row.dateIso}</p>
+                      </div>
+                      <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-semibold text-foreground shrink-0">
+                        {getProcurementStatusLabel(row.status)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Ord</span>
+                        <span className="font-semibold text-foreground">{row.orderedUnits}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Recv</span>
+                        <span className="font-semibold text-emerald-700">{row.receivedUnits}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Pend</span>
+                        <span className="font-semibold text-amber-700">{row.pendingUnits}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-muted-foreground block text-[10px]">Fulfilled</span>
+                        <span className="font-bold text-foreground">{row.fulfillmentPct}%</span>
+                      </div>
+                    </div>
+                    {row.linkedGrns.length > 0 && (
+                      <p className="font-mono text-[11px] text-muted-foreground break-words">
+                        GRNs: {row.linkedGrns.join(", ")}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-2">
               <ClipboardCheck
@@ -757,68 +921,110 @@ export function ReportsModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {salesRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">SO / Invoice</th>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Customer / Party</th>
-                    <th className="py-2.5 px-3">Source</th>
-                    <th className="py-2.5 px-3 text-right">Units</th>
-                    <th className="py-2.5 px-3 text-right">GST</th>
-                    <th className="py-2.5 px-3 text-right">Invoice Total</th>
-                    <th className="py-2.5 px-3 text-right">Received</th>
-                    <th className="py-2.5 px-3 text-right">Balance</th>
-                    <th className="py-2.5 pl-3 pr-4 text-center">Order / Pay</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {salesRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-muted/20">
-                      <td className="py-3 pl-4 pr-3 whitespace-nowrap">
-                        <p className="font-mono font-bold text-foreground">{row.soNumber}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">
-                          {row.invoiceNumber}
-                        </p>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.dateIso}
-                      </td>
-                      <td className="py-3 px-3 font-medium text-foreground">{row.partyName}</td>
-                      <td className="py-3 px-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {row.backingSource}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {row.totalUnits}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-foreground">{row.taxPercent}%</span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {formatInr(row.taxAmount)}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
-                        {formatInr(row.invoiceTotal)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-emerald-700">
-                        {formatInr(row.receivedAmount)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-blue-700">
-                        {formatInr(row.balanceDue)}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-center text-xs whitespace-nowrap">
-                        <span className="font-medium text-foreground">{row.orderStatus}</span>
-                        <span className="text-muted-foreground"> · </span>
-                        <span className="font-semibold text-muted-foreground">
-                          {row.paymentStatus}
-                        </span>
-                      </td>
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-4 pr-3">SO / Invoice</th>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Customer / Party</th>
+                      <th className="py-2.5 px-3">Source</th>
+                      <th className="py-2.5 px-3 text-right">Units</th>
+                      <th className="py-2.5 px-3 text-right">GST</th>
+                      <th className="py-2.5 px-3 text-right">Invoice Total</th>
+                      <th className="py-2.5 px-3 text-right">Received</th>
+                      <th className="py-2.5 px-3 text-right">Balance</th>
+                      <th className="py-2.5 pl-3 pr-4 text-center">Order / Pay</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {salesRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="py-3 pl-4 pr-3 whitespace-nowrap">
+                          <p className="font-mono font-bold text-foreground">{row.soNumber}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {row.invoiceNumber}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.dateIso}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-foreground">{row.partyName}</td>
+                        <td className="py-3 px-3 text-xs text-muted-foreground whitespace-nowrap">
+                          {row.backingSource}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          {row.totalUnits}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatInr(row.taxAmount)}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
+                          {formatInr(row.invoiceTotal)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-emerald-700">
+                          {formatInr(row.receivedAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-blue-700">
+                          {formatInr(row.balanceDue)}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-center text-xs whitespace-nowrap">
+                          <span className="font-medium text-foreground">{row.orderStatus}</span>
+                          <span className="text-muted-foreground"> · </span>
+                          <span className="font-semibold text-muted-foreground">
+                            {row.paymentStatus}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="md:hidden divide-y divide-border">
+                {salesRows.map((row) => (
+                  <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-foreground">
+                          {row.soNumber} · {row.invoiceNumber}
+                        </p>
+                        <p className="font-medium text-foreground break-words">{row.partyName}</p>
+                        <p className="text-[11px] text-muted-foreground font-mono">
+                          {row.dateIso} · {row.backingSource} · {row.totalUnits} units
+                        </p>
+                      </div>
+                      <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-semibold text-foreground shrink-0">
+                        {row.orderStatus} · {row.paymentStatus}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">
+                          Total ({row.taxPercent}% GST)
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          {formatInr(row.invoiceTotal)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Received</span>
+                        <span className="font-semibold text-emerald-700">
+                          {formatInr(row.receivedAmount)}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-muted-foreground block text-[10px]">Balance</span>
+                        <span className="font-bold text-blue-700">{formatInr(row.balanceDue)}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-2">
               <Receipt aria-hidden="true" className="mx-auto size-10 text-muted-foreground/60" />
@@ -838,74 +1044,126 @@ export function ReportsModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {inventoryRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">Code</th>
-                    <th className="py-2.5 px-3">Item Name</th>
-                    <th className="py-2.5 px-3">Location</th>
-                    <th className="py-2.5 px-3 text-right">On Hand</th>
-                    <th className="py-2.5 px-3 text-right">Reorder At</th>
-                    <th className="py-2.5 px-3 text-center">Health</th>
-                    <th className="py-2.5 px-3 text-right">Unit Rate</th>
-                    <th className="py-2.5 pl-3 pr-4 text-right">Stock Value</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {inventoryRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-muted/20">
-                      <td className="py-2.5 pl-4 pr-3 font-mono font-semibold text-foreground whitespace-nowrap">
-                        {row.code}
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-4 pr-3">Code</th>
+                      <th className="py-2.5 px-3">Item Name</th>
+                      <th className="py-2.5 px-3">Location</th>
+                      <th className="py-2.5 px-3 text-right">On Hand</th>
+                      <th className="py-2.5 px-3 text-right">Reorder At</th>
+                      <th className="py-2.5 px-3 text-center">Health</th>
+                      <th className="py-2.5 px-3 text-right">Unit Rate</th>
+                      <th className="py-2.5 pl-3 pr-4 text-right">Stock Value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {inventoryRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="py-2.5 pl-4 pr-3 font-mono font-semibold text-foreground whitespace-nowrap">
+                          {row.code}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-foreground">{row.name}</td>
+                        <td className="py-2.5 px-3 text-xs text-muted-foreground whitespace-nowrap">
+                          {row.location}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                          {row.onHand.toLocaleString("en-IN")} {row.uom}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                          {row.reorderAt}
+                        </td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                              row.stockHealth === "Healthy"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                : row.stockHealth === "Low Stock"
+                                  ? "border-amber-300 bg-amber-50 text-amber-800"
+                                  : "border-red-200 bg-red-50 text-red-700"
+                            }`}
+                          >
+                            {row.stockHealth}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatInr(row.unitRate)}
+                        </td>
+                        <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
+                          {formatInr(row.stockValue)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t border-border bg-muted/30 font-semibold text-xs sm:text-sm">
+                    <tr>
+                      <td colSpan={3} className="py-3 pl-4 pr-3 text-foreground">
+                        Total ({inventoryRows.length} items)
                       </td>
-                      <td className="py-2.5 px-3 font-medium text-foreground">{row.name}</td>
-                      <td className="py-2.5 px-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {row.location}
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-foreground">
+                        {inventoryTotalUnits.toLocaleString("en-IN")} units
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
-                        {row.onHand.toLocaleString("en-IN")} {row.uom}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-muted-foreground">
-                        {row.reorderAt}
-                      </td>
-                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                            row.stockHealth === "Healthy"
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                              : row.stockHealth === "Low Stock"
-                                ? "border-amber-300 bg-amber-50 text-amber-800"
-                                : "border-red-200 bg-red-50 text-red-700"
-                          }`}
-                        >
-                          {row.stockHealth}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatInr(row.unitRate)}
-                      </td>
-                      <td className="py-2.5 pl-3 pr-4 text-right font-mono font-semibold tabular-nums text-foreground whitespace-nowrap">
-                        {formatInr(row.stockValue)}
+                      <td colSpan={3} />
+                      <td className="py-3 pl-3 pr-4 text-right font-mono tabular-nums text-primary">
+                        {formatInr(inventoryTotalValue)}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot className="border-t border-border bg-muted/30 font-semibold text-xs sm:text-sm">
-                  <tr>
-                    <td colSpan={3} className="py-3 pl-4 pr-3 text-foreground">
-                      Total ({inventoryRows.length} items)
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-foreground">
-                      {inventoryTotalUnits.toLocaleString("en-IN")} units
-                    </td>
-                    <td colSpan={3} />
-                    <td className="py-3 pl-3 pr-4 text-right font-mono tabular-nums text-primary">
-                      {formatInr(inventoryTotalValue)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                  </tfoot>
+                </table>
+              </div>
+              <div className="md:hidden divide-y divide-border">
+                {inventoryRows.map((row) => (
+                  <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground break-words">{row.name}</p>
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          {row.code} · {row.location}
+                        </p>
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                          row.stockHealth === "Healthy"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : row.stockHealth === "Low Stock"
+                              ? "border-amber-300 bg-amber-50 text-amber-800"
+                              : "border-red-200 bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {row.stockHealth}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">On Hand</span>
+                        <span className="font-semibold text-foreground">
+                          {row.onHand.toLocaleString("en-IN")} {row.uom}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Rate</span>
+                        <span className="text-foreground">{formatInr(row.unitRate)}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-muted-foreground block text-[10px]">Value</span>
+                        <span className="font-bold text-foreground">
+                          {formatInr(row.stockValue)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <div className="bg-muted/30 p-3.5 flex items-center justify-between text-xs font-semibold">
+                  <span>
+                    Total ({inventoryRows.length} items · {inventoryTotalUnits.toLocaleString("en-IN")}{" "}
+                    units)
+                  </span>
+                  <span className="font-mono text-primary">{formatInr(inventoryTotalValue)}</span>
+                </div>
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-2">
               <Boxes aria-hidden="true" className="mx-auto size-10 text-muted-foreground/60" />
@@ -922,63 +1180,107 @@ export function ReportsModule({
           className="rounded-xl border border-border bg-card overflow-hidden"
         >
           {paymentsAgingRows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
-                  <tr>
-                    <th className="py-2.5 pl-4 pr-3">Date</th>
-                    <th className="py-2.5 px-3">Payment Type</th>
-                    <th className="py-2.5 px-3">Doc No</th>
-                    <th className="py-2.5 px-3">Party / Vendor</th>
-                    <th className="py-2.5 px-3">Source Ref</th>
-                    <th className="py-2.5 px-3 text-right">GST</th>
-                    <th className="py-2.5 px-3 text-right">Billed / Invoiced</th>
-                    <th className="py-2.5 px-3 text-right">Settled</th>
-                    <th className="py-2.5 px-3 text-right">Open Balance</th>
-                    <th className="py-2.5 pl-3 pr-4 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {paymentsAgingRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-muted/20">
-                      <td className="py-3 pl-4 pr-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.dateIso}
-                      </td>
-                      <td className="py-3 px-3 text-xs font-medium text-foreground whitespace-nowrap">
-                        {row.category}
-                      </td>
-                      <td className="py-3 px-3 font-mono font-bold text-foreground whitespace-nowrap">
-                        {row.docNumber}
-                      </td>
-                      <td className="py-3 px-3 font-medium text-foreground">
-                        {row.counterpartyName}
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {row.sourceRef}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-foreground">{row.taxPercent}%</span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {formatInr(row.taxAmount)}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatInr(row.totalAmount)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700 font-semibold whitespace-nowrap">
-                        {formatInr(row.settledAmount)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
-                        {formatInr(row.balanceDue)}
-                      </td>
-                      <td className="py-3 pl-3 pr-4 text-center text-xs font-semibold whitespace-nowrap">
-                        {row.paymentStatus}
-                      </td>
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <tr>
+                      <th className="py-2.5 pl-4 pr-3">Date</th>
+                      <th className="py-2.5 px-3">Payment Type</th>
+                      <th className="py-2.5 px-3">Doc No</th>
+                      <th className="py-2.5 px-3">Party / Vendor</th>
+                      <th className="py-2.5 px-3">Source Ref</th>
+                      <th className="py-2.5 px-3 text-right">GST</th>
+                      <th className="py-2.5 px-3 text-right">Billed / Invoiced</th>
+                      <th className="py-2.5 px-3 text-right">Settled</th>
+                      <th className="py-2.5 px-3 text-right">Open Balance</th>
+                      <th className="py-2.5 pl-3 pr-4 text-center">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {paymentsAgingRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="py-3 pl-4 pr-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.dateIso}
+                        </td>
+                        <td className="py-3 px-3 text-xs font-medium text-foreground whitespace-nowrap">
+                          {row.category}
+                        </td>
+                        <td className="py-3 px-3 font-mono font-bold text-foreground whitespace-nowrap">
+                          {row.docNumber}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-foreground">
+                          {row.counterpartyName}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
+                          {row.sourceRef}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-foreground">{row.taxPercent}%</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatInr(row.taxAmount)}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatInr(row.totalAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700 font-semibold whitespace-nowrap">
+                          {formatInr(row.settledAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
+                          {formatInr(row.balanceDue)}
+                        </td>
+                        <td className="py-3 pl-3 pr-4 text-center text-xs font-semibold whitespace-nowrap">
+                          {row.paymentStatus}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="md:hidden divide-y divide-border">
+                {paymentsAgingRows.map((row) => (
+                  <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-mono font-bold text-foreground">{row.docNumber}</p>
+                        <p className="font-medium text-foreground break-words">
+                          {row.counterpartyName}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground font-mono">
+                          {row.dateIso} · {row.category} · {row.sourceRef}
+                        </p>
+                      </div>
+                      <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-semibold text-foreground shrink-0">
+                        {row.paymentStatus}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">
+                          Billed ({row.taxPercent}%)
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          {formatInr(row.totalAmount)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Settled</span>
+                        <span className="font-semibold text-emerald-700">
+                          {formatInr(row.settledAmount)}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-muted-foreground block text-[10px]">Open Bal</span>
+                        <span className="font-bold text-foreground">
+                          {formatInr(row.balanceDue)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="px-6 py-12 text-center space-y-2">
               <Layers aria-hidden="true" className="mx-auto size-10 text-muted-foreground/60" />

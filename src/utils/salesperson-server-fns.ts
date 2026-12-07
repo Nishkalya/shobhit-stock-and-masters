@@ -1,11 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import {
-  adminClaimSchema, adminLoginSchema, salespersonLoginSchema, tokenInputSchema,
-  createSalespersonSchema, updateSalespersonSchema, salespersonStatusSchema,
-  stockDashboardSchema, stockTransferSchema, invoiceSchema, paymentSchema,
-  validateServerInput,
-} from "./salesperson-schemas";
+import type {
+  InventorySnapshotItem,
+  SalespersonFormInput,
+  SalespersonStatus,
+  StockIssueFormInput,
+} from "./salesperson-types";
 
 function extractSalesAuthToken(fallbackToken?: string): string | null {
   try {
@@ -32,31 +32,29 @@ export const getSalespersonBootstrapStatusFn = createServerFn({ method: "GET" })
 );
 
 export const claimInitialAdminPasswordFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(adminClaimSchema, input))
+  .validator((input: { password: string; confirmPassword: string }) => input)
   .handler(async ({ data }) => {
     const mod = await import("./salesperson-auth.server");
     return mod.claimInitialAdminPasswordServer(data);
   });
 
 export const loginSalespersonAdminFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(adminLoginSchema, input))
+  .validator((input: { password: string }) => input)
   .handler(async ({ data }) => {
     const mod = await import("./salesperson-auth.server");
     return mod.loginAdminServer(data);
   });
 
 export const loginSalespersonAccountFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(salespersonLoginSchema, input))
+  .validator((input: { loginId: string; password: string }) => input)
   .handler(async ({ data }) => {
     const mod = await import("./salesperson-auth.server");
     return mod.loginSalespersonServer(data);
   });
 
 export const recheckSalespersonCloudTablesFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(tokenInputSchema, input))
+  .validator((input: { token?: string }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const mod = await import("./salesperson-auth.server");
     const stockMod = await import("./salesperson-stock.server");
     const token = extractSalesAuthToken(data.token);
@@ -70,28 +68,22 @@ export const recheckSalespersonCloudTablesFn = createServerFn({ method: "POST" }
   });
 
 export const listSalespersonsAdminFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(tokenInputSchema, input))
+  .validator((input: { token?: string }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const mod = await import("./salesperson-auth.server");
     return mod.listSalespersonsAdminServer(extractSalesAuthToken(data.token));
   });
 
 export const createSalespersonAdminFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(createSalespersonSchema, input))
+  .validator((input: { token?: string; record: SalespersonFormInput }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const mod = await import("./salesperson-auth.server");
     return mod.createSalespersonAdminServer(extractSalesAuthToken(data.token), data.record);
   });
 
 export const updateSalespersonAdminFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(updateSalespersonSchema, input))
+  .validator((input: { token?: string; id: string; record: SalespersonFormInput }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const mod = await import("./salesperson-auth.server");
     return mod.updateSalespersonAdminServer(
       extractSalesAuthToken(data.token),
@@ -101,10 +93,8 @@ export const updateSalespersonAdminFn = createServerFn({ method: "POST" })
   });
 
 export const toggleSalespersonStatusAdminFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(salespersonStatusSchema, input))
+  .validator((input: { token?: string; id: string; status: SalespersonStatus }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const mod = await import("./salesperson-auth.server");
     return mod.toggleSalespersonStatusAdminServer(
       extractSalesAuthToken(data.token),
@@ -114,10 +104,8 @@ export const toggleSalespersonStatusAdminFn = createServerFn({ method: "POST" })
   });
 
 export const getAdminStockDashboardFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(stockDashboardSchema, input))
+  .validator((input: { token?: string; clientInventory?: InventorySnapshotItem[] }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const stockMod = await import("./salesperson-stock.server");
     return stockMod.getAdminStockDashboardServer(
       extractSalesAuthToken(data.token),
@@ -126,10 +114,14 @@ export const getAdminStockDashboardFn = createServerFn({ method: "POST" })
   });
 
 export const createStockIssueAdminFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(stockTransferSchema, input))
+  .validator(
+    (input: {
+      token?: string;
+      issue: StockIssueFormInput;
+      clientInventory?: InventorySnapshotItem[];
+    }) => input,
+  )
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const stockMod = await import("./salesperson-stock.server");
     return stockMod.createStockIssueAdminServer(
       extractSalesAuthToken(data.token),
@@ -139,10 +131,14 @@ export const createStockIssueAdminFn = createServerFn({ method: "POST" })
   });
 
 export const createStockReturnFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(stockTransferSchema, input))
+  .validator(
+    (input: {
+      token?: string;
+      issue: StockIssueFormInput;
+      clientInventory?: InventorySnapshotItem[];
+    }) => input,
+  )
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), undefined);
     const stockMod = await import("./salesperson-stock.server");
     return stockMod.createStockReturnServer(
       extractSalesAuthToken(data.token),
@@ -152,10 +148,8 @@ export const createStockReturnFn = createServerFn({ method: "POST" })
   });
 
 export const getSalespersonPortalDataFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(tokenInputSchema, input))
+  .validator((input: { token?: string }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "salesperson");
     const mod = await import("./salesperson-auth.server");
     const stockMod = await import("./salesperson-stock.server");
     const invoiceMod = await import("./salesperson-invoices.server");
@@ -179,35 +173,33 @@ export const getSalespersonPortalDataFn = createServerFn({ method: "POST" })
   });
 
 export const getAdminInvoicesDashboardFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(tokenInputSchema, input))
+  .validator((input: { token?: string }) => input)
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "admin");
     const invoiceMod = await import("./salesperson-invoices.server");
     const token = extractSalesAuthToken(data.token);
     return invoiceMod.getSalespersonInvoicesAndPaymentsServer(token ?? "");
   });
 
 export const createSalespersonInvoiceFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(invoiceSchema, input))
+  .validator(
+    (input: { token?: string; invoice: import("./salesperson-types").InvoiceFormInput }) => input,
+  )
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), "salesperson");
     const invoiceMod = await import("./salesperson-invoices.server");
     return invoiceMod.createSalespersonInvoiceServer(
-      extractSalesAuthToken(data.token) ?? "",
+      extractSalesAuthToken(data.token),
       data.invoice,
     );
   });
 
 export const createSalespersonPaymentFn = createServerFn({ method: "POST" })
-  .inputValidator((input: unknown) => validateServerInput(paymentSchema, input))
+  .validator(
+    (input: { token?: string; payment: import("./salesperson-types").PaymentFormInput }) => input,
+  )
   .handler(async ({ data }) => {
-    const auth = await import("./salesperson-auth.server");
-    await auth.authorizeSession(extractSalesAuthToken(data.token), undefined);
     const invoiceMod = await import("./salesperson-invoices.server");
     return invoiceMod.createSalespersonPaymentServer(
-      extractSalesAuthToken(data.token) ?? "",
+      extractSalesAuthToken(data.token),
       data.payment,
     );
   });

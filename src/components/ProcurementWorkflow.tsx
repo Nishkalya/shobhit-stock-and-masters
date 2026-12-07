@@ -13,7 +13,9 @@ import {
   History,
   Lock,
   LockOpen,
+  MessageCircle,
   Pencil,
+  Phone,
   Plus,
   Printer,
   RotateCcw,
@@ -92,6 +94,7 @@ export type SupplierMasterOption = {
   id: string;
   code: string;
   name: string;
+  phone?: string | undefined;
 };
 
 export type ItemMasterOption = {
@@ -183,6 +186,53 @@ function formatInr(amount: number): string {
 function formatPdfRs(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   return `Rs. ${safe.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function normalizeWhatsAppDigits(rawPhone: string | undefined): string {
+  const digits = (rawPhone ?? "").replace(/\D/g, "");
+  if (digits.length < 10) return "";
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  return digits;
+}
+
+function buildWhatsAppPoUrl(order: PurchaseOrder, rawPhone: string): string {
+  const digits = normalizeWhatsAppDigits(rawPhone);
+  const totals = calculatePurchaseOrderTotals(order.items);
+  const itemLines = order.items
+    .slice(0, 12)
+    .map((item, idx) => {
+      const qty = item.indentQty ?? item.expectedQty;
+      const uom = item.uom ? ` ${item.uom}` : "";
+      const ratePart =
+        item.rate !== undefined && Number.isFinite(item.rate) ? ` @ ${formatInr(item.rate)}` : "";
+      return `${idx + 1}. ${item.itemName} - ${qty}${uom}${ratePart}`;
+    })
+    .join("\n");
+  const extraCount = order.items.length > 12 ? `\n...and ${order.items.length - 12} more items` : "";
+  const message = [
+    `Hello ${order.supplierName},`,
+    `Please find Purchase Order *${order.poNumber}* (${order.date}) from *SHOBHIT SALES AGENCIES*.`,
+    "",
+    itemLines + extraCount,
+    "",
+    totals.grandTotal > 0 ? `*Grand Total:* ${formatInr(totals.grandTotal)}` : "",
+    "Please find the downloaded PO PDF attached.",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+function openExternalUrlViaAnchor(url: string) {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
 }
 
 function generatePurchaseRequestPdf(order: PurchaseOrder) {
@@ -455,8 +505,8 @@ function PurchaseOrderFormatDialog({
                 </div>
               </div>
 
-              {/* PO Line Items Table */}
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
+              {/* PO Line Items Table (Desktop / Tablet) */}
+              <div className="hidden sm:block overflow-x-auto rounded-lg border border-slate-200">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 bg-slate-100 text-[11px] font-semibold text-slate-600">
                     <tr>
@@ -515,6 +565,40 @@ function PurchaseOrderFormatDialog({
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              {/* PO Line Items Cards (Mobile) */}
+              <div className="sm:hidden divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                {order.items.map((item, idx) => {
+                  const qty = item.indentQty ?? item.expectedQty ?? 0;
+                  const calc = calculatePurchaseLineAmounts({
+                    qty,
+                    rate: item.rate ?? 0,
+                    gstPercent: item.gstPercent ?? 0,
+                  });
+                  return (
+                    <div key={item.id} className="p-3 space-y-1.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 break-words">
+                            {idx + 1}. {item.itemName}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-500">
+                            {item.code}
+                            {item.indentSize && item.indentSize !== "—" ? ` · Size: ${item.indentSize}` : ""}
+                          </p>
+                        </div>
+                        <span className="font-mono font-bold text-slate-900 shrink-0 tabular-nums">
+                          {formatInr(calc.lineTotal)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 font-mono pt-1 border-t border-slate-100">
+                        <span>Qty: {calc.qty} {item.uom || ""}</span>
+                        <span>Rate: {calc.rate > 0 ? formatInr(calc.rate) : "—"} · GST {calc.gstPercent}%</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               {/* PO Totals & Terms */}
@@ -611,6 +695,8 @@ function PurchaseOrderFormatDialog({
   );
 }
 
+const PO_WIP_DRAFT_STORAGE_KEY = "ssa_po_wip_draft_v1";
+
 type IndentDraftRow = {
   id: string;
   masterId: string;
@@ -623,6 +709,12 @@ type IndentDraftRow = {
   indentQty: string;
 };
 
+type StoredPoWipDraft = {
+  supplierName: string;
+  date: string;
+  rows: IndentDraftRow[];
+};
+
 export function ProcurementWorkflow({
   purchaseOrders,
   goodsReceipts,
@@ -633,6 +725,8 @@ export function ProcurementWorkflow({
   isSaving,
   onCreateIndent,
   onUpdateIndent,
+  onQuickCreateItemMaster,
+  onSaveVendorPhone,
   onApproveOrder,
   onReopenOrder,
   onSendToVendor,
@@ -652,7 +746,7 @@ export function ProcurementWorkflow({
     supplierName: string;
     date: string;
     items: POItem[];
-  }) => Promise<boolean>;
+  }) => Promise<PurchaseOrder | boolean | null>;
   onUpdateIndent: (
     orderId: string,
     payload: {
@@ -660,7 +754,18 @@ export function ProcurementWorkflow({
       date: string;
       items: POItem[];
     },
-  ) => Promise<boolean>;
+  ) => Promise<PurchaseOrder | boolean | null>;
+  onQuickCreateItemMaster?: (payload: {
+    code: string;
+    name: string;
+    size?: string | undefined;
+    uom?: string | undefined;
+  }) => Promise<ItemMasterOption | null>;
+  onSaveVendorPhone?: (payload: {
+    vendorId?: string | undefined;
+    supplierName: string;
+    phone: string;
+  }) => Promise<string | null>;
   onApproveOrder: (orderId: string) => Promise<boolean>;
   onReopenOrder: (orderId: string, authorizedByRole: boolean) => Promise<boolean>;
   onSendToVendor: (orderId: string) => Promise<boolean>;
@@ -675,6 +780,11 @@ export function ProcurementWorkflow({
   const [reopenTargetOrder, setReopenTargetOrder] = useState<PurchaseOrder | null>(null);
   const [reopenRoleConfirmed, setReopenRoleConfirmed] = useState(false);
 
+  // Vendor WhatsApp prompt when Party Master has no phone saved yet
+  const [whatsappPromptOrder, setWhatsappPromptOrder] = useState<PurchaseOrder | null>(null);
+  const [whatsappPhoneInput, setWhatsappPhoneInput] = useState("");
+  const [isSavingVendorPhone, setIsSavingVendorPhone] = useState(false);
+
   function toggleOrderExpanded(orderId: string) {
     setExpandedOrderIds((prev) => {
       const next = new Set(prev);
@@ -687,7 +797,7 @@ export function ProcurementWorkflow({
     });
   }
 
-  // Full-page Create / Edit Indent view
+  // Full-page Create / Edit Purchase Order view
   const [indentPageOpen, setIndentPageOpen] = useState(false);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [indentNumber, setIndentNumber] = useState("");
@@ -698,10 +808,31 @@ export function ProcurementWorkflow({
   const [vendorSearch, setVendorSearch] = useState("");
   const [itemPickerOpen, setItemPickerOpen] = useState(false);
   const [itemPickerSearch, setItemPickerSearch] = useState("");
+  const [highlightedSearchIdx, setHighlightedSearchIdx] = useState(0);
   const [openRateHistoryRowId, setOpenRateHistoryRowId] = useState<string | null>(null);
   const [openRowItemPopoverId, setOpenRowItemPopoverId] = useState<string | null>(null);
   const [rowItemSearch, setRowItemSearch] = useState("");
   const [poPreviewOrder, setPoPreviewOrder] = useState<PurchaseOrder | null>(null);
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState(false);
+  const [validationErrors, setValidationErrors] = useState<{
+    supplier?: string | undefined;
+    items?: string | undefined;
+  }>({});
+
+  // Quick Add New Item Dialog (with permission option for Item Master)
+  const [newItemDialogOpen, setNewItemDialogOpen] = useState(false);
+  const [newItemName, setNewItemName] = useState("");
+  const [newItemCode, setNewItemCode] = useState("");
+  const [newItemSize, setNewItemSize] = useState("");
+  const [newItemUom, setNewItemUom] = useState("");
+  const [newItemRate, setNewItemRate] = useState("");
+  const [newItemGst, setNewItemGst] = useState("0");
+  const [newItemSaveToMaster, setNewItemSaveToMaster] = useState(true);
+  const [isCreatingMasterItem, setIsCreatingMasterItem] = useState(false);
+
+  const itemSearchInputRef = useRef<HTMLInputElement>(null);
+  const rowQtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const rowRateInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const counts = useMemo(() => {
     let created = 0;
@@ -810,71 +941,191 @@ export function ProcurementWorkflow({
     return names;
   }, [uomOptions, itemOptions]);
 
+  function focusRowInputAfterAdd(rowId: string, hasRate: boolean) {
+    window.requestAnimationFrame(() => {
+      const target = hasRate ? rowQtyInputRefs.current[rowId] : rowRateInputRefs.current[rowId];
+      if (target) {
+        target.focus();
+        target.select();
+      }
+    });
+  }
+
+  function resolveMasterItemDefaults(item: ItemMasterOption): {
+    rate: string;
+    gstPercent: string;
+    uom: string;
+  } {
+    const rateHistory = getItemPurchaseRateHistory(
+      { code: item.code, itemName: item.name },
+      purchaseOrders,
+      itemOptions,
+      { excludeOrderId: editingOrderId, limit: 5 },
+    );
+    const latestRateEntry = rateHistory.entries[0];
+    const resolvedRateNum =
+      latestRateEntry?.rate !== undefined && Number.isFinite(latestRateEntry.rate)
+        ? latestRateEntry.rate
+        : item.rate !== undefined && Number.isFinite(item.rate)
+          ? item.rate
+          : undefined;
+
+    let resolvedGst = 0;
+    const targetCode = (item.code ?? "").trim().toLowerCase();
+    const targetName = item.name.trim().toLowerCase();
+    const latestOrderId = latestRateEntry?.orderId;
+    const latestOrder = latestOrderId
+      ? purchaseOrders.find((o) => o.id === latestOrderId)
+      : undefined;
+    const searchOrderPool = latestOrder ? [latestOrder, ...purchaseOrders] : purchaseOrders;
+    for (const po of searchOrderPool) {
+      if (editingOrderId && po.id === editingOrderId) continue;
+      const matchedLine = po.items.find((poIt) => {
+        const c = (poIt.code ?? "").trim().toLowerCase();
+        if (targetCode && c) return c === targetCode;
+        return poIt.itemName.trim().toLowerCase() === targetName;
+      });
+      if (matchedLine?.gstPercent !== undefined && Number.isFinite(matchedLine.gstPercent)) {
+        resolvedGst = normalizeGstPercent(matchedLine.gstPercent);
+        break;
+      }
+    }
+
+    return {
+      rate: resolvedRateNum !== undefined ? String(resolvedRateNum) : "",
+      gstPercent: String(resolvedGst),
+      uom: item.uom || latestRateEntry?.uom || "",
+    };
+  }
+
   function addMasterItemToIndent(item: ItemMasterOption) {
     const existingRow = indentRows.find(
       (r) => r.masterId === item.id || (item.code && r.code === item.code),
     );
+    setValidationErrors((prev) => (prev.items ? { ...prev, items: undefined } : prev));
     if (existingRow) {
       const nextQty = Math.max(1, (Number(existingRow.indentQty) || 0) + 1);
       setIndentRows((rows) =>
         rows.map((r) => (r.id === existingRow.id ? { ...r, indentQty: String(nextQty) } : r)),
       );
-      toast.success(`Increased ${item.name} quantity to ${nextQty}.`);
+      focusRowInputAfterAdd(existingRow.id, Boolean(existingRow.rate.trim()));
     } else {
+      const defaults = resolveMasterItemDefaults(item);
+      const newRowId = globalThis.crypto.randomUUID();
       setIndentRows((rows) => [
         ...rows,
         {
-          id: globalThis.crypto.randomUUID(),
+          id: newRowId,
           masterId: item.id,
           itemName: item.name,
           code: item.code,
           indentSize: item.size || "—",
-          rate: item.rate !== undefined && Number.isFinite(item.rate) ? String(item.rate) : "",
-          gstPercent: "0",
-          uom: item.uom || "",
+          rate: defaults.rate,
+          gstPercent: defaults.gstPercent,
+          uom: defaults.uom,
           indentQty: "1",
         },
       ]);
-      toast.success(`Added ${item.name} to request.`);
+      focusRowInputAfterAdd(newRowId, Boolean(defaults.rate));
     }
     setItemPickerSearch("");
     setItemPickerOpen(false);
+    setHighlightedSearchIdx(0);
   }
 
-  function addCustomItemByName(name: string) {
-    const cleanName = name.trim();
-    if (!cleanName) return;
-    const existingRow = indentRows.find(
-      (r) => r.itemName.toLowerCase() === cleanName.toLowerCase(),
-    );
-    if (existingRow) {
-      const nextQty = Math.max(1, (Number(existingRow.indentQty) || 0) + 1);
-      setIndentRows((rows) =>
-        rows.map((r) => (r.id === existingRow.id ? { ...r, indentQty: String(nextQty) } : r)),
-      );
-      toast.success(`Increased ${cleanName} quantity to ${nextQty}.`);
-    } else {
-      setIndentRows((rows) => [
-        ...rows,
-        {
-          id: globalThis.crypto.randomUUID(),
-          masterId: "",
-          itemName: cleanName,
-          code: `ITM-${Math.floor(100 + Math.random() * 900)}`,
-          indentSize: "—",
-          rate: "",
-          gstPercent: "0",
-          uom: "",
-          indentQty: "1",
-        },
-      ]);
-      toast.success(`Added ${cleanName} to request.`);
+  function getSuggestedNextItemCode(): string {
+    let maxNum = 0;
+    for (const item of itemOptions) {
+      const match = item.code.match(/(\d+)/);
+      if (match?.[1]) {
+        const parsed = Number(match[1]);
+        if (Number.isFinite(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
     }
-    setItemPickerSearch("");
+    const nextNum = Math.max(1, maxNum + 1);
+    return `ITM-${String(nextNum).padStart(2, "0")}`;
+  }
+
+  function openNewItemDialogWithName(initialName: string) {
+    setNewItemName(initialName.trim());
+    setNewItemCode(getSuggestedNextItemCode());
+    setNewItemSize("");
+    setNewItemUom(availableUomNames[0] ?? "");
+    setNewItemRate("");
+    setNewItemGst("0");
+    setNewItemSaveToMaster(Boolean(onQuickCreateItemMaster));
     setItemPickerOpen(false);
+    setNewItemDialogOpen(true);
+  }
+
+  async function handleConfirmAddNewItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cleanName = newItemName.trim();
+    const cleanCode = newItemCode.trim() || getSuggestedNextItemCode();
+    if (!cleanName) {
+      toast.error("Please enter an item name.");
+      return;
+    }
+
+    let resolvedMasterId = "";
+    let resolvedCode = cleanCode;
+    let resolvedName = cleanName;
+    let resolvedSize = newItemSize.trim() || "—";
+    let resolvedUom = newItemUom.trim();
+
+    if (newItemSaveToMaster && onQuickCreateItemMaster) {
+      setIsCreatingMasterItem(true);
+      try {
+        const createdMaster = await onQuickCreateItemMaster({
+          code: cleanCode,
+          name: cleanName,
+          size: newItemSize.trim() || undefined,
+          uom: cleanUomOrUndefined(newItemUom),
+        });
+        if (!createdMaster) {
+          return;
+        }
+        resolvedMasterId = createdMaster.id;
+        resolvedCode = createdMaster.code;
+        resolvedName = createdMaster.name;
+        resolvedSize = createdMaster.size || "—";
+        resolvedUom = createdMaster.uom || resolvedUom;
+      } finally {
+        setIsCreatingMasterItem(false);
+      }
+    }
+
+    const newRowId = globalThis.crypto.randomUUID();
+    setValidationErrors((prev) => (prev.items ? { ...prev, items: undefined } : prev));
+    setIndentRows((rows) => [
+      ...rows,
+      {
+        id: newRowId,
+        masterId: resolvedMasterId,
+        itemName: resolvedName,
+        code: resolvedCode,
+        indentSize: resolvedSize,
+        rate: newItemRate.trim(),
+        gstPercent: String(normalizeGstPercent(newItemGst)),
+        uom: resolvedUom,
+        indentQty: "1",
+      },
+    ]);
+    setNewItemDialogOpen(false);
+    setItemPickerSearch("");
+    setHighlightedSearchIdx(0);
+    focusRowInputAfterAdd(newRowId, Boolean(newItemRate.trim()));
+  }
+
+  function cleanUomOrUndefined(uom: string): string | undefined {
+    const trimmed = uom.trim();
+    return trimmed && trimmed !== "__NONE__" && trimmed !== "—" ? trimmed : undefined;
   }
 
   function replaceRowWithMasterItem(rowId: string, item: ItemMasterOption) {
+    const defaults = resolveMasterItemDefaults(item);
     setIndentRows((rows) =>
       rows.map((r) =>
         r.id === rowId
@@ -884,8 +1135,9 @@ export function ProcurementWorkflow({
               itemName: item.name,
               code: item.code,
               indentSize: item.size || "—",
-              rate: item.rate !== undefined && Number.isFinite(item.rate) ? String(item.rate) : "",
-              uom: item.uom || r.uom || "",
+              rate: defaults.rate,
+              gstPercent: defaults.gstPercent !== "0" ? defaults.gstPercent : r.gstPercent,
+              uom: defaults.uom || r.uom || "",
             }
           : r,
       ),
@@ -913,16 +1165,54 @@ export function ProcurementWorkflow({
     setRowItemSearch("");
   }
 
+  function clearStoredWipDraft() {
+    try {
+      window.localStorage.removeItem(PO_WIP_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage failures
+    }
+    setRestoredDraftBanner(false);
+  }
+
   function openNewIndentPage() {
     setEditingOrderId(null);
     setIndentNumber(getNextPurchaseRequestNumber(purchaseOrders));
-    setIndentSupplier("");
-    setIndentDate(todayIso());
-    setIndentRows([]);
+    let nextSupplier = "";
+    let nextDate = todayIso();
+    let nextRows: IndentDraftRow[] = [];
+    let hasRestoredDraft = false;
+
+    try {
+      const rawDraft = window.localStorage.getItem(PO_WIP_DRAFT_STORAGE_KEY);
+      if (rawDraft) {
+        const parsed = JSON.parse(rawDraft) as Partial<StoredPoWipDraft>;
+        if (
+          parsed &&
+          (Boolean(parsed.supplierName) || (Array.isArray(parsed.rows) && parsed.rows.length > 0))
+        ) {
+          nextSupplier = typeof parsed.supplierName === "string" ? parsed.supplierName : "";
+          nextDate =
+            typeof parsed.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date)
+              ? parsed.date
+              : todayIso();
+          nextRows = Array.isArray(parsed.rows) ? parsed.rows : [];
+          hasRestoredDraft = true;
+        }
+      }
+    } catch {
+      // Ignore corrupted draft
+    }
+
+    setIndentSupplier(nextSupplier);
+    setIndentDate(nextDate);
+    setIndentRows(nextRows);
+    setRestoredDraftBanner(hasRestoredDraft);
+    setValidationErrors({});
     setVendorSearch("");
     setVendorPopoverOpen(false);
     setItemPickerSearch("");
     setItemPickerOpen(false);
+    setHighlightedSearchIdx(0);
     setOpenRateHistoryRowId(null);
     setOpenRowItemPopoverId(null);
     setRowItemSearch("");
@@ -966,25 +1256,20 @@ export function ProcurementWorkflow({
         };
       }),
     );
+    setRestoredDraftBanner(false);
+    setValidationErrors({});
     setVendorSearch("");
     setVendorPopoverOpen(false);
     setItemPickerSearch("");
     setItemPickerOpen(false);
+    setHighlightedSearchIdx(0);
     setOpenRateHistoryRowId(null);
     setOpenRowItemPopoverId(null);
     setRowItemSearch("");
     setIndentPageOpen(true);
   }
 
-  async function submitIndentForm(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleanSupplier = indentSupplier.trim();
-    const cleanNumber = indentNumber.trim();
-    if (!cleanSupplier) {
-      toast.error("Please search and select a vendor.");
-      return;
-    }
-
+  function parseIndentRowsForSave(): POItem[] | null {
     const parsedItems: POItem[] = [];
     for (const row of indentRows) {
       const name = row.itemName.trim();
@@ -997,7 +1282,7 @@ export function ProcurementWorkflow({
         const numericRate = Number(trimmedRate);
         if (!Number.isFinite(numericRate) || numericRate < 0) {
           toast.error(`Please enter a valid non-negative rate for ${name}.`);
-          return;
+          return null;
         }
         parsedRate = numericRate;
       }
@@ -1016,36 +1301,114 @@ export function ProcurementWorkflow({
         gstPercent: normalizeGstPercent(row.gstPercent),
       });
     }
+    return parsedItems;
+  }
 
-    if (parsedItems.length === 0) {
-      toast.error("Please add at least one item with a quantity greater than 0.");
+  async function savePurchaseOrder(mode: "create" | "draft") {
+    const cleanSupplier = indentSupplier.trim();
+    const cleanNumber = indentNumber.trim();
+    const parsedItems = parseIndentRowsForSave();
+    if (parsedItems === null) return;
+
+    if (mode === "draft" && !editingOrderId && (!cleanSupplier || parsedItems.length === 0)) {
+      if (!cleanSupplier && indentRows.length === 0) {
+        toast.error("Select a vendor or add an item before saving a draft.");
+        return;
+      }
+      try {
+        const draftPayload: StoredPoWipDraft = {
+          supplierName: cleanSupplier,
+          date: indentDate,
+          rows: indentRows,
+        };
+        window.localStorage.setItem(PO_WIP_DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
+        toast.success("Purchase Order draft saved locally.");
+        setIndentPageOpen(false);
+      } catch {
+        toast.error("Could not save local draft.");
+      }
       return;
     }
 
+    const errors: { supplier?: string; items?: string } = {};
+    if (!cleanSupplier) {
+      errors.supplier = "Please select a vendor.";
+    }
+    if (parsedItems.length === 0) {
+      errors.items = "Add at least one item with quantity greater than 0.";
+    }
+    if (errors.supplier || errors.items) {
+      setValidationErrors(errors);
+      return;
+    }
+    setValidationErrors({});
+
+    const displayDate = formatDisplayDate(indentDate);
+
     if (editingOrderId) {
-      const ok = await onUpdateIndent(editingOrderId, {
+      const result = await onUpdateIndent(editingOrderId, {
         supplierName: cleanSupplier,
-        date: formatDisplayDate(indentDate),
+        date: displayDate,
         items: parsedItems,
       });
-      if (ok) {
+      if (result) {
+        const updatedOrder: PurchaseOrder =
+          typeof result === "object"
+            ? result
+            : {
+                id: editingOrderId,
+                poNumber: cleanNumber,
+                supplierName: cleanSupplier,
+                date: displayDate,
+                status: "Purchase Request Created",
+                items: parsedItems,
+              };
         setEditingOrderId(null);
         setIndentPageOpen(false);
+        if (mode === "create") {
+          setPoPreviewOrder(updatedOrder);
+        }
       }
       return;
     }
 
     const finalPiNumber = cleanNumber || getNextPurchaseRequestNumber(purchaseOrders);
-    const ok = await onCreateIndent({
+    const result = await onCreateIndent({
       indentNumber: finalPiNumber,
       supplierName: cleanSupplier,
-      date: formatDisplayDate(indentDate),
+      date: displayDate,
       items: parsedItems,
     });
-    if (ok) {
+    if (result) {
+      clearStoredWipDraft();
+      const createdOrder: PurchaseOrder =
+        typeof result === "object"
+          ? result
+          : {
+              id: globalThis.crypto.randomUUID(),
+              poNumber: finalPiNumber,
+              supplierName: cleanSupplier,
+              date: displayDate,
+              status: "Purchase Request Created",
+              items: parsedItems,
+            };
       setIndentPageOpen(false);
       setStatusFilter("Purchase Request Created");
+      if (mode === "create") {
+        setPoPreviewOrder(createdOrder);
+      }
     }
+  }
+
+  async function submitIndentForm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await savePurchaseOrder("create");
+  }
+
+  function findVendorForOrder(supplierName: string): SupplierMasterOption | undefined {
+    const normalizedTarget = supplierName.trim().toLowerCase();
+    if (!normalizedTarget) return undefined;
+    return supplierOptions.find((s) => s.name.trim().toLowerCase() === normalizedTarget);
   }
 
   async function handleSendToVendorClick(order: PurchaseOrder) {
@@ -1057,8 +1420,22 @@ export function ProcurementWorkflow({
       return;
     }
 
+    const matchedVendor = findVendorForOrder(order.supplierName);
+    const vendorPhone = matchedVendor?.phone?.trim() ?? "";
+    const whatsappDigits = normalizeWhatsAppDigits(vendorPhone);
+
+    if (!whatsappDigits) {
+      setWhatsappPhoneInput(vendorPhone);
+      setWhatsappPromptOrder(order);
+      return;
+    }
+
+    openExternalUrlViaAnchor(buildWhatsAppPoUrl(order, vendorPhone));
+
     if (order.status === "Sent to Vendor") {
-      toast.success(`Purchase Order (PO) PDF downloaded for ${order.poNumber}.`);
+      toast.success(
+        `PO PDF downloaded & WhatsApp opened for ${order.supplierName} (${vendorPhone}).`,
+      );
       return;
     }
 
@@ -1070,6 +1447,43 @@ export function ProcurementWorkflow({
     }
   }
 
+  async function handleSavePhoneAndOpenWhatsApp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!whatsappPromptOrder) return;
+
+    const cleanPhone = whatsappPhoneInput.trim();
+    const digits = normalizeWhatsAppDigits(cleanPhone);
+    if (!digits) {
+      toast.error("Please enter a valid 10-digit WhatsApp / phone number.");
+      return;
+    }
+
+    const targetOrder = whatsappPromptOrder;
+    const matchedVendor = findVendorForOrder(targetOrder.supplierName);
+
+    openExternalUrlViaAnchor(buildWhatsAppPoUrl(targetOrder, cleanPhone));
+
+    setIsSavingVendorPhone(true);
+    try {
+      if (onSaveVendorPhone) {
+        await onSaveVendorPhone({
+          vendorId: matchedVendor?.id,
+          supplierName: targetOrder.supplierName,
+          phone: cleanPhone,
+        });
+      }
+      if (targetOrder.status !== "Sent to Vendor") {
+        await onSendToVendor(targetOrder.id);
+      } else {
+        toast.success(`WhatsApp opened for ${targetOrder.supplierName}.`);
+      }
+      setWhatsappPromptOrder(null);
+      setWhatsappPhoneInput("");
+    } finally {
+      setIsSavingVendorPhone(false);
+    }
+  }
+
   if (indentPageOpen) {
     const trimmedVendorSearch = vendorSearch.trim();
     const hasExactVendorMatch = supplierOptions.some(
@@ -1077,63 +1491,75 @@ export function ProcurementWorkflow({
     );
     const trimmedItemSearch = itemPickerSearch.trim();
     const hasExactItemMatch = itemOptions.some(
-      (i) => i.name.toLowerCase() === trimmedItemSearch.toLowerCase(),
+      (i) =>
+        i.name.toLowerCase() === trimmedItemSearch.toLowerCase() ||
+        i.code.toLowerCase() === trimmedItemSearch.toLowerCase(),
     );
+    const showNewItemOption = Boolean(trimmedItemSearch && !hasExactItemMatch);
+    const totalSearchSelectableCount =
+      filteredMasterItems.length + (showNewItemOption ? 1 : 0);
+    const clampedHighlightIdx =
+      totalSearchSelectableCount > 0
+        ? Math.max(0, Math.min(highlightedSearchIdx, totalSearchSelectableCount - 1))
+        : -1;
     const isEditing = Boolean(editingOrderId);
     const draftTotals = calculatePurchaseOrderTotals(indentRows);
 
     return (
-      <div className="space-y-6">
-        <header className="flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-2">
+      <div className="mx-auto max-w-6xl space-y-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+          <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3 min-w-0">
             <Button
               type="button"
               variant="ghost"
+              size="sm"
               onClick={() => {
                 setEditingOrderId(null);
                 setIndentPageOpen(false);
               }}
-              className="-ml-3 h-9 px-3 text-sm font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+              className="-ml-2 h-8 sm:h-9 px-2.5 text-sm font-medium text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
-              Back to Procurement
+              Purchase Orders
             </Button>
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">
-                Workspace / Procurement / Purchase Order (PO)
-              </p>
-              <h1 className="mt-1 text-2xl sm:text-3xl font-semibold leading-tight text-foreground">
-                {isEditing ? `Edit Purchase Order (${indentNumber})` : "Create New Purchase Order"}
-              </h1>
-            </div>
+            <span className="hidden sm:inline text-border select-none" aria-hidden="true">
+              /
+            </span>
+            <h1 className="text-xl sm:text-2xl font-semibold text-foreground">
+              {isEditing ? `Edit Purchase Order · ${indentNumber}` : "Create Purchase Order"}
+            </h1>
           </div>
+
+          {restoredDraftBanner && !isEditing && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>Draft restored</span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearStoredWipDraft();
+                  setIndentSupplier("");
+                  setIndentDate(todayIso());
+                  setIndentRows([]);
+                }}
+                className="font-medium text-primary hover:underline cursor-pointer"
+              >
+                Discard
+              </button>
+            </div>
+          )}
         </header>
 
-        <form onSubmit={submitIndentForm} className="space-y-6">
-          {/* Section 1: Purchase Order (PO) & Vendor Details */}
+        <form onSubmit={submitIndentForm} noValidate className="space-y-5">
+          {/* Purchase Order Header: PO Number, Vendor / Supplier, Purchase Date */}
           <section
-            aria-label="Purchase Order details"
-            className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5"
+            aria-label="Purchase Order Header"
+            className="rounded-lg border border-border bg-white p-4 sm:p-5"
           >
-            <div>
-              <h2 className="text-base font-semibold text-foreground">
-                1. Purchase Order (PO) & Vendor Details
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                PO number is generated automatically. Search and select a vendor from your contacts.
-              </p>
-            </div>
-
-            <div className="grid gap-5 md:grid-cols-12">
+            <div className="grid gap-4 md:grid-cols-12">
               <div className="space-y-1.5 md:col-span-3">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="indent-number" className="text-sm font-medium text-foreground">
-                    PO Number
-                  </label>
-                  <span className="text-[11px] font-medium text-muted-foreground">
-                    Auto-generated
-                  </span>
-                </div>
+                <label htmlFor="indent-number" className="block text-sm font-medium text-foreground">
+                  PO Number
+                </label>
                 <Input
                   id="indent-number"
                   value={indentNumber}
@@ -1144,7 +1570,7 @@ export function ProcurementWorkflow({
               </div>
 
               <div className="space-y-1.5 md:col-span-6">
-                <label htmlFor="indent-vendor" className="text-sm font-medium text-foreground">
+                <label htmlFor="indent-vendor" className="block text-sm font-medium text-foreground">
                   Vendor / Supplier
                 </label>
                 <Popover open={vendorPopoverOpen} onOpenChange={setVendorPopoverOpen}>
@@ -1155,19 +1581,24 @@ export function ProcurementWorkflow({
                       variant="outline"
                       role="combobox"
                       aria-expanded={vendorPopoverOpen}
-                      className="h-11 w-full justify-between bg-background px-3.5 font-normal cursor-pointer"
+                      aria-invalid={Boolean(validationErrors.supplier)}
+                      className={`h-11 w-full justify-between bg-white px-3.5 font-normal cursor-pointer ${
+                        validationErrors.supplier
+                          ? "border-destructive focus-visible:ring-destructive"
+                          : ""
+                      }`}
                     >
                       {indentSupplier ? (
                         <span className="flex items-center gap-2 truncate text-foreground font-medium">
                           <span className="truncate">{indentSupplier}</span>
                           {selectedVendorOption && (
                             <span className="font-mono text-xs text-muted-foreground">
-                              ({selectedVendorOption.code})
+                              {selectedVendorOption.code}
                             </span>
                           )}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">Search and select a vendor...</span>
+                        <span className="text-muted-foreground">Select vendor...</span>
                       )}
                       <ChevronsUpDown
                         className="size-4 shrink-0 text-muted-foreground"
@@ -1177,22 +1608,20 @@ export function ProcurementWorkflow({
                   </PopoverTrigger>
                   <PopoverContent
                     align="start"
-                    className="w-(--radix-popover-trigger-width) min-w-[260px] p-0"
+                    className="w-(--radix-popover-trigger-width) min-w-[240px] max-w-[calc(100vw-2rem)] p-0"
                   >
                     <Command shouldFilter={false}>
                       <CommandInput
                         value={vendorSearch}
                         onValueChange={setVendorSearch}
-                        placeholder="Search vendor by name or code..."
+                        placeholder="Search vendor..."
                       />
                       <CommandList>
                         {filteredVendors.length === 0 && !trimmedVendorSearch && (
-                          <CommandEmpty>
-                            No vendors found. Type a name above or add Vendors in Party Masters.
-                          </CommandEmpty>
+                          <CommandEmpty>No vendors found.</CommandEmpty>
                         )}
                         {filteredVendors.length > 0 && (
-                          <CommandGroup heading="Vendors">
+                          <CommandGroup>
                             {filteredVendors.map((sup) => {
                               const isSelected = indentSupplier === sup.name;
                               return (
@@ -1203,6 +1632,9 @@ export function ProcurementWorkflow({
                                     setIndentSupplier(sup.name);
                                     setVendorSearch("");
                                     setVendorPopoverOpen(false);
+                                    setValidationErrors((prev) =>
+                                      prev.supplier ? { ...prev, supplier: undefined } : prev,
+                                    );
                                   }}
                                   className="flex items-center justify-between py-2.5 cursor-pointer"
                                 >
@@ -1226,13 +1658,16 @@ export function ProcurementWorkflow({
                           </CommandGroup>
                         )}
                         {trimmedVendorSearch && !hasExactVendorMatch && (
-                          <CommandGroup heading="Custom Vendor">
+                          <CommandGroup>
                             <CommandItem
                               value={`custom-${trimmedVendorSearch}`}
                               onSelect={() => {
                                 setIndentSupplier(trimmedVendorSearch);
                                 setVendorSearch("");
                                 setVendorPopoverOpen(false);
+                                setValidationErrors((prev) =>
+                                  prev.supplier ? { ...prev, supplier: undefined } : prev,
+                                );
                               }}
                               className="py-2.5 cursor-pointer"
                             >
@@ -1245,42 +1680,29 @@ export function ProcurementWorkflow({
                     </Command>
                   </PopoverContent>
                 </Popover>
+                {validationErrors.supplier && (
+                  <p className="text-xs font-medium text-destructive">{validationErrors.supplier}</p>
+                )}
               </div>
 
               <div className="space-y-1.5 md:col-span-3">
-                <label htmlFor="indent-date" className="text-sm font-medium text-foreground">
-                  Purchase Order Date
+                <label htmlFor="indent-date" className="block text-sm font-medium text-foreground">
+                  Purchase Date
                 </label>
                 <Input
                   id="indent-date"
                   type="date"
                   value={indentDate}
                   onChange={(e) => setIndentDate(e.target.value)}
-                  className="h-11 bg-background"
+                  className="h-11 bg-white"
                   required
                 />
               </div>
             </div>
           </section>
 
-          {/* Section 2: Simplified Item Selection */}
-          <section
-            aria-label="Purchase Order items"
-            className="rounded-xl border border-border bg-card p-5 sm:p-6 space-y-5"
-          >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-foreground">2. Select Items</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Search and pick items from your Masters, or type an item name to add.
-                </p>
-              </div>
-              <span className="text-xs font-mono font-medium text-muted-foreground tabular-nums">
-                {indentRows.length} {indentRows.length === 1 ? "item" : "items"} in list
-              </span>
-            </div>
-
-            {/* Direct item search input with dropdown right below */}
+          {/* Add Items Search Bar + Simple Item Table */}
+          <section aria-label="Purchase Order Items" className="space-y-4">
             <div className="relative w-full" ref={itemPickerContainerRef}>
               <div className="relative">
                 <Search
@@ -1288,36 +1710,61 @@ export function ProcurementWorkflow({
                   className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                 />
                 <Input
+                  ref={itemSearchInputRef}
                   type="text"
+                  aria-label="Search and add items"
                   value={itemPickerSearch}
                   onChange={(e) => {
                     setItemPickerSearch(e.target.value);
+                    setHighlightedSearchIdx(0);
                     setItemPickerOpen(true);
                   }}
                   onFocus={() => setItemPickerOpen(true)}
                   onClick={() => setItemPickerOpen(true)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") {
+                    if (e.key === "ArrowDown") {
                       e.preventDefault();
-                      if (filteredMasterItems.length > 0) {
-                        addMasterItemToIndent(filteredMasterItems[0]);
-                      } else if (trimmedItemSearch) {
-                        addCustomItemByName(trimmedItemSearch);
+                      setItemPickerOpen(true);
+                      if (totalSearchSelectableCount > 0) {
+                        setHighlightedSearchIdx((prev) =>
+                          prev + 1 < totalSearchSelectableCount ? prev + 1 : 0,
+                        );
+                      }
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setItemPickerOpen(true);
+                      if (totalSearchSelectableCount > 0) {
+                        setHighlightedSearchIdx((prev) =>
+                          prev - 1 >= 0 ? prev - 1 : totalSearchSelectableCount - 1,
+                        );
+                      }
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (
+                        clampedHighlightIdx >= 0 &&
+                        clampedHighlightIdx < filteredMasterItems.length
+                      ) {
+                        addMasterItemToIndent(filteredMasterItems[clampedHighlightIdx]);
+                      } else if (showNewItemOption && trimmedItemSearch) {
+                        openNewItemDialogWithName(trimmedItemSearch);
                       }
                     } else if (e.key === "Escape") {
                       setItemPickerOpen(false);
                     }
                   }}
-                  placeholder="Search item from Masters by name or code, or type a new item name..."
-                  className="h-11 pl-10 pr-10 text-sm bg-background font-normal"
+                  placeholder="Search item by name, code, or size..."
+                  className="h-12 pl-10 pr-10 text-sm bg-white border-border shadow-2xs font-normal"
                 />
                 {itemPickerSearch && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
+                    aria-label="Clear item search"
                     onClick={() => {
                       setItemPickerSearch("");
+                      setHighlightedSearchIdx(0);
+                      itemSearchInputRef.current?.focus();
                     }}
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 size-8 text-muted-foreground hover:text-foreground cursor-pointer"
                   >
@@ -1327,359 +1774,337 @@ export function ProcurementWorkflow({
               </div>
 
               {itemPickerOpen && (
-                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border border-border bg-card p-1.5 shadow-xl text-card-foreground">
-                  {trimmedItemSearch && !hasExactItemMatch && (
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => addCustomItemByName(trimmedItemSearch)}
-                      className="flex items-center justify-between gap-2 rounded-md px-3 py-2.5 text-sm text-primary hover:bg-primary/10 cursor-pointer border border-primary/20 bg-primary/5 mb-1.5 transition-colors"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Plus className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                        <span className="font-semibold truncate">
-                          Add &ldquo;{trimmedItemSearch}&rdquo; as new item
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-medium bg-primary/10 text-primary px-2 py-0.5 rounded shrink-0">
-                        New Item
-                      </span>
+                <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-lg border border-border bg-white p-1.5 shadow-lg text-foreground">
+                  {filteredMasterItems.length > 0 && (
+                    <div className="divide-y divide-border/40">
+                      {filteredMasterItems.map((item, idx) => {
+                        const isHighlighted = clampedHighlightIdx === idx;
+                        const defaults = resolveMasterItemDefaults(item);
+                        const metaParts = [item.code, item.size, item.uom].filter(Boolean);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onMouseEnter={() => setHighlightedSearchIdx(idx)}
+                            onClick={() => addMasterItemToIndent(item)}
+                            className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left rounded-md transition-colors cursor-pointer ${
+                              isHighlighted ? "bg-accent" : "hover:bg-muted/60"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-sm text-foreground">
+                                {item.name}
+                              </p>
+                              {metaParts.length > 0 && (
+                                <p className="truncate text-xs text-muted-foreground font-mono mt-0.5">
+                                  {metaParts.join(" · ")}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              {defaults.rate && (
+                                <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
+                                  ₹{Number(defaults.rate).toFixed(2)}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                                <Plus className="size-3.5" aria-hidden="true" />
+                                Add
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
-                  {filteredMasterItems.length > 0 && (
-                    <div>
-                      <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        Items in Masters ({filteredMasterItems.length})
-                      </p>
-                      <div className="divide-y divide-border/40">
-                        {filteredMasterItems.map((item) => {
-                          const alreadyAdded = indentRows.some(
-                            (r) => r.masterId === item.id || (item.code && r.code === item.code),
-                          );
-                          const sizeOrUom = item.size || item.uom;
-                          return (
-                            <div
-                              key={item.id}
-                              role="button"
-                              tabIndex={0}
-                              onClick={() => addMasterItemToIndent(item)}
-                              className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-md hover:bg-accent cursor-pointer transition-colors"
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate font-medium text-foreground text-sm">
-                                  {item.name}
-                                </p>
-                                <p className="text-xs text-muted-foreground font-mono">
-                                  {item.code}
-                                  {sizeOrUom ? ` · ${sizeOrUom}` : ""}
-                                  {item.rate !== undefined ? ` · ₹${item.rate}` : ""}
-                                </p>
-                              </div>
-                              {alreadyAdded ? (
-                                <span className="inline-flex items-center gap-1 rounded bg-success/10 px-2.5 py-1 text-xs font-semibold text-success shrink-0">
-                                  <Check className="size-3.5" aria-hidden="true" />
-                                  Added (+1)
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 rounded border border-primary/20 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-primary shrink-0 hover:bg-primary hover:text-primary-foreground transition-colors">
-                                  <Plus className="size-3.5" aria-hidden="true" />
-                                  Select Item
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                  {showNewItemOption && (
+                    <button
+                      type="button"
+                      onMouseEnter={() => setHighlightedSearchIdx(filteredMasterItems.length)}
+                      onClick={() => openNewItemDialogWithName(trimmedItemSearch)}
+                      className={`mt-1 flex w-full items-center justify-between gap-2 rounded-md border border-dashed border-primary/30 px-3 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                        clampedHighlightIdx === filteredMasterItems.length
+                          ? "bg-primary/10 text-primary"
+                          : "bg-primary/5 text-primary hover:bg-primary/10"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 font-medium truncate">
+                        <Plus className="size-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">
+                          Add &ldquo;{trimmedItemSearch}&rdquo; as new item
+                        </span>
+                      </span>
+                      <span className="text-xs font-medium shrink-0">New Item</span>
+                    </button>
                   )}
 
                   {filteredMasterItems.length === 0 && !trimmedItemSearch && (
-                    <div className="px-4 py-8 text-center space-y-1">
-                      <p className="text-sm font-medium text-foreground">No items in Masters yet</p>
-                      <p className="text-xs text-muted-foreground">
-                        Type an item name above to add it directly to this Purchase Order.
-                      </p>
-                    </div>
-                  )}
-
-                  {filteredMasterItems.length === 0 && trimmedItemSearch && (
-                    <div className="px-3.5 py-3 text-xs text-muted-foreground bg-muted/20 rounded-md mt-1 text-center">
-                      No items matching &ldquo;{trimmedItemSearch}&rdquo; in Masters. Click above to
-                      add it as a new item.
+                    <div className="px-4 py-6 text-center text-sm text-muted-foreground">
+                      No items in Item Master yet. Type an item name above to add one.
                     </div>
                   )}
                 </div>
               )}
             </div>
 
+            {validationErrors.items && (
+              <p className="text-xs font-medium text-destructive">{validationErrors.items}</p>
+            )}
+
             {indentRows.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border bg-muted/20 px-6 py-10 text-center space-y-2">
-                <p className="text-sm font-medium text-foreground">No items selected yet</p>
-                <p className="text-xs text-muted-foreground">
-                  Use the search bar above to search and pick items from your Masters, or type an
-                  item name.
+              <div className="rounded-lg border border-dashed border-border bg-white px-6 py-10 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Search above to add items to this Purchase Order.
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/40 border-b border-border text-xs text-muted-foreground">
-                    <tr>
-                      <th className="py-3 pl-3 pr-1.5 font-medium w-8">#</th>
-                      <th className="py-3 px-2 font-medium min-w-[190px]">
-                        Item Description / Size
-                      </th>
-                      <th className="py-3 px-2 font-medium w-24">Rate</th>
-                      <th className="py-3 px-2 font-medium w-24">GST</th>
-                      <th className="py-3 px-2 font-medium w-24">Unit/UOM</th>
-                      <th className="py-3 px-2 font-medium w-20">Quantity</th>
-                      <th className="py-3 px-2 font-medium w-28 text-right">Amount</th>
-                      <th className="py-3 pl-1.5 pr-3 font-medium w-12 text-right">Remove</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border bg-background">
-                    {indentRows.map((row, idx) => {
-                      const rateHistory = getItemPurchaseRateHistory(
-                        { code: row.code, itemName: row.itemName },
-                        purchaseOrders,
-                        itemOptions,
-                        { excludeOrderId: editingOrderId, limit: 5 },
-                      );
-                      const hasRowUomOption =
-                        row.uom &&
-                        row.uom !== "—" &&
-                        !availableUomNames.some(
-                          (u) => u.toLowerCase() === row.uom.trim().toLowerCase(),
+              <>
+                {/* Desktop / Tablet Simple Item Table: Item | Rate | GST | UOM | Qty | Amount | Action */}
+                <div className="hidden md:block overflow-x-auto rounded-lg border border-border bg-white">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                      <tr>
+                        <th className="py-3 pl-4 pr-2 min-w-[210px]">Item</th>
+                        <th className="py-3 px-2 w-32">Rate</th>
+                        <th className="py-3 px-2 w-24">GST</th>
+                        <th className="py-3 px-2 w-28">UOM</th>
+                        <th className="py-3 px-2 w-24">Qty</th>
+                        <th className="py-3 px-2 w-32 text-right">Amount</th>
+                        <th className="py-3 pl-2 pr-4 w-16 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border bg-white">
+                      {indentRows.map((row, idx) => {
+                        const rateHistory = getItemPurchaseRateHistory(
+                          { code: row.code, itemName: row.itemName },
+                          purchaseOrders,
+                          itemOptions,
+                          { excludeOrderId: editingOrderId, limit: 5 },
                         );
-                      const lineAmounts = calculatePurchaseLineAmounts({
-                        qty: row.indentQty,
-                        rate: row.rate,
-                        gstPercent: row.gstPercent,
-                      });
+                        const hasRowUomOption =
+                          row.uom &&
+                          row.uom !== "—" &&
+                          !availableUomNames.some(
+                            (u) => u.toLowerCase() === row.uom.trim().toLowerCase(),
+                          );
+                        const lineAmounts = calculatePurchaseLineAmounts({
+                          qty: row.indentQty,
+                          rate: row.rate,
+                          gstPercent: row.gstPercent,
+                        });
+                        const subMeta = [
+                          row.code || undefined,
+                          row.indentSize && row.indentSize !== "—" ? row.indentSize : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
 
-                      return (
-                        <tr key={row.id}>
-                          <td className="py-3 pl-3 pr-1.5 font-mono text-xs text-muted-foreground tabular-nums">
-                            {idx + 1}
-                          </td>
-                          <td className="py-3 px-2">
-                            <Popover
-                              open={openRowItemPopoverId === row.id}
-                              onOpenChange={(open) => {
-                                if (open) {
-                                  setRowItemSearch("");
-                                  setOpenRowItemPopoverId(row.id);
-                                } else {
-                                  setOpenRowItemPopoverId((prev) =>
-                                    prev === row.id ? null : prev,
-                                  );
-                                  setRowItemSearch("");
-                                }
-                              }}
-                            >
-                              <PopoverTrigger asChild>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  role="combobox"
-                                  aria-expanded={openRowItemPopoverId === row.id}
-                                  aria-label={`Change item ${idx + 1}: ${row.itemName}`}
-                                  className="h-auto min-h-11 w-full max-w-[270px] justify-between gap-1.5 bg-background px-2.5 py-2 text-left font-normal cursor-pointer"
-                                >
-                                  <div className="min-w-0 space-y-0.5">
-                                    <p className="truncate font-semibold text-foreground text-sm">
-                                      {row.itemName}
-                                    </p>
-                                    {(row.code || (row.indentSize && row.indentSize !== "—")) && (
-                                      <p className="truncate font-mono text-xs text-muted-foreground">
-                                        {row.code ? `Code: ${row.code}` : ""}
-                                        {row.indentSize && row.indentSize !== "—"
-                                          ? `${row.code ? " · " : ""}Size: ${row.indentSize}`
-                                          : ""}
-                                      </p>
-                                    )}
-                                  </div>
-                                  <ChevronsUpDown
-                                    className="size-4 shrink-0 text-muted-foreground"
-                                    aria-hidden="true"
-                                  />
-                                </Button>
-                              </PopoverTrigger>
-                              <PopoverContent
-                                align="start"
-                                className="w-(--radix-popover-trigger-width) min-w-[320px] p-0"
-                              >
-                                <Command shouldFilter={false}>
-                                  <CommandInput
-                                    value={rowItemSearch}
-                                    onValueChange={setRowItemSearch}
-                                    placeholder="Search item by name, code, or size..."
-                                  />
-                                  <CommandList>
-                                    {filteredRowMasterItems.length === 0 &&
-                                      !rowItemSearch.trim() && (
-                                        <CommandEmpty>No items in Masters yet.</CommandEmpty>
-                                      )}
-                                    {filteredRowMasterItems.length > 0 && (
-                                      <CommandGroup heading="Select Item">
-                                        {filteredRowMasterItems.map((item) => {
-                                          const isSelected =
-                                            row.masterId === item.id ||
-                                            (Boolean(item.code) && row.code === item.code);
-                                          const sizeOrUom = [item.size, item.uom]
-                                            .filter(Boolean)
-                                            .join(" · ");
-                                          return (
-                                            <CommandItem
-                                              key={item.id}
-                                              value={`${item.id}-${item.code}-${item.name}`}
-                                              onSelect={() =>
-                                                replaceRowWithMasterItem(row.id, item)
-                                              }
-                                              className="flex items-center justify-between gap-2 py-2 cursor-pointer"
-                                            >
-                                              <div className="flex items-center gap-2 min-w-0">
-                                                <Check
-                                                  className={`size-4 shrink-0 ${
-                                                    isSelected
-                                                      ? "opacity-100 text-primary"
-                                                      : "opacity-0"
-                                                  }`}
-                                                  aria-hidden="true"
-                                                />
-                                                <div className="min-w-0">
-                                                  <p className="truncate font-medium text-foreground text-sm">
-                                                    {item.name}
-                                                  </p>
-                                                  <p className="truncate font-mono text-xs text-muted-foreground">
-                                                    {item.code}
-                                                    {sizeOrUom ? ` · ${sizeOrUom}` : ""}
-                                                  </p>
-                                                </div>
-                                              </div>
-                                              {item.rate !== undefined && (
-                                                <span className="font-mono text-xs text-muted-foreground shrink-0 tabular-nums">
-                                                  ₹{item.rate}
-                                                </span>
-                                              )}
-                                            </CommandItem>
-                                          );
-                                        })}
-                                      </CommandGroup>
-                                    )}
-                                    {rowItemSearch.trim() &&
-                                      !itemOptions.some(
-                                        (i) =>
-                                          i.name.toLowerCase() ===
-                                          rowItemSearch.trim().toLowerCase(),
-                                      ) && (
-                                        <CommandGroup heading="Custom Item">
-                                          <CommandItem
-                                            value={`custom-${rowItemSearch.trim()}`}
-                                            onSelect={() =>
-                                              replaceRowWithCustomName(row.id, rowItemSearch)
-                                            }
-                                            className="py-2 cursor-pointer"
-                                          >
-                                            <Plus
-                                              className="size-4 text-primary"
-                                              aria-hidden="true"
-                                            />
-                                            <span>Use &ldquo;{rowItemSearch.trim()}&rdquo;</span>
-                                          </CommandItem>
-                                        </CommandGroup>
-                                      )}
-                                  </CommandList>
-                                </Command>
-                              </PopoverContent>
-                            </Popover>
-                          </td>
-                          <td className="py-3 px-2">
-                            <Popover
-                              open={openRateHistoryRowId === row.id}
-                              onOpenChange={(open) => {
-                                if (!open) {
-                                  setOpenRateHistoryRowId((prev) =>
-                                    prev === row.id ? null : prev,
-                                  );
-                                }
-                              }}
-                            >
-                              <PopoverAnchor asChild>
-                                <div className="relative" data-rate-row-id={row.id}>
-                                  <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
-                                    ₹
-                                  </span>
-                                  <Input
-                                    aria-label={`Item ${idx + 1} rate`}
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    value={row.rate}
-                                    placeholder="0.00"
-                                    title="Click to view recent purchase rates"
-                                    onFocus={() => setOpenRateHistoryRowId(row.id)}
-                                    onClick={() => setOpenRateHistoryRowId(row.id)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Escape") {
-                                        setOpenRateHistoryRowId(null);
-                                      }
-                                    }}
-                                    onChange={(e) =>
-                                      setIndentRows((rows) =>
-                                        rows.map((r) =>
-                                          r.id === row.id ? { ...r, rate: e.target.value } : r,
-                                        ),
-                                      )
-                                    }
-                                    className="h-9 w-24 pl-5 pr-2 bg-background font-mono text-right tabular-nums cursor-pointer"
-                                  />
-                                </div>
-                              </PopoverAnchor>
-                              <PopoverContent
-                                side="bottom"
-                                align="start"
-                                sideOffset={6}
-                                onOpenAutoFocus={(e) => e.preventDefault()}
-                                onInteractOutside={(e) => {
-                                  const target = e.target as HTMLElement | null;
-                                  if (target?.closest(`[data-rate-row-id="${row.id}"]`)) {
-                                    e.preventDefault();
+                        return (
+                          <tr key={row.id} className="hover:bg-muted/20 transition-colors">
+                            <td className="py-2.5 pl-4 pr-2">
+                              <Popover
+                                open={openRowItemPopoverId === row.id}
+                                onOpenChange={(open) => {
+                                  if (open) {
+                                    setRowItemSearch("");
+                                    setOpenRowItemPopoverId(row.id);
+                                  } else {
+                                    setOpenRowItemPopoverId((prev) =>
+                                      prev === row.id ? null : prev,
+                                    );
+                                    setRowItemSearch("");
                                   }
                                 }}
-                                className="w-80 p-0 bg-card border-border shadow-lg"
                               >
-                                <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-3.5 py-2.5">
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                                      <History
-                                        className="size-3.5 shrink-0 text-primary"
-                                        aria-hidden="true"
-                                      />
-                                      <span>Purchase Rate History</span>
-                                    </div>
-                                    <p className="truncate text-[11px] text-muted-foreground mt-0.5">
-                                      {row.itemName}
-                                      {row.code ? ` · ${row.code}` : ""}
-                                    </p>
-                                  </div>
-                                  <Button
+                                <PopoverTrigger asChild>
+                                  <button
                                     type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label="Close rate history"
-                                    onClick={() => setOpenRateHistoryRowId(null)}
-                                    className="size-6 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                                    aria-label={`Change item ${idx + 1}: ${row.itemName}`}
+                                    className="group flex w-full max-w-[280px] items-center justify-between gap-2 rounded-md px-2 py-1.5 -ml-2 text-left hover:bg-muted/60 cursor-pointer transition-colors"
                                   >
-                                    <X className="size-3.5" aria-hidden="true" />
-                                  </Button>
-                                </div>
-
-                                <div className="max-h-48 overflow-y-auto p-1.5">
-                                  {rateHistory.entries.length > 0 ? (
-                                    <div className="divide-y divide-border/50">
-                                      {rateHistory.entries.map((entry) => (
+                                    <div className="min-w-0">
+                                      <p className="truncate font-medium text-foreground text-sm">
+                                        {row.itemName}
+                                      </p>
+                                      {subMeta && (
+                                        <p className="truncate font-mono text-xs text-muted-foreground">
+                                          {subMeta}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <ChevronsUpDown
+                                      className="size-3.5 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent
+                                  align="start"
+                                  className="w-(--radix-popover-trigger-width) min-w-[260px] max-w-[calc(100vw-2rem)] p-0"
+                                >
+                                  <Command shouldFilter={false}>
+                                    <CommandInput
+                                      value={rowItemSearch}
+                                      onValueChange={setRowItemSearch}
+                                      placeholder="Search item..."
+                                    />
+                                    <CommandList>
+                                      {filteredRowMasterItems.length === 0 &&
+                                        !rowItemSearch.trim() && (
+                                          <CommandEmpty>No items found.</CommandEmpty>
+                                        )}
+                                      {filteredRowMasterItems.length > 0 && (
+                                        <CommandGroup>
+                                          {filteredRowMasterItems.map((item) => {
+                                            const isSelected =
+                                              row.masterId === item.id ||
+                                              (Boolean(item.code) && row.code === item.code);
+                                            const sizeOrUom = [item.size, item.uom]
+                                              .filter(Boolean)
+                                              .join(" · ");
+                                            return (
+                                              <CommandItem
+                                                key={item.id}
+                                                value={`${item.id}-${item.code}-${item.name}`}
+                                                onSelect={() => replaceRowWithMasterItem(row.id, item)}
+                                                className="flex items-center justify-between gap-2 py-2 cursor-pointer"
+                                              >
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                  <Check
+                                                    className={`size-4 shrink-0 ${
+                                                      isSelected
+                                                        ? "opacity-100 text-primary"
+                                                        : "opacity-0"
+                                                    }`}
+                                                    aria-hidden="true"
+                                                  />
+                                                  <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground text-sm">
+                                                      {item.name}
+                                                    </p>
+                                                    <p className="truncate font-mono text-xs text-muted-foreground">
+                                                      {item.code}
+                                                      {sizeOrUom ? ` · ${sizeOrUom}` : ""}
+                                                    </p>
+                                                  </div>
+                                                </div>
+                                              </CommandItem>
+                                            );
+                                          })}
+                                        </CommandGroup>
+                                      )}
+                                      {rowItemSearch.trim() &&
+                                        !itemOptions.some(
+                                          (i) =>
+                                            i.name.toLowerCase() ===
+                                            rowItemSearch.trim().toLowerCase(),
+                                        ) && (
+                                          <CommandGroup>
+                                            <CommandItem
+                                              value={`custom-${rowItemSearch.trim()}`}
+                                              onSelect={() =>
+                                                replaceRowWithCustomName(row.id, rowItemSearch)
+                                              }
+                                              className="py-2 cursor-pointer"
+                                            >
+                                              <Plus
+                                                className="size-4 text-primary"
+                                                aria-hidden="true"
+                                              />
+                                              <span>Use &ldquo;{rowItemSearch.trim()}&rdquo;</span>
+                                            </CommandItem>
+                                          </CommandGroup>
+                                        )}
+                                    </CommandList>
+                                  </Command>
+                                </PopoverContent>
+                              </Popover>
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <Popover
+                                open={openRateHistoryRowId === row.id}
+                                onOpenChange={(open) => {
+                                  if (!open) {
+                                    setOpenRateHistoryRowId((prev) =>
+                                      prev === row.id ? null : prev,
+                                    );
+                                  }
+                                }}
+                              >
+                                <PopoverAnchor asChild>
+                                  <div className="relative flex items-center" data-rate-row-id={row.id}>
+                                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
+                                      ₹
+                                    </span>
+                                    <Input
+                                      ref={(el) => {
+                                        rowRateInputRefs.current[row.id] = el;
+                                      }}
+                                      aria-label={`Item ${idx + 1} rate`}
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={row.rate}
+                                      placeholder="0.00"
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Escape") {
+                                          setOpenRateHistoryRowId(null);
+                                        } else if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          rowQtyInputRefs.current[row.id]?.focus();
+                                          rowQtyInputRefs.current[row.id]?.select();
+                                        }
+                                      }}
+                                      onChange={(e) =>
+                                        setIndentRows((rows) =>
+                                          rows.map((r) =>
+                                            r.id === row.id ? { ...r, rate: e.target.value } : r,
+                                          ),
+                                        )
+                                      }
+                                      className="h-10 w-28 pl-6 pr-7 bg-white font-mono text-right tabular-nums"
+                                    />
+                                    <button
+                                      type="button"
+                                      aria-label={`View recent rates for ${row.itemName}`}
+                                      title="Recent purchase rates"
+                                      onClick={() =>
+                                        setOpenRateHistoryRowId((prev) =>
+                                          prev === row.id ? null : row.id,
+                                        )
+                                      }
+                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-primary cursor-pointer rounded"
+                                    >
+                                      <History className="size-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </PopoverAnchor>
+                                <PopoverContent
+                                  side="bottom"
+                                  align="start"
+                                  sideOffset={6}
+                                  onOpenAutoFocus={(e) => e.preventDefault()}
+                                  className="w-[calc(100vw-2rem)] max-w-72 p-0 bg-white border-border shadow-lg"
+                                >
+                                  <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                                    <span className="text-xs font-semibold text-foreground">
+                                      Recent Purchase Rates
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label="Close rate history"
+                                      onClick={() => setOpenRateHistoryRowId(null)}
+                                      className="size-6 text-muted-foreground cursor-pointer"
+                                    >
+                                      <X className="size-3.5" aria-hidden="true" />
+                                    </Button>
+                                  </div>
+                                  <div className="max-h-44 overflow-y-auto p-1">
+                                    {rateHistory.entries.length > 0 ? (
+                                      rateHistory.entries.map((entry) => (
                                         <button
                                           key={`${entry.orderId}-${entry.piNumber}`}
                                           type="button"
@@ -1693,65 +2118,246 @@ export function ProcurementWorkflow({
                                             );
                                             setOpenRateHistoryRowId(null);
                                           }}
-                                          className="flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent cursor-pointer"
+                                          className="flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-left hover:bg-accent cursor-pointer"
                                         >
                                           <div className="min-w-0">
-                                            <p className="truncate text-xs font-semibold text-foreground">
+                                            <p className="truncate text-xs font-medium text-foreground">
                                               {entry.supplierName}
                                             </p>
-                                            <p className="text-[11px] text-muted-foreground mt-0.5">
-                                              {entry.date}
-                                              <span aria-hidden="true"> · </span>
-                                              <span className="font-mono">{entry.piNumber}</span>
+                                            <p className="text-[11px] text-muted-foreground font-mono">
+                                              {entry.piNumber} · {entry.date}
                                             </p>
                                           </div>
-                                          <div className="shrink-0 text-right">
-                                            <p className="font-mono text-xs font-semibold text-foreground tabular-nums">
-                                              ₹{entry.rate.toFixed(2)}
-                                            </p>
-                                            {entry.uom && (
-                                              <p className="text-[10px] text-muted-foreground">
-                                                / {entry.uom}
-                                              </p>
-                                            )}
-                                          </div>
+                                          <span className="font-mono text-xs font-semibold text-foreground shrink-0 tabular-nums">
+                                            ₹{entry.rate.toFixed(2)}
+                                          </span>
                                         </button>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <div className="px-3 py-4 text-center text-xs text-muted-foreground">
-                                      No previous purchase rates recorded for this item yet.
-                                    </div>
-                                  )}
-                                </div>
-
-                                {rateHistory.masterRate !== undefined && (
-                                  <div className="border-t border-border bg-muted/20 px-2.5 py-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setIndentRows((rows) =>
-                                          rows.map((r) =>
-                                            r.id === row.id
-                                              ? { ...r, rate: String(rateHistory.masterRate) }
-                                              : r,
-                                          ),
-                                        );
-                                        setOpenRateHistoryRowId(null);
-                                      }}
-                                      className="flex w-full items-center justify-between rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-                                    >
-                                      <span>Item Master Rate</span>
-                                      <span className="font-mono font-semibold text-foreground tabular-nums">
-                                        ₹{rateHistory.masterRate.toFixed(2)}
-                                      </span>
-                                    </button>
+                                      ))
+                                    ) : (
+                                      <p className="px-3 py-3 text-center text-xs text-muted-foreground">
+                                        No previous purchase rates recorded.
+                                      </p>
+                                    )}
                                   </div>
-                                )}
-                              </PopoverContent>
-                            </Popover>
-                          </td>
-                          <td className="py-3 px-2">
+                                </PopoverContent>
+                              </Popover>
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <Select
+                                value={String(normalizeGstPercent(row.gstPercent))}
+                                onValueChange={(value) =>
+                                  setIndentRows((rows) =>
+                                    rows.map((r) =>
+                                      r.id === row.id ? { ...r, gstPercent: value } : r,
+                                    ),
+                                  )
+                                }
+                              >
+                                <SelectTrigger
+                                  aria-label={`Item ${idx + 1} GST`}
+                                  className="h-10 w-24 bg-white text-xs font-mono font-medium cursor-pointer"
+                                >
+                                  <SelectValue placeholder="0%" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {!GST_RATE_OPTIONS.some(
+                                    (slab) => slab === normalizeGstPercent(row.gstPercent),
+                                  ) && (
+                                    <SelectItem value={String(normalizeGstPercent(row.gstPercent))}>
+                                      {normalizeGstPercent(row.gstPercent)}%
+                                    </SelectItem>
+                                  )}
+                                  {GST_RATE_OPTIONS.map((slab) => (
+                                    <SelectItem key={slab} value={String(slab)}>
+                                      {slab}%
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <Select
+                                value={row.uom && row.uom !== "—" ? row.uom : "__NONE__"}
+                                onValueChange={(value) =>
+                                  setIndentRows((rows) =>
+                                    rows.map((r) =>
+                                      r.id === row.id
+                                        ? { ...r, uom: value === "__NONE__" ? "" : value }
+                                        : r,
+                                    ),
+                                  )
+                                }
+                              >
+                                <SelectTrigger
+                                  aria-label={`Item ${idx + 1} UOM`}
+                                  className="h-10 w-24 bg-white text-xs font-medium cursor-pointer"
+                                >
+                                  <SelectValue placeholder="UOM" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__NONE__">—</SelectItem>
+                                  {hasRowUomOption && (
+                                    <SelectItem value={row.uom}>{row.uom}</SelectItem>
+                                  )}
+                                  {availableUomNames.map((uomName) => (
+                                    <SelectItem key={uomName} value={uomName}>
+                                      {uomName}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <Input
+                                ref={(el) => {
+                                  rowQtyInputRefs.current[row.id] = el;
+                                }}
+                                aria-label={`Item ${idx + 1} quantity`}
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={row.indentQty}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    itemSearchInputRef.current?.focus();
+                                  }
+                                }}
+                                onChange={(e) =>
+                                  setIndentRows((rows) =>
+                                    rows.map((r) =>
+                                      r.id === row.id ? { ...r, indentQty: e.target.value } : r,
+                                    ),
+                                  )
+                                }
+                                className="h-10 w-20 text-center bg-white font-mono tabular-nums"
+                                required
+                              />
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono text-sm font-semibold tabular-nums text-foreground whitespace-nowrap">
+                              {formatInr(lineAmounts.lineTotal)}
+                            </td>
+                            <td className="py-2.5 pl-2 pr-4 text-right">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove item ${idx + 1}`}
+                                onClick={() => {
+                                  setOpenRateHistoryRowId((prev) =>
+                                    prev === row.id ? null : prev,
+                                  );
+                                  setOpenRowItemPopoverId((prev) =>
+                                    prev === row.id ? null : prev,
+                                  );
+                                  setIndentRows((rows) => rows.filter((r) => r.id !== row.id));
+                                }}
+                                className="size-9 text-muted-foreground hover:text-destructive cursor-pointer"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked Cards */}
+                <div className="md:hidden space-y-3">
+                  {indentRows.map((row, idx) => {
+                    const hasRowUomOption =
+                      row.uom &&
+                      row.uom !== "—" &&
+                      !availableUomNames.some(
+                        (u) => u.toLowerCase() === row.uom.trim().toLowerCase(),
+                      );
+                    const lineAmounts = calculatePurchaseLineAmounts({
+                      qty: row.indentQty,
+                      rate: row.rate,
+                      gstPercent: row.gstPercent,
+                    });
+                    const subMeta = [
+                      row.code || undefined,
+                      row.indentSize && row.indentSize !== "—" ? row.indentSize : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+
+                    return (
+                      <div
+                        key={row.id}
+                        className="rounded-lg border border-border bg-white p-3.5 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-medium text-sm text-foreground break-words">
+                              {row.itemName}
+                            </p>
+                            {subMeta && (
+                              <p className="font-mono text-xs text-muted-foreground break-words">
+                                {subMeta}
+                              </p>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove item ${idx + 1}`}
+                            onClick={() => {
+                              setOpenRateHistoryRowId((prev) => (prev === row.id ? null : prev));
+                              setOpenRowItemPopoverId((prev) => (prev === row.id ? null : prev));
+                              setIndentRows((rows) => rows.filter((r) => r.id !== row.id));
+                            }}
+                            className="size-9 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-muted-foreground">Rate</label>
+                            <Input
+                              aria-label={`Mobile Item ${idx + 1} rate`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={row.rate}
+                              placeholder="0.00"
+                              onChange={(e) =>
+                                setIndentRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id ? { ...r, rate: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              className="h-10 w-full bg-white font-mono text-sm tabular-nums"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-muted-foreground">Qty</label>
+                            <Input
+                              aria-label={`Mobile Item ${idx + 1} quantity`}
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={row.indentQty}
+                              onChange={(e) =>
+                                setIndentRows((rows) =>
+                                  rows.map((r) =>
+                                    r.id === row.id ? { ...r, indentQty: e.target.value } : r,
+                                  ),
+                                )
+                              }
+                              className="h-10 w-full bg-white font-mono text-sm tabular-nums"
+                              required
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-muted-foreground">GST</label>
                             <Select
                               value={String(normalizeGstPercent(row.gstPercent))}
                               onValueChange={(value) =>
@@ -1762,29 +2368,20 @@ export function ProcurementWorkflow({
                                 )
                               }
                             >
-                              <SelectTrigger
-                                aria-label={`Item ${idx + 1} GST rate`}
-                                className="h-9 w-[88px] bg-background text-xs font-mono font-medium cursor-pointer"
-                              >
+                              <SelectTrigger className="h-10 w-full bg-white text-xs font-mono">
                                 <SelectValue placeholder="0%" />
                               </SelectTrigger>
                               <SelectContent>
-                                {!GST_RATE_OPTIONS.some(
-                                  (slab) => slab === normalizeGstPercent(row.gstPercent),
-                                ) && (
-                                  <SelectItem value={String(normalizeGstPercent(row.gstPercent))}>
-                                    {normalizeGstPercent(row.gstPercent)}%
-                                  </SelectItem>
-                                )}
                                 {GST_RATE_OPTIONS.map((slab) => (
                                   <SelectItem key={slab} value={String(slab)}>
-                                    {slab}% GST
+                                    {slab}%
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
-                          </td>
-                          <td className="py-3 px-2">
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-muted-foreground">UOM</label>
                             <Select
                               value={row.uom && row.uom !== "—" ? row.uom : "__NONE__"}
                               onValueChange={(value) =>
@@ -1797,11 +2394,8 @@ export function ProcurementWorkflow({
                                 )
                               }
                             >
-                              <SelectTrigger
-                                aria-label={`Item ${idx + 1} unit of measurement`}
-                                className="h-9 w-[92px] bg-background text-xs font-medium cursor-pointer"
-                              >
-                                <SelectValue placeholder="Select UOM" />
+                              <SelectTrigger className="h-10 w-full bg-white text-xs font-medium">
+                                <SelectValue placeholder="UOM" />
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="__NONE__">—</SelectItem>
@@ -1815,88 +2409,40 @@ export function ProcurementWorkflow({
                                 ))}
                               </SelectContent>
                             </Select>
-                          </td>
-                          <td className="py-3 px-2">
-                            <div className="flex items-center gap-1.5">
-                              <Input
-                                aria-label={`Item ${idx + 1} quantity`}
-                                type="number"
-                                min="1"
-                                step="1"
-                                value={row.indentQty}
-                                onChange={(e) =>
-                                  setIndentRows((rows) =>
-                                    rows.map((r) =>
-                                      r.id === row.id ? { ...r, indentQty: e.target.value } : r,
-                                    ),
-                                  )
-                                }
-                                className="h-9 w-[72px] text-center bg-background font-mono tabular-nums"
-                                required
-                              />
-                            </div>
-                          </td>
-                          <td className="py-3 px-2 text-right whitespace-nowrap">
-                            <p className="font-mono text-sm font-semibold tabular-nums text-foreground">
-                              {formatInr(lineAmounts.lineTotal)}
-                            </p>
-                            <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                              {lineAmounts.gstPercent > 0
-                                ? `Base ${formatInr(lineAmounts.baseAmount)} + ${formatInr(lineAmounts.gstAmount)}`
-                                : `Base ${formatInr(lineAmounts.baseAmount)}`}
-                            </p>
-                          </td>
-                          <td className="py-3 pl-1.5 pr-3 text-right">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Remove item ${idx + 1}`}
-                              onClick={() => {
-                                setOpenRateHistoryRowId((prev) => (prev === row.id ? null : prev));
-                                setOpenRowItemPopoverId((prev) => (prev === row.id ? null : prev));
-                                setIndentRows((rows) => rows.filter((r) => r.id !== row.id));
-                              }}
-                              className="size-8 text-muted-foreground hover:text-destructive cursor-pointer"
-                            >
-                              <Trash2 className="size-4" aria-hidden="true" />
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-border/60">
+                          <span className="text-xs text-muted-foreground">Amount</span>
+                          <span className="font-mono font-semibold text-sm text-foreground tabular-nums">
+                            {formatInr(lineAmounts.lineTotal)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
 
+            {/* Order Summary: Subtotal, Total GST, Grand Total */}
             {indentRows.length > 0 && (
-              <div className="rounded-lg border border-border bg-muted/25 px-4 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>
-                    Items:{" "}
-                    <strong className="font-mono text-foreground">{indentRows.length}</strong>
-                  </span>
-                  <span>
-                    Total Qty:{" "}
-                    <strong className="font-mono text-foreground">{draftTotals.totalQty}</strong>
-                  </span>
-                  <span>
-                    Subtotal:{" "}
-                    <strong className="font-mono text-foreground">
+              <div className="flex justify-end">
+                <div className="w-full sm:w-80 rounded-lg border border-border bg-white p-4 space-y-2.5 text-sm">
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Subtotal</span>
+                    <span className="font-mono font-medium text-foreground tabular-nums">
                       {formatInr(draftTotals.subtotal)}
-                    </strong>
-                  </span>
-                  <span>
-                    Total GST:{" "}
-                    <strong className="font-mono text-foreground">
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Total GST</span>
+                    <span className="font-mono font-medium text-foreground tabular-nums">
                       {formatInr(draftTotals.gstAmount)}
-                    </strong>
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-                  <div className="text-right">
-                    <span className="text-xs text-muted-foreground mr-2">PO Grand Total:</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-md bg-primary/10 border border-primary/20 px-3 py-2.5">
+                    <span className="font-semibold text-foreground">Grand Total</span>
                     <span className="font-mono text-base font-bold text-primary tabular-nums">
                       {formatInr(draftTotals.grandTotal)}
                     </span>
@@ -1906,7 +2452,8 @@ export function ProcurementWorkflow({
             )}
           </section>
 
-          <div className="flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-end">
+          {/* Bottom Action Buttons */}
+          <div className="flex flex-col-reverse gap-2.5 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-end">
             <Button
               type="button"
               variant="outline"
@@ -1914,20 +2461,161 @@ export function ProcurementWorkflow({
                 setEditingOrderId(null);
                 setIndentPageOpen(false);
               }}
-              className="h-11 px-6 text-sm font-medium cursor-pointer"
+              className="h-11 px-5 text-sm font-medium cursor-pointer"
             >
               Cancel
             </Button>
             <Button
+              type="button"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => savePurchaseOrder("draft")}
+              className="h-11 px-5 text-sm font-medium cursor-pointer"
+            >
+              Save as Draft
+            </Button>
+            <Button
               type="submit"
               disabled={isSaving}
-              className="h-11 px-7 text-sm font-semibold cursor-pointer"
+              className="h-11 px-6 text-sm font-semibold cursor-pointer"
             >
               <Check className="size-4" aria-hidden="true" />
-              {isSaving ? "Saving..." : isEditing ? "Save Changes" : "Create Purchase Order"}
+              {isSaving ? "Saving..." : isEditing ? "Save Purchase Order" : "Create Purchase Order"}
             </Button>
           </div>
         </form>
+
+        {/* Quick Add New Item Dialog */}
+        <Dialog open={newItemDialogOpen} onOpenChange={setNewItemDialogOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Add New Item</DialogTitle>
+              <DialogDescription className="sr-only">
+                Add a new item to this Purchase Order.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleConfirmAddNewItem} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="po-new-item-name" className="text-sm font-medium text-foreground">
+                  Item Name
+                </label>
+                <Input
+                  id="po-new-item-name"
+                  value={newItemName}
+                  onChange={(e) => setNewItemName(e.target.value)}
+                  placeholder="Enter item name"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="po-new-item-code" className="text-sm font-medium text-foreground">
+                    Item Code
+                  </label>
+                  <Input
+                    id="po-new-item-code"
+                    value={newItemCode}
+                    onChange={(e) => setNewItemCode(e.target.value)}
+                    placeholder="ITM-01"
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="po-new-item-size" className="text-sm font-medium text-foreground">
+                    Size
+                  </label>
+                  <Input
+                    id="po-new-item-size"
+                    value={newItemSize}
+                    onChange={(e) => setNewItemSize(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="po-new-item-rate" className="text-sm font-medium text-foreground">
+                    Rate (₹)
+                  </label>
+                  <Input
+                    id="po-new-item-rate"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={newItemRate}
+                    onChange={(e) => setNewItemRate(e.target.value)}
+                    placeholder="0.00"
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground block">GST</label>
+                  <Select value={newItemGst} onValueChange={setNewItemGst}>
+                    <SelectTrigger className="w-full font-mono">
+                      <SelectValue placeholder="0%" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {GST_RATE_OPTIONS.map((slab) => (
+                        <SelectItem key={slab} value={String(slab)}>
+                          {slab}%
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground block">UOM</label>
+                  <Select
+                    value={newItemUom || "__NONE__"}
+                    onValueChange={(v) => setNewItemUom(v === "__NONE__" ? "" : v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="UOM" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__NONE__">—</SelectItem>
+                      {availableUomNames.map((uomName) => (
+                        <SelectItem key={uomName} value={uomName}>
+                          {uomName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {onQuickCreateItemMaster && (
+                <label className="flex items-start gap-2.5 rounded-md border border-border bg-muted/30 p-3 text-xs cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newItemSaveToMaster}
+                    onChange={(e) => setNewItemSaveToMaster(e.target.checked)}
+                    className="mt-0.5 size-4 rounded border-border accent-primary cursor-pointer"
+                  />
+                  <span className="text-foreground leading-snug">
+                    Save to Item Master (authorized permission)
+                  </span>
+                </label>
+              )}
+
+              <DialogFooter className="gap-2 sm:gap-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setNewItemDialogOpen(false)}
+                  className="cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={isCreatingMasterItem} className="cursor-pointer">
+                  {isCreatingMasterItem ? "Saving..." : "Add Item"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
 
         <PurchaseOrderFormatDialog order={poPreviewOrder} onClose={() => setPoPreviewOrder(null)} />
       </div>
@@ -1939,8 +2627,7 @@ export function ProcurementWorkflow({
       {/* Top Header */}
       <header className="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-medium text-muted-foreground">Workspace / Procurement</p>
-          <h1 className="mt-2 text-3xl font-semibold leading-tight text-foreground">
+          <h1 className="text-3xl font-semibold leading-tight text-foreground">
             Purchase Order
           </h1>
         </div>
@@ -1970,9 +2657,9 @@ export function ProcurementWorkflow({
       {/* Simple Status Filter + Search */}
       <section
         aria-label="Purchase Order filters"
-        className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5">
           {(
             [
               {
@@ -2002,14 +2689,14 @@ export function ProcurementWorkflow({
               type="button"
               variant={statusFilter === tab.value ? "default" : "outline"}
               onClick={() => setStatusFilter(tab.value)}
-              className="h-10 px-4 text-sm font-medium whitespace-nowrap cursor-pointer"
+              className="h-10 px-4 text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               {tab.label}
             </Button>
           ))}
         </div>
 
-        <div className="relative w-full sm:max-w-xs">
+        <div className="relative w-full sm:w-64 lg:w-72 shrink-0">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -2080,7 +2767,7 @@ export function ProcurementWorkflow({
                   </span>
                 </div>
 
-                {/* Right group: PO View + Edit / Lock + Approve / Download PO / Send to Vendor + Reopen + See more */}
+                {/* Right group: PO View + Edit PO + Approve / Send to Vendor + Reopen + See more */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
                   <Button
                     type="button"
@@ -2093,7 +2780,7 @@ export function ProcurementWorkflow({
                     <Eye className="size-3.5" aria-hidden="true" />
                     PO View
                   </Button>
-                  {lockState.isEditable ? (
+                  {lockState.isEditable && (
                     <Button
                       type="button"
                       variant="outline"
@@ -2105,19 +2792,6 @@ export function ProcurementWorkflow({
                     >
                       <Pencil className="size-3.5" aria-hidden="true" />
                       Edit PO
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled
-                      aria-label={`Editing locked for ${order.poNumber}`}
-                      title={lockState.reason}
-                      className="h-8 px-2.5 text-xs font-medium opacity-60 cursor-not-allowed flex items-center gap-1.5"
-                    >
-                      <Lock className="size-3" aria-hidden="true" />
-                      Locked
                     </Button>
                   )}
 
@@ -2134,31 +2808,6 @@ export function ProcurementWorkflow({
                     </Button>
                   )}
 
-                  {canDownloadPurchaseOrderPdf(order.status) && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        try {
-                          generatePurchaseRequestPdf(order);
-                          toast.success(
-                            `Purchase Order (PO) PDF downloaded for ${order.poNumber}.`,
-                          );
-                        } catch (error) {
-                          const message =
-                            error instanceof Error ? error.message : "Could not generate PDF.";
-                          toast.error(`PDF generation failed: ${message}`);
-                        }
-                      }}
-                      aria-label={`Download PO PDF for ${order.poNumber}`}
-                      className="h-8 px-3 text-xs font-semibold whitespace-nowrap cursor-pointer border-emerald-600/30 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                    >
-                      <FileDown className="size-3.5" aria-hidden="true" />
-                      Download PO
-                    </Button>
-                  )}
-
                   {(order.status === "Approved" || order.status === "Sent to Vendor") && (
                     <Button
                       type="button"
@@ -2166,10 +2815,10 @@ export function ProcurementWorkflow({
                       variant={order.status === "Sent to Vendor" ? "outline" : "default"}
                       disabled={isSendingThis || isSaving}
                       onClick={() => handleSendToVendorClick(order)}
-                      className="h-8 px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                      className="h-8 px-3.5 text-xs font-semibold whitespace-nowrap cursor-pointer flex items-center gap-1.5"
                     >
-                      <FileDown className="size-3.5" aria-hidden="true" />
-                      {isSendingThis ? "Generating PDF..." : "Send to Vendor"}
+                      <MessageCircle className="size-3.5" aria-hidden="true" />
+                      {isSendingThis ? "Sending..." : "Send to Vendor"}
                     </Button>
                   )}
 
@@ -2221,15 +2870,6 @@ export function ProcurementWorkflow({
               {/* Collapsible Itemized Details (Hidden by default) */}
               {isExpanded && (
                 <div className="border-t border-border/80 bg-muted/10 p-4 sm:px-5 sm:py-4 space-y-3">
-                  {!lockState.isEditable && (
-                    <div className="rounded-md border border-border bg-card px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                        <Lock className="size-3.5 text-emerald-700" aria-hidden="true" />
-                        {lockState.reason}
-                      </span>
-                    </div>
-                  )}
-
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                     <span className="font-semibold text-foreground">
                       Itemized Items ({order.items.length}{" "}
@@ -2244,7 +2884,7 @@ export function ProcurementWorkflow({
                       </span>
                     </div>
                   </div>
-                  <div className="overflow-x-auto rounded-md border border-border bg-card">
+                  <div className="hidden md:block overflow-x-auto rounded-md border border-border bg-card">
                     <table className="w-full text-left text-xs sm:text-sm">
                       <thead className="bg-muted/40 border-b border-border text-[11px] font-medium text-muted-foreground">
                         <tr>
@@ -2302,6 +2942,42 @@ export function ProcurementWorkflow({
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Mobile Itemized Cards */}
+                  <div className="md:hidden divide-y divide-border rounded-md border border-border bg-card">
+                    {order.items.map((item, idx) => {
+                      const qty = item.indentQty ?? item.expectedQty;
+                      const calc = calculatePurchaseLineAmounts({
+                        qty,
+                        rate: item.rate ?? 0,
+                        gstPercent: item.gstPercent ?? 0,
+                      });
+                      return (
+                        <div key={item.id} className="p-3 space-y-1.5 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-foreground break-words">
+                                {idx + 1}. {item.itemName}
+                              </p>
+                              <p className="font-mono text-[11px] text-muted-foreground">
+                                {item.code}
+                                {item.indentSize && item.indentSize !== "—" ? ` · ${item.indentSize}` : ""}
+                              </p>
+                            </div>
+                            <span className="font-mono font-bold text-foreground shrink-0 tabular-nums">
+                              {formatInr(calc.lineTotal)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/50">
+                            <span>Qty: {qty} {item.uom || ""}</span>
+                            <span>
+                              Rate: {item.rate !== undefined && Number.isFinite(item.rate) ? formatInr(item.rate) : "—"} · GST {calc.gstPercent}%
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </article>
@@ -2321,10 +2997,6 @@ export function ProcurementWorkflow({
                   : statusFilter === "Purchase Request Created" && !searchQuery.trim()
                     ? "No pending Purchase Orders in PO Create"
                     : "No matching Purchase Orders"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Create a Purchase Order (PO) with your required items and approve it to download its
-                PDF or send to the vendor.
               </p>
             </div>
             <Button
@@ -2354,18 +3026,12 @@ export function ProcurementWorkflow({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Reopen Approved Purchase Order</DialogTitle>
-            <DialogDescription>
-              Reopening{" "}
-              <strong className="font-mono text-foreground">{reopenTargetOrder?.poNumber}</strong>{" "}
-              returns its status to <strong>Purchase Order Created (Pending Approval)</strong> so
-              line items and quantities can be edited again.
+            <DialogDescription className="sr-only">
+              Reopen {reopenTargetOrder?.poNumber} for editing.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900 space-y-2.5">
-            <p className="font-medium">
-              Authorized Role Verification Required (Procurement Manager / Admin)
-            </p>
+          <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900">
             <label className="flex items-start gap-2.5 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -2374,8 +3040,8 @@ export function ProcurementWorkflow({
                 className="mt-0.5 size-4 rounded border-border accent-primary cursor-pointer"
               />
               <span className="text-foreground leading-snug">
-                I confirm I am acting as an authorized Procurement Manager / Admin to unlock and
-                reopen this Purchase Order.
+                Confirm Manager / Admin authorization to reopen{" "}
+                <strong className="font-mono">{reopenTargetOrder?.poNumber}</strong>
               </span>
             </label>
           </div>
@@ -2413,6 +3079,75 @@ export function ProcurementWorkflow({
       </Dialog>
 
       <PurchaseOrderFormatDialog order={poPreviewOrder} onClose={() => setPoPreviewOrder(null)} />
+
+      {/* Save Vendor WhatsApp Number Dialog when Party Master has no phone */}
+      <Dialog
+        open={Boolean(whatsappPromptOrder)}
+        onOpenChange={(open) => {
+          if (!open && !isSavingVendorPhone) {
+            setWhatsappPromptOrder(null);
+            setWhatsappPhoneInput("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handleSavePhoneAndOpenWhatsApp} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Vendor WhatsApp Number</DialogTitle>
+              <DialogDescription className="sr-only">
+                Save phone number for {whatsappPromptOrder?.supplierName}.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="vendor-whatsapp-phone"
+                className="block text-sm font-medium text-foreground"
+              >
+                Phone / WhatsApp Number
+              </label>
+              <div className="relative">
+                <Phone
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  id="vendor-whatsapp-phone"
+                  type="tel"
+                  value={whatsappPhoneInput}
+                  onChange={(e) => setWhatsappPhoneInput(e.target.value)}
+                  placeholder="e.g. 9876543210 or +91 9876543210"
+                  autoFocus
+                  className="h-10 pl-9 font-mono"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSavingVendorPhone}
+                onClick={() => {
+                  setWhatsappPromptOrder(null);
+                  setWhatsappPhoneInput("");
+                }}
+                className="cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSavingVendorPhone || isSaving}
+                className="cursor-pointer flex items-center gap-1.5"
+              >
+                <MessageCircle className="size-4" aria-hidden="true" />
+                {isSavingVendorPhone ? "Saving..." : "Save & Open WhatsApp"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

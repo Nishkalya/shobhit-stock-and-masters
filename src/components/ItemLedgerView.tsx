@@ -208,7 +208,7 @@ export function ItemLedgerView({
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
-                  className="w-[var(--radix-popover-trigger-width)] min-w-[320px] p-0"
+                  className="w-[var(--radix-popover-trigger-width)] min-w-[260px] max-w-[calc(100vw-2rem)] p-0"
                   align="start"
                 >
                   <Command>
@@ -435,7 +435,7 @@ export function ItemLedgerView({
         </div>
 
         <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <div className="overflow-x-auto">
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="bg-muted/70 text-muted-foreground border-b border-border">
                 <tr>
@@ -469,6 +469,40 @@ export function ItemLedgerView({
               </tbody>
             </table>
           </div>
+          <div className="sm:hidden divide-y divide-border">
+            {report.storeBreakdown.map((row) => (
+              <div key={row.store} className="p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground break-words">{row.store}</span>
+                  <span className="text-muted-foreground shrink-0">{row.uom}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Item Ledger</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {row.itemLedgerQty}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Stock Ledger</span>
+                    <span className="font-semibold text-foreground tabular-nums">
+                      {row.stockLedgerQty}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-muted-foreground block text-[10px]">Diff</span>
+                    <span
+                      className={`font-semibold tabular-nums ${
+                        row.diff === 0 ? "text-emerald-700" : "text-red-600"
+                      }`}
+                    >
+                      {row.diff > 0 ? `+${row.diff}` : row.diff}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -487,7 +521,7 @@ export function ItemLedgerView({
         </div>
 
         <div className="overflow-hidden rounded-lg border border-border bg-card">
-          <div className="overflow-x-auto">
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[1040px] border-collapse text-left text-xs">
               <thead className="bg-muted/70 text-muted-foreground border-b border-border">
                 <tr>
@@ -644,17 +678,124 @@ export function ItemLedgerView({
               </tbody>
             </table>
           </div>
+
+          {/* Mobile Stacked Transactions Card View for Phones */}
+          <div className="divide-y divide-border md:hidden">
+            {/* Opening Balance Card */}
+            <div className="p-3 bg-muted/20 space-y-1 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-foreground">Opening Balance</span>
+                <span className="font-mono text-muted-foreground">{fromDateDisplay}</span>
+              </div>
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Value: {formatInr(report.openingValue)}</span>
+                <span className="font-bold text-foreground font-mono tabular-nums">{report.openingQty} units</span>
+              </div>
+            </div>
+
+            {report.transactions.map((row) => {
+              const isInTx = row.inQty > 0 && row.outQty === 0;
+              const isOutTx = row.outQty > 0;
+              const isDealloc = row.transaction.toLowerCase().includes("deallocation");
+              return (
+                <div
+                  key={row.id}
+                  onClick={() => setActiveRowDetail(row)}
+                  className={`p-3 space-y-2 cursor-pointer transition-colors ${
+                    row.isIndentClearance ? "bg-emerald-50/70" : "hover:bg-muted/30"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`font-semibold text-xs ${
+                            isDealloc
+                              ? "text-amber-700"
+                              : isInTx
+                                ? "text-emerald-700"
+                                : isOutTx
+                                  ? "text-red-600"
+                                  : "text-foreground"
+                          }`}
+                        >
+                          {row.transaction}
+                        </span>
+                        {row.isIndentClearance && (
+                          <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-medium">
+                            Clearance
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                        {row.date} · {row.docRef || "—"}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-mono font-bold text-sm text-blue-600 tabular-nums">
+                        Bal: {row.balance}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-muted-foreground truncate">
+                    Party: <span className="text-foreground">{row.partyUser || "—"}</span>
+                    {row.orderNo && ` · Order: ${row.orderNo}`}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border/50 text-[11px] font-mono">
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">IN / OUT</span>
+                      {row.inQty > 0 && (
+                        <span className="text-emerald-600 font-semibold tabular-nums">+{row.inQty}</span>
+                      )}
+                      {row.outQty > 0 && (
+                        <span className="text-red-600 font-semibold tabular-nums">−{row.outQty}</span>
+                      )}
+                      {row.inQty === 0 && row.outQty === 0 && <span className="text-muted-foreground">—</span>}
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[10px]">RATE</span>
+                      <span className="text-foreground tabular-nums">{formatInr(row.rate)}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-muted-foreground block text-[10px]">VALUE</span>
+                      <span className="text-foreground font-semibold tabular-nums">{formatInr(row.value)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {report.transactions.length === 0 && (
+              <div className="p-6 text-center text-xs text-muted-foreground">
+                No stock ledger transactions recorded in the selected date range.
+              </div>
+            )}
+
+            {/* Closing Balance Card */}
+            <div className="p-3 bg-muted/40 space-y-1 text-xs border-t border-border">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-foreground">Closing Balance</span>
+                <span className="font-mono text-muted-foreground">{toDateDisplay}</span>
+              </div>
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Value: {formatInr(report.closingValue)}</span>
+                <span className="font-bold text-blue-600 font-mono tabular-nums">{report.closingQty} units</span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
       {/* Incoming Vendor Receipts & Outgoing Movements Breakdown Tables */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <section className="rounded-lg border border-border bg-card p-5 space-y-3">
+        <section className="rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3 min-w-0">
           <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
-            <ArrowDownToLine className="size-4 text-emerald-700" aria-hidden="true" />
-            Incoming Vendor Receipts &amp; Purchase History
+            <ArrowDownToLine className="size-4 text-emerald-700 shrink-0" aria-hidden="true" />
+            <span>Incoming Vendor Receipts &amp; Purchase History</span>
           </h3>
-          <div className="overflow-x-auto rounded-md border border-border">
+          <div className="hidden sm:block overflow-x-auto rounded-md border border-border">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/70 text-muted-foreground border-b border-border">
                 <tr>
@@ -702,14 +843,45 @@ export function ItemLedgerView({
               </tbody>
             </table>
           </div>
+          <div className="sm:hidden divide-y divide-border rounded-md border border-border">
+            {report.incomingReceipts.map((row) => (
+              <div key={row.id} className="p-3 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-foreground">{row.grnNumber}</p>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      {row.date} · PO {row.piNumber}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 font-mono">
+                    <span className="font-bold text-emerald-600 tabular-nums">+{row.qty}</span>
+                    <p className="text-[11px] text-foreground tabular-nums">{formatInr(row.rate)}</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                  <span className="truncate font-medium text-foreground">{row.supplierName}</span>
+                  {row.refType === "Direct Shipment" && (
+                    <span className="text-[10px] font-medium text-amber-700 shrink-0">
+                      Direct Shipment
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+            {report.incomingReceipts.length === 0 && (
+              <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+                No incoming vendor receipts recorded for this item in range.
+              </p>
+            )}
+          </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card p-5 space-y-3">
+        <section className="rounded-lg border border-border bg-card p-4 sm:p-5 space-y-3 min-w-0">
           <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
-            <ArrowUpFromLine className="size-4 text-red-600" aria-hidden="true" />
-            Outgoing Movements &amp; Sale Orders
+            <ArrowUpFromLine className="size-4 text-red-600 shrink-0" aria-hidden="true" />
+            <span>Outgoing Movements &amp; Sale Orders</span>
           </h3>
-          <div className="overflow-x-auto rounded-md border border-border">
+          <div className="hidden sm:block overflow-x-auto rounded-md border border-border">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/70 text-muted-foreground border-b border-border">
                 <tr>
@@ -766,6 +938,48 @@ export function ItemLedgerView({
               </tbody>
             </table>
           </div>
+          <div className="sm:hidden divide-y divide-border rounded-md border border-border">
+            {report.outgoingMovements.map((row) => (
+              <div key={row.id} className="p-3 space-y-1.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-foreground break-words">
+                      {row.reference}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      {row.date}
+                      {row.status ? ` · ${row.status}` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                    <span
+                      className={`font-mono font-bold tabular-nums ${
+                        row.direction === "Receive" ? "text-emerald-600" : "text-red-600"
+                      }`}
+                    >
+                      {row.direction === "Receive" ? "+" : "−"}
+                      {row.quantity}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                        row.direction === "Receive"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-red-50 text-red-700"
+                      }`}
+                    >
+                      {row.direction}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-muted-foreground truncate">{row.partyOrDestination}</p>
+              </div>
+            ))}
+            {report.outgoingMovements.length === 0 && (
+              <p className="px-3 py-8 text-center text-xs text-muted-foreground">
+                No outgoing movements or sale orders recorded for this item in range.
+              </p>
+            )}
+          </div>
         </section>
       </div>
 
@@ -785,7 +999,7 @@ export function ItemLedgerView({
           </DialogHeader>
           {activeRowDetail && (
             <div className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 rounded-md border border-border bg-muted/30 p-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md border border-border bg-muted/30 p-3.5">
                 <div>
                   <p className="text-muted-foreground">Transaction Type</p>
                   <p className="mt-0.5 font-semibold text-foreground">

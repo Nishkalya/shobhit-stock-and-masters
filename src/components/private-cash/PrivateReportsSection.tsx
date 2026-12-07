@@ -257,250 +257,473 @@ export function PrivateReportsSection({ state }: { state: PrivateModuleState }) 
 
       {/* Report Body */}
       {activeTab === "daily-cash" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[540px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3 text-right">Entries</th>
-                <th className="px-4 py-3 text-right">Cash In</th>
-                <th className="px-4 py-3 text-right">Cash Out</th>
-                <th className="px-4 py-3 text-right">Net Cash</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {dailyRows.map((row) => (
-                <tr key={row.date}>
-                  <td className="px-4 py-3 font-medium">{row.date}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{row.entriesCount}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
-                    {formatMoneyInr(row.cashIn)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
-                    {formatMoneyInr(row.cashOut)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold tabular-nums">
-                    {formatMoneyInr(row.netCash)}
-                  </td>
-                </tr>
-              ))}
-              {dailyRows.length === 0 && (
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                    No cash transactions found for the selected date range.
-                  </td>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3 text-right">Entries</th>
+                  <th className="px-4 py-3 text-right">Cash In</th>
+                  <th className="px-4 py-3 text-right">Cash Out</th>
+                  <th className="px-4 py-3 text-right">Net Cash</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {dailyRows.map((row) => (
+                  <tr key={row.date}>
+                    <td className="px-4 py-3 font-medium">{row.date}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.entriesCount}</td>
+                    <td className="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
+                      {formatMoneyInr(row.cashIn)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
+                      {formatMoneyInr(row.cashOut)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums">
+                      {formatMoneyInr(row.netCash)}
+                    </td>
+                  </tr>
+                ))}
+                {dailyRows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                      No cash transactions found for the selected date range.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="sm:hidden divide-y divide-border">
+            {dailyRows.map((row) => (
+              <div key={row.date} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-foreground">{row.date}</span>
+                  <span className="text-muted-foreground">{row.entriesCount} entries</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono text-[11px] pt-1 border-t border-border/50">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">In</span>
+                    <span className="font-semibold text-emerald-700">
+                      {formatMoneyInr(row.cashIn)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Out</span>
+                    <span className="font-semibold text-rose-700">
+                      {formatMoneyInr(row.cashOut)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-muted-foreground block text-[10px]">Net</span>
+                    <span className="font-bold text-foreground">{formatMoneyInr(row.netCash)}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {dailyRows.length === 0 && (
+              <p className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No cash transactions found for the selected date range.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === "monthly-cash" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[540px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Month</th>
-                <th className="px-4 py-3 text-right">Entries</th>
-                <th className="px-4 py-3 text-right">Total Cash In</th>
-                <th className="px-4 py-3 text-right">Total Cash Out</th>
-                <th className="px-4 py-3 text-right">Net Cash</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {monthlyRows.map((row) => (
-                <tr key={row.month}>
-                  <td className="px-4 py-3 font-medium">{row.month}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{row.entriesCount}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
-                    {formatMoneyInr(row.cashIn)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
-                    {formatMoneyInr(row.cashOut)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold tabular-nums">
-                    {formatMoneyInr(row.netCash)}
-                  </td>
-                </tr>
-              ))}
-              {monthlyRows.length === 0 && (
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                    No monthly cash records found.
-                  </td>
+                  <th className="px-4 py-3">Month</th>
+                  <th className="px-4 py-3 text-right">Entries</th>
+                  <th className="px-4 py-3 text-right">Total Cash In</th>
+                  <th className="px-4 py-3 text-right">Total Cash Out</th>
+                  <th className="px-4 py-3 text-right">Net Cash</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {monthlyRows.map((row) => (
+                  <tr key={row.month}>
+                    <td className="px-4 py-3 font-medium">{row.month}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.entriesCount}</td>
+                    <td className="px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
+                      {formatMoneyInr(row.cashIn)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-rose-700 tabular-nums">
+                      {formatMoneyInr(row.cashOut)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums">
+                      {formatMoneyInr(row.netCash)}
+                    </td>
+                  </tr>
+                ))}
+                {monthlyRows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                      No monthly cash records found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="sm:hidden divide-y divide-border">
+            {monthlyRows.map((row) => (
+              <div key={row.month} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-foreground">{row.month}</span>
+                  <span className="text-muted-foreground">{row.entriesCount} entries</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono text-[11px] pt-1 border-t border-border/50">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">In</span>
+                    <span className="font-semibold text-emerald-700">
+                      {formatMoneyInr(row.cashIn)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Out</span>
+                    <span className="font-semibold text-rose-700">
+                      {formatMoneyInr(row.cashOut)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-muted-foreground block text-[10px]">Net</span>
+                    <span className="font-bold text-foreground">{formatMoneyInr(row.netCash)}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {monthlyRows.length === 0 && (
+              <p className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No monthly cash records found.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === "purchase" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Purchase No</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3">Supplier</th>
-                <th className="px-4 py-3">Mode</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3 text-right">Paid</th>
-                <th className="px-4 py-3 text-right">Balance Due</th>
-                <th className="px-4 py-3">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {purchaseRows.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold">{p.purchaseNumber}</td>
-                  <td className="px-4 py-3">{p.date}</td>
-                  <td className="px-4 py-3 font-medium">{p.supplierName}</td>
-                  <td className="px-4 py-3">{p.paymentMode}</td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                    {formatMoneyInr(p.totalAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoneyInr(p.paidAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoneyInr(p.balanceDue)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <PrivateInvoiceStatusBadge status={p.paymentStatus} />
-                  </td>
-                </tr>
-              ))}
-              {purchaseRows.length === 0 && (
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                    No purchase entries in selected date range.
-                  </td>
+                  <th className="px-4 py-3">Purchase No</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Supplier</th>
+                  <th className="px-4 py-3">Mode</th>
+                  <th className="px-4 py-3 text-right">Total</th>
+                  <th className="px-4 py-3 text-right">Paid</th>
+                  <th className="px-4 py-3 text-right">Balance Due</th>
+                  <th className="px-4 py-3">Status</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {purchaseRows.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold">{p.purchaseNumber}</td>
+                    <td className="px-4 py-3">{p.date}</td>
+                    <td className="px-4 py-3 font-medium">{p.supplierName}</td>
+                    <td className="px-4 py-3">{p.paymentMode}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                      {formatMoneyInr(p.totalAmount)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatMoneyInr(p.paidAmount)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatMoneyInr(p.balanceDue)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <PrivateInvoiceStatusBadge status={p.paymentStatus} />
+                    </td>
+                  </tr>
+                ))}
+                {purchaseRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      No purchase entries in selected date range.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="md:hidden divide-y divide-border">
+            {purchaseRows.map((p) => (
+              <div key={p.id} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono font-bold text-foreground">{p.purchaseNumber}</p>
+                    <p className="font-medium text-foreground break-words">{p.supplierName}</p>
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {p.date} · {p.paymentMode}
+                    </p>
+                  </div>
+                  <PrivateInvoiceStatusBadge status={p.paymentStatus} />
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Total</span>
+                    <span className="font-semibold text-foreground">
+                      {formatMoneyInr(p.totalAmount)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Paid</span>
+                    <span className="text-foreground">{formatMoneyInr(p.paidAmount)}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-muted-foreground block text-[10px]">Due</span>
+                    <span className="font-bold text-rose-700">{formatMoneyInr(p.balanceDue)}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {purchaseRows.length === 0 && (
+              <p className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No purchase entries in selected date range.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === "sales" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Invoice No</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Mode</th>
-                <th className="px-4 py-3 text-right">Grand Total</th>
-                <th className="px-4 py-3 text-right">Received</th>
-                <th className="px-4 py-3 text-right">Balance Due</th>
-                <th className="px-4 py-3">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {saleRows.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold">{s.invoiceNumber}</td>
-                  <td className="px-4 py-3">{s.date}</td>
-                  <td className="px-4 py-3 font-medium">{s.customerName}</td>
-                  <td className="px-4 py-3">{s.paymentMode}</td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                    {formatMoneyInr(s.grandTotal)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoneyInr(s.receivedAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoneyInr(s.balanceDue)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <PrivateInvoiceStatusBadge status={s.paymentStatus} />
-                  </td>
-                </tr>
-              ))}
-              {saleRows.length === 0 && (
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                    No sales entries in selected date range.
-                  </td>
+                  <th className="px-4 py-3">Invoice No</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Mode</th>
+                  <th className="px-4 py-3 text-right">Grand Total</th>
+                  <th className="px-4 py-3 text-right">Received</th>
+                  <th className="px-4 py-3 text-right">Balance Due</th>
+                  <th className="px-4 py-3">Status</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {saleRows.map((s) => (
+                  <tr key={s.id}>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold">{s.invoiceNumber}</td>
+                    <td className="px-4 py-3">{s.date}</td>
+                    <td className="px-4 py-3 font-medium">{s.customerName}</td>
+                    <td className="px-4 py-3">{s.paymentMode}</td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                      {formatMoneyInr(s.grandTotal)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatMoneyInr(s.receivedAmount)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatMoneyInr(s.balanceDue)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <PrivateInvoiceStatusBadge status={s.paymentStatus} />
+                    </td>
+                  </tr>
+                ))}
+                {saleRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      No sales entries in selected date range.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="md:hidden divide-y divide-border">
+            {saleRows.map((s) => (
+              <div key={s.id} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono font-bold text-foreground">{s.invoiceNumber}</p>
+                    <p className="font-medium text-foreground break-words">{s.customerName}</p>
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {s.date} · {s.paymentMode}
+                    </p>
+                  </div>
+                  <PrivateInvoiceStatusBadge status={s.paymentStatus} />
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Total</span>
+                    <span className="font-semibold text-foreground">
+                      {formatMoneyInr(s.grandTotal)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Recv</span>
+                    <span className="text-emerald-700">{formatMoneyInr(s.receivedAmount)}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-muted-foreground block text-[10px]">Due</span>
+                    <span className="font-bold text-rose-700">{formatMoneyInr(s.balanceDue)}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {saleRows.length === 0 && (
+              <p className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No sales entries in selected date range.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === "stock" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[740px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Item Code</th>
-                <th className="px-4 py-3">Item Name</th>
-                <th className="px-4 py-3">Unit</th>
-                <th className="px-4 py-3 text-right">Opening</th>
-                <th className="px-4 py-3 text-right">Purchased</th>
-                <th className="px-4 py-3 text-right">Sold</th>
-                <th className="px-4 py-3 text-right">Available</th>
-                <th className="px-4 py-3 text-right">Stock Value (Cost)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {stockRows.map((row) => (
-                <tr key={row.itemId}>
-                  <td className="px-4 py-3 font-mono text-xs">{row.itemCode}</td>
-                  <td className="px-4 py-3 font-medium">{row.itemName}</td>
-                  <td className="px-4 py-3">{row.unit}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{row.openingStock}</td>
-                  <td className="px-4 py-3 text-right text-emerald-700 tabular-nums">
-                    +{row.purchasedQty}
-                  </td>
-                  <td className="px-4 py-3 text-right text-rose-700 tabular-nums">
-                    −{row.soldQty}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold tabular-nums">
-                    {row.availableStock}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                    {formatMoneyInr(row.stockValueAtPurchase)}
-                  </td>
-                </tr>
-              ))}
-              {stockRows.length === 0 && (
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[740px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                    No private items created yet.
-                  </td>
+                  <th className="px-4 py-3">Item Code</th>
+                  <th className="px-4 py-3">Item Name</th>
+                  <th className="px-4 py-3">Unit</th>
+                  <th className="px-4 py-3 text-right">Opening</th>
+                  <th className="px-4 py-3 text-right">Purchased</th>
+                  <th className="px-4 py-3 text-right">Sold</th>
+                  <th className="px-4 py-3 text-right">Available</th>
+                  <th className="px-4 py-3 text-right">Stock Value (Cost)</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {stockRows.map((row) => (
+                  <tr key={row.itemId}>
+                    <td className="px-4 py-3 font-mono text-xs">{row.itemCode}</td>
+                    <td className="px-4 py-3 font-medium">{row.itemName}</td>
+                    <td className="px-4 py-3">{row.unit}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.openingStock}</td>
+                    <td className="px-4 py-3 text-right text-emerald-700 tabular-nums">
+                      +{row.purchasedQty}
+                    </td>
+                    <td className="px-4 py-3 text-right text-rose-700 tabular-nums">
+                      −{row.soldQty}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums">
+                      {row.availableStock}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                      {formatMoneyInr(row.stockValueAtPurchase)}
+                    </td>
+                  </tr>
+                ))}
+                {stockRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      No private items created yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="md:hidden divide-y divide-border">
+            {stockRows.map((row) => (
+              <div key={row.itemId} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground break-words">{row.itemName}</p>
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {row.itemCode} · {row.unit}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="font-mono font-bold text-foreground">Avail: {row.availableStock}</p>
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {formatMoneyInr(row.stockValueAtPurchase)}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border/50 font-mono text-[11px]">
+                  <span>Open: {row.openingStock}</span>
+                  <span className="text-emerald-700">+{row.purchasedQty}</span>
+                  <span className="text-right text-rose-700">−{row.soldQty}</span>
+                </div>
+              </div>
+            ))}
+            {stockRows.length === 0 && (
+              <p className="px-4 py-10 text-center text-xs text-muted-foreground">
+                No private items created yet.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
       {activeTab === "outstanding" && (
-        <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-            <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Doc No</th>
-                <th className="px-4 py-3">Party</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3 text-right">Settled</th>
-                <th className="px-4 py-3 text-right">Balance Due</th>
-                <th className="px-4 py-3">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {outstandingRows.map((row) => (
-                <tr key={row.id}>
-                  <td className="px-4 py-3">
+        <div className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+              <thead className="bg-muted/70 text-xs font-semibold text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Doc No</th>
+                  <th className="px-4 py-3">Party</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3 text-right">Total</th>
+                  <th className="px-4 py-3 text-right">Settled</th>
+                  <th className="px-4 py-3 text-right">Balance Due</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {outstandingRows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
+                          row.kind === "Customer Receivable"
+                            ? "bg-emerald-50 text-emerald-800"
+                            : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {row.kind}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold">{row.docNumber}</td>
+                    <td className="px-4 py-3 font-medium">{row.partyName}</td>
+                    <td className="px-4 py-3">{row.date}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatMoneyInr(row.totalAmount)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatMoneyInr(row.settledAmount)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-rose-700 tabular-nums">
+                      {formatMoneyInr(row.balanceDue)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <PrivateInvoiceStatusBadge status={row.status} />
+                    </td>
+                  </tr>
+                ))}
+                {outstandingRows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                      All customer and supplier accounts are settled for this range.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="md:hidden divide-y divide-border">
+            {outstandingRows.map((row) => (
+              <div key={row.id} className="p-3.5 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
                     <span
-                      className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
+                      className={`inline-flex rounded px-2 py-0.5 text-[10px] font-semibold mb-1 ${
                         row.kind === "Customer Receivable"
                           ? "bg-emerald-50 text-emerald-800"
                           : "bg-amber-50 text-amber-800"
@@ -508,33 +731,36 @@ export function PrivateReportsSection({ state }: { state: PrivateModuleState }) 
                     >
                       {row.kind}
                     </span>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs font-semibold">{row.docNumber}</td>
-                  <td className="px-4 py-3 font-medium">{row.partyName}</td>
-                  <td className="px-4 py-3">{row.date}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoneyInr(row.totalAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
-                    {formatMoneyInr(row.settledAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-bold text-rose-700 tabular-nums">
-                    {formatMoneyInr(row.balanceDue)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <PrivateInvoiceStatusBadge status={row.status} />
-                  </td>
-                </tr>
-              ))}
-              {outstandingRows.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                    All customer and supplier accounts are settled for this range.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                    <p className="font-mono font-bold text-foreground">{row.docNumber}</p>
+                    <p className="font-medium text-foreground break-words">{row.partyName}</p>
+                    <p className="font-mono text-[11px] text-muted-foreground">{row.date}</p>
+                  </div>
+                  <PrivateInvoiceStatusBadge status={row.status} />
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-border/50 font-mono text-[11px]">
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Total</span>
+                    <span className="text-foreground">{formatMoneyInr(row.totalAmount)}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[10px]">Settled</span>
+                    <span className="text-foreground">{formatMoneyInr(row.settledAmount)}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-muted-foreground block text-[10px]">Balance Due</span>
+                    <span className="font-bold text-rose-700">
+                      {formatMoneyInr(row.balanceDue)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {outstandingRows.length === 0 && (
+              <p className="px-4 py-10 text-center text-xs text-muted-foreground">
+                All customer and supplier accounts are settled for this range.
+              </p>
+            )}
+          </div>
         </div>
       )}
 
