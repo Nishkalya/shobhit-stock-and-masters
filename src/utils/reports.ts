@@ -1,5 +1,6 @@
 import type { PurchaseOrder } from "@/components/ProcurementWorkflow";
 import type { GoodsReceipt } from "@/components/PurchaseReceivingModule";
+import type { DebitCreditNoteRecord } from "./debit-credit-notes";
 import { roundCurrency, type SaleOrder, type VendorBillPaymentStatus } from "./sale-orders";
 import {
   buildMixedPaymentLedger,
@@ -12,7 +13,8 @@ import {
   type PaymentSummaryMetrics,
 } from "./payments";
 
-export type ReportTab = "overview" | "procurement" | "sales" | "inventory" | "payments";
+export type ReportTab =
+  "overview" | "procurement" | "sales" | "inventory" | "payments" | "vendor-ledger";
 
 export type ReportMasterLike = {
   id: string;
@@ -121,6 +123,101 @@ export function buildItemRateLookup(masterItems: ReportMasterLike[]): Map<string
   return map;
 }
 
+export type ExecutiveSummaryMatrixRow = {
+  id: string;
+  targetTab: Exclude<ReportTab, "overview">;
+  moduleArea: string;
+  keyVolume: string;
+  financialValue: string;
+  openPending: string;
+  actionLabel: string;
+};
+
+export function buildExecutiveSummaryMatrixRows(
+  executiveSummary: ExecutiveSummaryReport,
+  formatInrFn: (amount: number) => string,
+  filters?: {
+    searchQuery?: string | undefined;
+    areaFilter?: string | undefined;
+  },
+): ExecutiveSummaryMatrixRow[] {
+  const allRows: ExecutiveSummaryMatrixRow[] = [
+    {
+      id: "master-catalog",
+      targetTab: "inventory",
+      moduleArea: "Master Data & Catalog",
+      keyVolume: `${executiveSummary.activeItemsCount} active items · ${
+        executiveSummary.activeVendorsCount + executiveSummary.activeCustomersCount
+      } parties`,
+      financialValue: "—",
+      openPending: `${executiveSummary.totalMovements} stock logs`,
+      actionLabel: "View Valuation",
+    },
+    {
+      id: "warehouse-inventory",
+      targetTab: "inventory",
+      moduleArea: "Warehouse Inventory",
+      keyVolume: `${executiveSummary.totalInventoryUnits.toLocaleString("en-IN")} units on hand`,
+      financialValue: formatInrFn(executiveSummary.totalInventoryValue),
+      openPending: `${executiveSummary.lowStockCount} low / ${executiveSummary.outOfStockCount} out`,
+      actionLabel: "Open Report",
+    },
+    {
+      id: "procurement-grn",
+      targetTab: "procurement",
+      moduleArea: "Procurement (PO & GRN)",
+      keyVolume: `${executiveSummary.totalPIs} POs · ${executiveSummary.totalGRNs} GRNs (${executiveSummary.totalGRNUnits} units)`,
+      financialValue: `${formatInrFn(executiveSummary.paymentMetrics.totalVendorBilled)} billed`,
+      openPending: `${executiveSummary.openPIs} open POs`,
+      actionLabel: "Open Report",
+    },
+    {
+      id: "sales-invoices",
+      targetTab: "sales",
+      moduleArea: "Sales Orders & Invoices",
+      keyVolume: `${executiveSummary.totalSaleOrders} orders · ${executiveSummary.dispatchedSaleOrders} dispatched`,
+      financialValue: formatInrFn(executiveSummary.paymentMetrics.totalSalesBilled),
+      openPending: `${formatInrFn(executiveSummary.paymentMetrics.totalSalesReceivable)} due`,
+      actionLabel: "Open Report",
+    },
+    {
+      id: "payments-aging",
+      targetTab: "payments",
+      moduleArea: "Payments (Receivable & Payable)",
+      keyVolume: `${executiveSummary.paymentMetrics.combinedCount} payment records`,
+      financialValue: `In ${formatInrFn(executiveSummary.paymentMetrics.totalSalesReceived)} / Out ${formatInrFn(
+        executiveSummary.paymentMetrics.totalVendorPaid,
+      )}`,
+      openPending: `Net ${executiveSummary.paymentMetrics.netCashflow >= 0 ? "+" : ""}${formatInrFn(
+        executiveSummary.paymentMetrics.netCashflow,
+      )}`,
+      actionLabel: "Open Report",
+    },
+  ];
+
+  const q = filters?.searchQuery?.trim().toLowerCase() ?? "";
+  const area = filters?.areaFilter?.trim() ?? "";
+
+  return allRows.filter((row) => {
+    if (area && area !== "ALL" && row.moduleArea !== area) {
+      return false;
+    }
+    if (q) {
+      const haystack = [
+        row.moduleArea,
+        row.keyVolume,
+        row.financialValue,
+        row.openPending,
+        row.actionLabel,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
 export function buildProcurementReportRows(
   purchaseOrders: PurchaseOrder[],
   goodsReceipts: GoodsReceipt[],
@@ -128,17 +225,23 @@ export function buildProcurementReportRows(
     fromDate?: string | undefined;
     toDate?: string | undefined;
     searchQuery?: string | undefined;
+    statusFilter?: string | undefined;
+    vendorFilter?: string | undefined;
   },
 ): ProcurementReportRow[] {
   const q = filters?.searchQuery?.trim().toLowerCase() ?? "";
   const fromDate = filters?.fromDate?.trim() ?? "";
   const toDate = filters?.toDate?.trim() ?? "";
+  const statusFilter = filters?.statusFilter?.trim() ?? "";
+  const vendorFilter = filters?.vendorFilter?.trim() ?? "";
 
   const rows: ProcurementReportRow[] = [];
   for (const po of purchaseOrders) {
     const dateIso = normalizePaymentDate(po.date);
     if (fromDate && dateIso < fromDate) continue;
     if (toDate && dateIso > toDate) continue;
+    if (statusFilter && statusFilter !== "ALL" && po.status !== statusFilter) continue;
+    if (vendorFilter && vendorFilter !== "ALL" && po.supplierName !== vendorFilter) continue;
 
     const orderedUnits = po.items.reduce((sum, it) => sum + Math.max(0, it.expectedQty), 0);
     const matchingGrns = goodsReceipts.filter((grn) =>
@@ -157,17 +260,26 @@ export function buildProcurementReportRows(
       orderedUnits > 0 ? Math.min(100, Math.round((receivedUnits / orderedUnits) * 100)) : 0;
     const linkedGrns = matchingGrns.map((g) => g.grnNumber);
 
-    if (
-      q &&
-      !po.poNumber.toLowerCase().includes(q) &&
-      !po.supplierName.toLowerCase().includes(q) &&
-      !po.status.toLowerCase().includes(q) &&
-      !linkedGrns.some((g) => g.toLowerCase().includes(q)) &&
-      !po.items.some(
-        (i) => i.itemName.toLowerCase().includes(q) || i.code.toLowerCase().includes(q),
-      )
-    ) {
-      continue;
+    if (q) {
+      const itemTerms = po.items.map((i) => `${i.code} ${i.itemName}`).join(" ");
+      const haystack = [
+        po.poNumber,
+        po.date,
+        dateIso,
+        po.supplierName,
+        po.status,
+        String(orderedUnits),
+        String(receivedUnits),
+        String(pendingUnits),
+        `${fulfillmentPct}%`,
+        linkedGrns.join(" "),
+        itemTerms,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) {
+        continue;
+      }
     }
 
     rows.push({
@@ -196,12 +308,20 @@ export function buildSalesReportRows(
     fromDate?: string | undefined;
     toDate?: string | undefined;
     searchQuery?: string | undefined;
+    orderStatusFilter?: string | undefined;
+    paymentStatusFilter?: string | undefined;
+    sourceFilter?: string | undefined;
+    partyFilter?: string | undefined;
   },
 ): SalesReportRow[] {
   const salesPaymentRows = buildSalesInvoicePaymentRows(saleOrders, itemRateLookup, []);
   const q = filters?.searchQuery?.trim().toLowerCase() ?? "";
   const fromDate = filters?.fromDate?.trim() ?? "";
   const toDate = filters?.toDate?.trim() ?? "";
+  const orderStatusFilter = filters?.orderStatusFilter?.trim() ?? "";
+  const paymentStatusFilter = filters?.paymentStatusFilter?.trim() ?? "";
+  const sourceFilter = filters?.sourceFilter?.trim() ?? "";
+  const partyFilter = filters?.partyFilter?.trim() ?? "";
 
   const rows: SalesReportRow[] = [];
   for (const row of salesPaymentRows) {
@@ -211,16 +331,49 @@ export function buildSalesReportRows(
 
     const totalUnits = row.saleOrder.items.reduce((s, it) => s + Math.max(0, it.qty), 0);
     const backingSource = row.saleOrder.backingSource ?? "Stock";
+    const orderStatus = row.saleOrder.status;
 
+    if (orderStatusFilter && orderStatusFilter !== "ALL" && orderStatus !== orderStatusFilter) {
+      continue;
+    }
     if (
-      q &&
-      !row.soNumber.toLowerCase().includes(q) &&
-      !row.docNumber.toLowerCase().includes(q) &&
-      !row.partyName.toLowerCase().includes(q) &&
-      !backingSource.toLowerCase().includes(q) &&
-      !row.saleOrder.status.toLowerCase().includes(q)
+      paymentStatusFilter &&
+      paymentStatusFilter !== "ALL" &&
+      row.paymentStatus !== paymentStatusFilter
     ) {
       continue;
+    }
+    if (sourceFilter && sourceFilter !== "ALL" && backingSource !== sourceFilter) {
+      continue;
+    }
+    if (partyFilter && partyFilter !== "ALL" && row.partyName !== partyFilter) {
+      continue;
+    }
+
+    if (q) {
+      const itemTerms = row.saleOrder.items.map((it) => `${it.code} ${it.itemName}`).join(" ");
+      const haystack = [
+        row.soNumber,
+        row.docNumber,
+        row.date,
+        row.dateIso,
+        row.partyName,
+        backingSource,
+        orderStatus,
+        row.paymentStatus,
+        String(totalUnits),
+        `${row.taxPercent}%`,
+        String(row.taxAmount),
+        String(row.totalAmount),
+        String(row.receivedAmount),
+        String(row.balanceDue),
+        itemTerms,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) {
+        continue;
+      }
     }
 
     rows.push({
@@ -231,7 +384,7 @@ export function buildSalesReportRows(
       dateIso: row.dateIso,
       partyName: row.partyName,
       backingSource,
-      orderStatus: row.saleOrder.status,
+      orderStatus,
       totalUnits,
       taxPercent: row.taxPercent,
       taxAmount: row.taxAmount,
@@ -250,6 +403,9 @@ export function buildInventoryValuationReportRows(
   masterItems: ReportMasterLike[],
   filters?: {
     searchQuery?: string | undefined;
+    locationFilter?: string | undefined;
+    healthFilter?: string | undefined;
+    uomFilter?: string | undefined;
   },
 ): InventoryValuationRow[] {
   const masterByCode = new Map<string, ReportMasterLike>();
@@ -259,16 +415,11 @@ export function buildInventoryValuationReportRows(
     }
   }
   const q = filters?.searchQuery?.trim().toLowerCase() ?? "";
+  const locationFilter = filters?.locationFilter?.trim() ?? "";
+  const healthFilter = filters?.healthFilter?.trim() ?? "";
+  const uomFilter = filters?.uomFilter?.trim() ?? "";
 
   return inventoryItems
-    .filter((inv) => {
-      if (!q) return true;
-      return (
-        inv.code.toLowerCase().includes(q) ||
-        inv.name.toLowerCase().includes(q) ||
-        inv.location.toLowerCase().includes(q)
-      );
-    })
     .map((inv) => {
       const master = masterByCode.get(inv.code.trim().toLowerCase());
       const unitRate =
@@ -292,6 +443,34 @@ export function buildInventoryValuationReportRows(
         unitRate,
         stockValue,
       };
+    })
+    .filter((row) => {
+      if (locationFilter && locationFilter !== "ALL" && row.location !== locationFilter) {
+        return false;
+      }
+      if (healthFilter && healthFilter !== "ALL" && row.stockHealth !== healthFilter) {
+        return false;
+      }
+      if (uomFilter && uomFilter !== "ALL" && row.uom !== uomFilter) {
+        return false;
+      }
+      if (q) {
+        const haystack = [
+          row.code,
+          row.name,
+          row.location,
+          row.uom,
+          row.stockHealth,
+          String(row.onHand),
+          String(row.reorderAt),
+          String(row.unitRate),
+          String(row.stockValue),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
     })
     .sort((a, b) => b.stockValue - a.stockValue || b.onHand - a.onHand);
 }
@@ -379,9 +558,12 @@ export function buildPaymentsAgingRows(params: {
   saleOrders: SaleOrder[];
   masterRecords: ReportMasterLike[];
   directPayments?: DirectPaymentEntry[];
+  debitCreditNotes?: DebitCreditNoteRecord[];
   fromDate?: string | undefined;
   toDate?: string | undefined;
   searchQuery?: string | undefined;
+  categoryFilter?: string | undefined;
+  paymentStatusFilter?: string | undefined;
 }): MixedPaymentRow[] {
   const rateLookup = buildItemRateLookup(params.masterRecords);
   const vendorRows = buildVendorPaymentRows(params.goodsReceipts, params.directPayments ?? []);
@@ -390,10 +572,91 @@ export function buildPaymentsAgingRows(params: {
     rateLookup,
     params.directPayments ?? [],
   );
-  return buildMixedPaymentLedger(vendorRows, salesRows, {
+  const mixed = buildMixedPaymentLedger(vendorRows, salesRows, {
     fromDate: params.fromDate,
     toDate: params.toDate,
-    searchQuery: params.searchQuery,
+  });
+
+  const fromDate = params.fromDate?.trim() ?? "";
+  const toDate = params.toDate?.trim() ?? "";
+
+  for (const note of params.debitCreditNotes ?? []) {
+    if (note.status !== "Posted") continue;
+    const dateIso = normalizePaymentDate(note.dateIso);
+    if (fromDate && dateIso < fromDate) continue;
+    if (toDate && dateIso > toDate) continue;
+    const totalAmt = roundCurrency(note.totalAmount);
+    if (totalAmt <= 0) continue;
+
+    mixed.push({
+      id: `dcn-mix-${note.id}`,
+      category: note.partyContext === "Vendor" ? "Vendor Payment" : "Sales Invoice Payment",
+      direction:
+        (note.partyContext === "Vendor" && note.noteType === "Debit Note") ||
+        (note.partyContext === "Customer" && note.noteType === "Credit Note")
+          ? "Inflow"
+          : "Outflow",
+      sourceKind: note.partyContext === "Vendor" ? "direct-vendor" : "direct-sales",
+      sourceId: note.id,
+      docNumber: note.noteNumber,
+      counterpartyName: note.partyName,
+      sourceRef: `${note.noteType} · ${note.referenceDocNumber}`,
+      date: note.dateIso,
+      dateIso,
+      taxPercent: roundCurrency(note.taxPercent),
+      taxAmount: roundCurrency(note.taxAmount),
+      totalAmount: totalAmt,
+      settledAmount: totalAmt,
+      balanceDue: 0,
+      paymentStatus: "Paid",
+      paymentDate: dateIso,
+      paymentMode: note.noteType,
+      paymentReference: note.referenceDocNumber,
+      notes: note.reason,
+    });
+  }
+
+  mixed.sort((a, b) => {
+    const cmp = b.dateIso.localeCompare(a.dateIso);
+    return cmp !== 0 ? cmp : b.docNumber.localeCompare(a.docNumber);
+  });
+
+  const q = params.searchQuery?.trim().toLowerCase() ?? "";
+  const categoryFilter = params.categoryFilter?.trim() ?? "";
+  const paymentStatusFilter = params.paymentStatusFilter?.trim() ?? "";
+
+  return mixed.filter((row) => {
+    if (categoryFilter && categoryFilter !== "ALL" && row.category !== categoryFilter) {
+      return false;
+    }
+    if (
+      paymentStatusFilter &&
+      paymentStatusFilter !== "ALL" &&
+      row.paymentStatus !== paymentStatusFilter
+    ) {
+      return false;
+    }
+    if (q) {
+      const haystack = [
+        row.date,
+        row.dateIso,
+        row.category,
+        row.direction,
+        row.docNumber,
+        row.counterpartyName,
+        row.sourceRef,
+        row.paymentStatus,
+        `${row.taxPercent}%`,
+        String(row.taxAmount),
+        String(row.totalAmount),
+        String(row.settledAmount),
+        String(row.balanceDue),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
   });
 }
 

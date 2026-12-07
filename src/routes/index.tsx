@@ -17,6 +17,7 @@ import {
   Users,
   Scale,
   Layers,
+  ListTodo,
   ChevronRight,
   Pencil,
   Menu,
@@ -46,12 +47,24 @@ import { PaymentModule } from "@/components/PaymentModule";
 import { ReportsModule } from "@/components/ReportsModule";
 import { PrivateCashInventoryModule } from "@/components/PrivateCashInventoryModule";
 import { SalespersonSellingModule } from "@/components/SalespersonSellingModule";
+import { ReminderTasksModule } from "@/components/ReminderTasksModule";
+import { DebitCreditNoteModule } from "@/components/DebitCreditNoteModule";
 import { ItemLedgerView } from "@/components/ItemLedgerView";
 import {
   loadStoredDirectPayments,
   persistDirectPayments,
   type DirectPaymentEntry,
 } from "@/utils/payments";
+import {
+  loadStoredReminderTasks,
+  persistReminderTasks,
+  type ReminderTask,
+} from "@/utils/reminder-tasks";
+import {
+  loadStoredDebitCreditNotes,
+  persistDebitCreditNotes,
+  type DebitCreditNoteRecord,
+} from "@/utils/debit-credit-notes";
 import {
   getProcurementStatusLabel,
   validatePurchaseRequestEditMutation,
@@ -116,7 +129,9 @@ type Module =
   | "receiving"
   | "sales"
   | "payment"
+  | "debit-credit-notes"
   | "report"
+  | "reminder-tasks"
   | "private-cash-inventory"
   | "salesperson-selling";
 type MovementDirection = "Receive" | "Issue";
@@ -195,7 +210,9 @@ const navigation = [
   { id: "receiving", label: "Purchase Receiving", icon: ArrowDownToLine },
   { id: "sales", label: "Sale Orders (SO)", icon: Receipt },
   { id: "payment", label: "Payment", icon: Wallet },
+  { id: "debit-credit-notes", label: "Debit & Credit Notes", icon: Scale },
   { id: "report", label: "Report", icon: BarChart3 },
+  { id: "reminder-tasks", label: "Reminder Tasks", icon: ListTodo },
   { id: "private-cash-inventory", label: "Private Cash & Inventory", icon: Banknote },
   { id: "salesperson-selling", label: "Salesperson Selling", icon: UserCheck },
 ] as const;
@@ -413,6 +430,12 @@ function ErpApplication() {
   const [saleOrders, setSaleOrders] = useState<SaleOrder[]>(() => loadStoredSaleOrders());
   const [directPayments, setDirectPayments] = useState<DirectPaymentEntry[]>(() =>
     loadStoredDirectPayments(),
+  );
+  const [reminderTasks, setReminderTasks] = useState<ReminderTask[]>(() =>
+    loadStoredReminderTasks(),
+  );
+  const [debitCreditNotes, setDebitCreditNotes] = useState<DebitCreditNoteRecord[]>(() =>
+    loadStoredDebitCreditNotes(),
   );
   const [focusedSaleOrderId, setFocusedSaleOrderId] = useState<string | null>(null);
   const [isSavingReceiving, setIsSavingReceiving] = useState(false);
@@ -5536,6 +5559,20 @@ function ErpApplication() {
               onSaveSalesInvoicePayment={handleSaveSalesInvoicePayment}
               onAddDirectPayment={handleAddDirectPayment}
             />
+          ) : activeModule === "debit-credit-notes" ? (
+            <DebitCreditNoteModule
+              notes={debitCreditNotes}
+              onNotesChange={(nextNotes) => {
+                setDebitCreditNotes(nextNotes);
+                persistDebitCreditNotes(nextNotes);
+              }}
+              masterRecords={masterRecords}
+              purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              saleOrders={saleOrders}
+              directPayments={directPayments}
+              onOpenReportLedger={() => setActiveModule("report")}
+            />
           ) : activeModule === "report" ? (
             <ReportsModule
               masterRecords={masterRecords}
@@ -5545,12 +5582,29 @@ function ErpApplication() {
               saleOrders={saleOrders}
               stockMovements={stockMovements}
               directPayments={directPayments}
+              debitCreditNotes={debitCreditNotes}
               isRefreshing={isLoadingData}
               onRefresh={async () => {
                 const ok = await fetchAllSupabaseData(true);
                 if (ok) {
                   toast.success("Report data refreshed.");
                 }
+              }}
+            />
+          ) : activeModule === "reminder-tasks" ? (
+            <ReminderTasksModule
+              tasks={reminderTasks}
+              onTasksChange={(nextTasks) => {
+                setReminderTasks(nextTasks);
+                persistReminderTasks(nextTasks);
+              }}
+              masterRecords={masterRecords}
+              purchaseOrders={purchaseOrders}
+              goodsReceipts={goodsReceipts}
+              saleOrders={saleOrders}
+              directPayments={directPayments}
+              onNavigateToModule={(targetModule) => {
+                setActiveModule(targetModule);
               }}
             />
           ) : activeModule === "private-cash-inventory" ? (
