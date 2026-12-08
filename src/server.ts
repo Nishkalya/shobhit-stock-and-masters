@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleTallyPunchApi } from "./server/tally-api";
+import { handleUserManagementApi } from "./server/user-management-api";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -51,14 +52,19 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      if (env && typeof env === "object") {
+        for (const [key, value] of Object.entries(env as Record<string, unknown>)) {
+          if (typeof value === "string" && !process.env[key]) {
+            process.env[key] = value;
+          }
+        }
+      }
+
       const url = new URL(request.url);
       if (url.pathname === "/api/tally/punch") {
         return await handleTallyPunchApi(request);
       }
       if (url.pathname === "/api/users" || url.pathname.startsWith("/api/users/")) {
-        // Loaded on demand: this module uses Node-only APIs (fs, crypto). If it ever fails
-        // to load, only /api/users requests fail instead of taking down the whole site.
-        const { handleUserManagementApi } = await import("./server/user-management-api");
         return await handleUserManagementApi(request);
       }
 
@@ -66,7 +72,10 @@ export default {
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {
-      console.error(error);
+      console.error(
+        "[Worker Fatal Error]",
+        error instanceof Error ? (error.stack ?? error.message) : error,
+      );
       return new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },

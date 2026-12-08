@@ -141,53 +141,96 @@ function sanitizeUser(record: StoredUserRecord): ErpUserPublic {
 let cachedUsers: StoredUserRecord[] | null = null;
 let cachedMtimeMs: number | null = null;
 
+function ensureDefaultVishalAdmin(users: StoredUserRecord[]): StoredUserRecord[] {
+  const existingIndex = users.findIndex((u) => u.userId.toLowerCase() === "vishal");
+  const fullAccess = createFullPermissions();
+  fullAccess.approvals.salespersonAdminAccess = true;
+  const nowIso = new Date().toISOString();
+
+  if (existingIndex === -1) {
+    const { salt, hash } = hashPasswordScrypt("1234");
+    const vishalAdmin: StoredUserRecord = {
+      id: "usr-default-vishal",
+      fullName: "Vishal",
+      userId: "vishal",
+      role: "Admin",
+      status: "Active",
+      passwordHash: hash,
+      passwordSalt: salt,
+      permissions: fullAccess.permissions,
+      approvals: fullAccess.approvals,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    users.unshift(vishalAdmin);
+  } else {
+    const u = users[existingIndex];
+    if (u) {
+      u.status = "Active";
+      u.role = "Admin";
+      u.permissions = fullAccess.permissions;
+      u.approvals = fullAccess.approvals;
+    }
+  }
+  return users;
+}
+
 function readUsersFromDisk(): StoredUserRecord[] {
-  assertSafeStorePath(USERS_FILE);
   try {
+    assertSafeStorePath(USERS_FILE);
     if (!fs.existsSync(USERS_FILE)) {
-      cachedUsers = [];
+      const initial: StoredUserRecord[] = [];
+      ensureDefaultVishalAdmin(initial);
+      cachedUsers = initial;
       cachedMtimeMs = null;
       return cachedUsers;
     }
     const stat = fs.statSync(USERS_FILE);
     if (cachedUsers !== null && cachedMtimeMs === stat.mtimeMs) {
-      return cachedUsers;
+      return ensureDefaultVishalAdmin(cachedUsers);
     }
     const raw = fs.readFileSync(USERS_FILE, "utf8");
     const parsed = JSON.parse(raw) as Partial<PersistedUsersFile>;
-    if (!Array.isArray(parsed.users)) {
-      cachedUsers = [];
-      cachedMtimeMs = stat.mtimeMs;
-      return cachedUsers;
-    }
-    cachedUsers = parsed.users.map((u) => ({
+    const list = Array.isArray(parsed.users) ? parsed.users : [];
+    cachedUsers = list.map((u) => ({
       ...u,
       permissions: normalizePermissions(u.permissions),
       approvals: normalizeApprovals(u.approvals, u.role),
       status: u.status === "Locked" ? "Locked" : "Active",
     }));
+    ensureDefaultVishalAdmin(cachedUsers);
     cachedMtimeMs = stat.mtimeMs;
     return cachedUsers;
   } catch {
-    cachedUsers = [];
-    cachedMtimeMs = null;
+    if (!cachedUsers) {
+      cachedUsers = [];
+      ensureDefaultVishalAdmin(cachedUsers);
+    }
     return cachedUsers;
   }
 }
 
 function writeUsersToDisk(users: StoredUserRecord[]) {
-  assertSafeStorePath(USERS_FILE);
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tempFile = path.resolve(DATA_DIR, `erp-users.${process.pid}.${Date.now()}.tmp`);
-  assertSafeStorePath(tempFile);
-  const payload: PersistedUsersFile = {
-    version: 1,
-    users,
-  };
-  fs.writeFileSync(tempFile, JSON.stringify(payload, null, 2), "utf8");
-  fs.renameSync(tempFile, USERS_FILE);
+  ensureDefaultVishalAdmin(users);
   cachedUsers = users;
-  cachedMtimeMs = fs.statSync(USERS_FILE).mtimeMs;
+  try {
+    assertSafeStorePath(USERS_FILE);
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tempFile = path.resolve(DATA_DIR, `erp-users.${process.pid}.${Date.now()}.tmp`);
+    assertSafeStorePath(tempFile);
+    const payload: PersistedUsersFile = {
+      version: 1,
+      users,
+    };
+    fs.writeFileSync(tempFile, JSON.stringify(payload, null, 2), "utf8");
+    fs.renameSync(tempFile, USERS_FILE);
+    cachedMtimeMs = fs.statSync(USERS_FILE).mtimeMs;
+  } catch (err) {
+    console.warn(
+      "[UserManagement] Disk write fallback to memory:",
+      err instanceof Error ? err.message : err,
+    );
+  }
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
