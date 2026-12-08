@@ -18,11 +18,13 @@ import {
   Scale,
   Layers,
   ListTodo,
+  LogOut,
   ChevronRight,
   Pencil,
   Menu,
   Receipt,
   Send,
+  ShieldCheck,
   Truck,
   UserCheck,
   Wallet,
@@ -52,6 +54,9 @@ import { ReminderTasksModule } from "@/components/ReminderTasksModule";
 import { DebitCreditNoteModule } from "@/components/DebitCreditNoteModule";
 import { BillingTallyPunchModule } from "@/components/BillingTallyPunchModule";
 import { ItemLedgerView } from "@/components/ItemLedgerView";
+import { LoginAuthGate, useUserAuth } from "@/components/LoginAuthGate";
+import { UserManagementModule } from "@/components/UserManagementModule";
+import { getFirstAllowedModule, type ErpModuleKey } from "@/utils/user-management";
 import {
   loadStoredDirectPayments,
   persistDirectPayments,
@@ -129,19 +134,7 @@ import {
 type MasterCategory = "Items" | "Party" | "UoM" | "Category";
 type PartyType = "Customer" | "Vendor" | "Both";
 type RecordStatus = "Active" | "Inactive";
-type Module =
-  | "masters"
-  | "inventory"
-  | "procurement"
-  | "receiving"
-  | "sales"
-  | "payment"
-  | "billing-tally"
-  | "debit-credit-notes"
-  | "report"
-  | "reminder-tasks"
-  | "private-cash-inventory"
-  | "salesperson-selling";
+type Module = ErpModuleKey;
 type MovementDirection = "Receive" | "Issue";
 
 type MasterRecord = {
@@ -224,6 +217,7 @@ const navigation = [
   { id: "reminder-tasks", label: "Reminder Tasks", icon: ListTodo },
   { id: "private-cash-inventory", label: "Private Cash & Inventory", icon: Banknote },
   { id: "salesperson-selling", label: "Salesperson Selling", icon: UserCheck },
+  { id: "user-management", label: "User Management", icon: ShieldCheck },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -429,7 +423,30 @@ function persistSaleOrders(orders: SaleOrder[]) {
 }
 
 function ErpApplication() {
+  return (
+    <LoginAuthGate>
+      <ErpApplicationContent />
+    </LoginAuthGate>
+  );
+}
+
+function ErpApplicationContent() {
+  const { currentUser, signOut, canView, canCreate, canEdit, canApprove } = useUserAuth();
   const [activeModule, setActiveModule] = useState<Module>("masters");
+  const visibleNavigation = useMemo(() => navigation.filter((item) => canView(item.id)), [canView]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!canView(activeModule)) {
+      const firstAllowed = getFirstAllowedModule(
+        currentUser,
+        navigation.map((n) => n.id),
+      );
+      if (firstAllowed && firstAllowed !== activeModule) {
+        setActiveModule(firstAllowed);
+      }
+    }
+  }, [currentUser, activeModule, canView]);
   const [masterRecords, setMasterRecords] = useState<MasterRecord[]>(INITIAL_MASTER_RECORDS);
   const [inventoryRecords, setInventoryRecords] =
     useState<InventoryItem[]>(INITIAL_INVENTORY_RECORDS);
@@ -3200,8 +3217,8 @@ function ErpApplication() {
               <Menu className="size-5" />
             </Button>
           </SheetTrigger>
-          <SheetContent side="left" className="w-72 bg-sidebar p-6 flex flex-col">
-            <div className="flex items-center gap-3 px-1 mb-6">
+          <SheetContent side="left" className="w-72 bg-sidebar p-5 flex flex-col overflow-hidden">
+            <div className="flex items-center gap-3 px-1 mb-4 shrink-0">
               <div className="size-10 shrink-0 overflow-hidden rounded-md border border-border/60 bg-card">
                 <img
                   src="/assets/aistudio/1796112331322_e32cb9ab.jpg"
@@ -3214,7 +3231,7 @@ function ErpApplication() {
                 <p className="mt-1 text-xs text-muted-foreground">Business workspace</p>
               </div>
             </div>
-            <div className="relative mb-4">
+            <div className="relative mb-3 shrink-0">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -3227,9 +3244,14 @@ function ErpApplication() {
                 className="h-9 pl-8 text-xs bg-background"
               />
             </div>
-            <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">WORKSPACE</p>
-            <nav aria-label="Mobile navigation modules" className="grid grid-cols-1 gap-2">
-              {navigation
+            <p className="mb-2 px-2 text-xs font-medium text-muted-foreground shrink-0">
+              WORKSPACE
+            </p>
+            <nav
+              aria-label="Mobile navigation modules"
+              className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1 -mr-1"
+            >
+              {visibleNavigation
                 .filter((item) =>
                   item.label.toLowerCase().includes(screenSearch.trim().toLowerCase()),
                 )
@@ -3248,46 +3270,70 @@ function ErpApplication() {
                         closeEditMasterPage();
                         setMobileSidebarOpen(false);
                       }}
-                      className="h-11 justify-start gap-2.5 px-3 text-sm"
+                      className="h-10 w-full justify-start gap-2.5 px-3 text-sm"
                     >
                       <Icon aria-hidden="true" className="size-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </Button>
                   );
                 })}
-              {screenSearch.trim() && "item ledger".includes(screenSearch.trim().toLowerCase()) && (
-                <Button
-                  type="button"
-                  variant={
-                    activeModule === "inventory" && itemLedgerFullScreen ? "default" : "ghost"
-                  }
-                  onClick={() => {
-                    setActiveModule("inventory");
-                    setItemLedgerFullScreen(true);
-                    setStockLedgerOpen(false);
-                    setFinishedGoodsLedgerOpen(false);
-                    if (!selectedKundliItemCode && inventoryRecords.length > 0) {
-                      setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
+              {screenSearch.trim() &&
+                canView("inventory") &&
+                "item ledger".includes(screenSearch.trim().toLowerCase()) && (
+                  <Button
+                    type="button"
+                    variant={
+                      activeModule === "inventory" && itemLedgerFullScreen ? "default" : "ghost"
                     }
-                    setMobileSidebarOpen(false);
-                  }}
-                  className="h-11 justify-start gap-2.5 px-3 text-sm"
-                >
-                  <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="truncate">Item Ledger</span>
-                </Button>
-              )}
+                    onClick={() => {
+                      setActiveModule("inventory");
+                      setItemLedgerFullScreen(true);
+                      setStockLedgerOpen(false);
+                      setFinishedGoodsLedgerOpen(false);
+                      if (!selectedKundliItemCode && inventoryRecords.length > 0) {
+                        setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
+                      }
+                      setMobileSidebarOpen(false);
+                    }}
+                    className="h-10 w-full justify-start gap-2.5 px-3 text-sm"
+                  >
+                    <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="truncate">Item Ledger</span>
+                  </Button>
+                )}
             </nav>
-            <div className="mt-auto border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
-              ERP workspace
+            <div className="mt-3 shrink-0 border-t border-sidebar-border px-2 pt-3 space-y-2.5">
+              {currentUser && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground truncate">
+                    {currentUser.fullName}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground font-mono truncate">
+                    {currentUser.userId} · {currentUser.role}
+                  </p>
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  signOut();
+                }}
+                className="h-8 w-full justify-start gap-2 text-xs cursor-pointer"
+              >
+                <LogOut className="size-3.5" aria-hidden="true" />
+                Sign Out
+              </Button>
             </div>
           </SheetContent>
         </Sheet>
       </div>
 
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 border-r border-sidebar-border bg-sidebar px-5 py-6 sticky top-0 h-screen overflow-y-auto flex-col">
-        <div className="flex items-center gap-3 px-1">
+      <aside className="hidden lg:flex w-64 shrink-0 border-r border-sidebar-border bg-sidebar px-5 py-5 sticky top-0 h-screen overflow-hidden flex-col">
+        <div className="flex items-center gap-3 px-1 shrink-0">
           <div className="size-10 shrink-0 overflow-hidden rounded-md border border-border/60 bg-card">
             <img
               src="/assets/aistudio/1796112331322_e32cb9ab.jpg"
@@ -3301,7 +3347,7 @@ function ErpApplication() {
           </div>
         </div>
 
-        <div className="relative mt-6">
+        <div className="relative mt-5 shrink-0">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -3315,9 +3361,14 @@ function ErpApplication() {
           />
         </div>
 
-        <p className="mb-2 mt-5 px-2 text-xs font-medium text-muted-foreground">WORKSPACE</p>
-        <nav aria-label="Main modules" className="mt-1 grid grid-cols-1 gap-2">
-          {navigation
+        <p className="mb-2 mt-4 px-2 text-xs font-medium text-muted-foreground shrink-0">
+          WORKSPACE
+        </p>
+        <nav
+          aria-label="Main modules"
+          className="mt-1 flex-1 min-h-0 overflow-y-auto space-y-1 pr-1 -mr-1"
+        >
+          {visibleNavigation
             .filter((item) => item.label.toLowerCase().includes(screenSearch.trim().toLowerCase()))
             .map((item) => {
               const Icon = item.icon;
@@ -3333,36 +3384,57 @@ function ErpApplication() {
                     setMasterCreatePageOpen(false);
                     closeEditMasterPage();
                   }}
-                  className="h-11 justify-start gap-2.5 px-3 text-sm cursor-pointer"
+                  className="h-10 w-full justify-start gap-2.5 px-3 text-sm cursor-pointer"
                 >
                   <Icon aria-hidden="true" className="size-4 shrink-0" />
                   <span className="truncate">{item.label}</span>
                 </Button>
               );
             })}
-          {screenSearch.trim() && "item ledger".includes(screenSearch.trim().toLowerCase()) && (
-            <Button
-              type="button"
-              variant={activeModule === "inventory" && itemLedgerFullScreen ? "default" : "ghost"}
-              onClick={() => {
-                setActiveModule("inventory");
-                setItemLedgerFullScreen(true);
-                setStockLedgerOpen(false);
-                setFinishedGoodsLedgerOpen(false);
-                if (!selectedKundliItemCode && inventoryRecords.length > 0) {
-                  setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
-                }
-              }}
-              className="h-11 justify-start gap-2.5 px-3 text-sm cursor-pointer"
-            >
-              <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
-              <span className="truncate">Item Ledger</span>
-            </Button>
-          )}
+          {screenSearch.trim() &&
+            canView("inventory") &&
+            "item ledger".includes(screenSearch.trim().toLowerCase()) && (
+              <Button
+                type="button"
+                variant={activeModule === "inventory" && itemLedgerFullScreen ? "default" : "ghost"}
+                onClick={() => {
+                  setActiveModule("inventory");
+                  setItemLedgerFullScreen(true);
+                  setStockLedgerOpen(false);
+                  setFinishedGoodsLedgerOpen(false);
+                  if (!selectedKundliItemCode && inventoryRecords.length > 0) {
+                    setSelectedKundliItemCode(inventoryRecords[0]?.code ?? null);
+                  }
+                }}
+                className="h-10 w-full justify-start gap-2.5 px-3 text-sm cursor-pointer"
+              >
+                <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
+                <span className="truncate">Item Ledger</span>
+              </Button>
+            )}
         </nav>
 
-        <div className="mt-auto border-t border-sidebar-border px-2 pt-4 text-xs text-muted-foreground">
-          ERP workspace
+        <div className="mt-3 shrink-0 border-t border-sidebar-border px-2 pt-3 space-y-2.5">
+          {currentUser && (
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                {currentUser.fullName}
+              </p>
+              <p className="text-[11px] text-muted-foreground font-mono truncate">
+                {currentUser.userId} · {currentUser.role}
+              </p>
+            </div>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={signOut}
+            className="h-8 w-full justify-start gap-2 text-xs cursor-pointer"
+          >
+            <LogOut className="size-3.5" aria-hidden="true" />
+            Sign Out
+          </Button>
         </div>
       </aside>
 
@@ -4696,55 +4768,56 @@ function ErpApplication() {
                       {masterDetailPage} Management
                     </h1>
                   </div>
-                  {masterDetailPage === "UoM" ? (
-                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  {canCreate("masters") &&
+                    (masterDetailPage === "UoM" ? (
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <Button
+                          type="button"
+                          variant={masterStatusFilter === "Base Units" ? "default" : "outline"}
+                          onClick={() => {
+                            setUomCreateMode("base-unit");
+                            resetCreateMasterForm("UoM");
+                            setCreateFeedback(null);
+                            setMasterCreatePageOpen(true);
+                          }}
+                          className="h-10 flex-1 sm:flex-initial cursor-pointer"
+                        >
+                          <Plus aria-hidden="true" />
+                          Add Base Unit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={masterStatusFilter === "Base Units" ? "outline" : "default"}
+                          onClick={() => {
+                            setUomCreateMode("converter");
+                            resetCreateMasterForm("UoM");
+                            setCreateFeedback(null);
+                            setMasterCreatePageOpen(true);
+                          }}
+                          className="h-10 flex-1 sm:flex-initial cursor-pointer"
+                        >
+                          <Plus aria-hidden="true" />
+                          Add Unit Converter
+                        </Button>
+                      </div>
+                    ) : (
                       <Button
                         type="button"
-                        variant={masterStatusFilter === "Base Units" ? "default" : "outline"}
                         onClick={() => {
-                          setUomCreateMode("base-unit");
-                          resetCreateMasterForm("UoM");
+                          resetCreateMasterForm(masterDetailPage);
                           setCreateFeedback(null);
                           setMasterCreatePageOpen(true);
                         }}
-                        className="h-10 flex-1 sm:flex-initial cursor-pointer"
+                        className="h-10 w-full sm:w-auto cursor-pointer"
                       >
                         <Plus aria-hidden="true" />
-                        Add Base Unit
+                        {masterDetailPage === "Party"
+                          ? "Create Party"
+                          : masterDetailPage === "Category"
+                            ? "Add Category"
+                            : "Add Item"}
                       </Button>
-                      <Button
-                        type="button"
-                        variant={masterStatusFilter === "Base Units" ? "outline" : "default"}
-                        onClick={() => {
-                          setUomCreateMode("converter");
-                          resetCreateMasterForm("UoM");
-                          setCreateFeedback(null);
-                          setMasterCreatePageOpen(true);
-                        }}
-                        className="h-10 flex-1 sm:flex-initial cursor-pointer"
-                      >
-                        <Plus aria-hidden="true" />
-                        Add Unit Converter
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        resetCreateMasterForm(masterDetailPage);
-                        setCreateFeedback(null);
-                        setMasterCreatePageOpen(true);
-                      }}
-                      className="h-10 w-full sm:w-auto cursor-pointer"
-                    >
-                      <Plus aria-hidden="true" />
-                      {masterDetailPage === "Party"
-                        ? "Create Party"
-                        : masterDetailPage === "Category"
-                          ? "Add Category"
-                          : "Add Item"}
-                    </Button>
-                  )}
+                    ))}
                 </header>
 
                 <section className="pt-5">
@@ -4968,24 +5041,35 @@ function ErpApplication() {
                                     <td className="px-4 py-2.5 sm:px-5">
                                       <button
                                         type="button"
+                                        disabled={
+                                          isPartyPage
+                                            ? !canApprove("vendorApproval")
+                                            : !canEdit("masters")
+                                        }
                                         onClick={() => toggleStatus(record.id, record.status)}
-                                        title="Click to toggle status"
-                                        className="cursor-pointer inline-flex items-center"
+                                        title={
+                                          isPartyPage && !canApprove("vendorApproval")
+                                            ? "Vendor Approval permission required"
+                                            : "Click to toggle status"
+                                        }
+                                        className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 inline-flex items-center"
                                       >
                                         <StatusPill status={record.status} />
                                       </button>
                                     </td>
                                     <td className="px-4 py-2.5 sm:px-5 text-right">
                                       <div className="flex items-center justify-end gap-2">
-                                        <Button
-                                          type="button"
-                                          variant="outline"
-                                          size="sm"
-                                          onClick={() => openEditMasterPage(record)}
-                                          className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-                                        >
-                                          <Pencil className="size-3.5" /> Edit
-                                        </Button>
+                                        {canEdit("masters") && (
+                                          <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => openEditMasterPage(record)}
+                                            className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                                          >
+                                            <Pencil className="size-3.5" /> Edit
+                                          </Button>
+                                        )}
                                       </div>
                                     </td>
                                   </tr>
@@ -5335,19 +5419,21 @@ function ErpApplication() {
                   <div>
                     <h1 className="text-3xl font-semibold leading-tight">Inventory</h1>
                   </div>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setMovementItemId(inventoryRecords[0]?.id ?? "");
-                      setMovementDirection("Receive");
-                      setMovementDialogOpen(true);
-                    }}
-                    className="h-11 w-full sm:w-auto"
-                    disabled={inventoryRecords.length === 0}
-                  >
-                    <Plus aria-hidden="true" />
-                    Record movement
-                  </Button>
+                  {canCreate("inventory") && (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setMovementItemId(inventoryRecords[0]?.id ?? "");
+                        setMovementDirection("Receive");
+                        setMovementDialogOpen(true);
+                      }}
+                      className="h-11 w-full sm:w-auto"
+                      disabled={inventoryRecords.length === 0}
+                    >
+                      <Plus aria-hidden="true" />
+                      Record movement
+                    </Button>
+                  )}
                 </header>
 
                 <section
@@ -5638,6 +5724,17 @@ function ErpApplication() {
                 await fetchAllSupabaseData(true);
               }}
             />
+          ) : activeModule === "user-management" ? (
+            <UserManagementModule />
+          ) : !canView(activeModule) ? (
+            <div className="rounded-xl border border-border bg-card p-10 text-center space-y-2">
+              <p className="text-base font-semibold text-foreground">
+                No module access enabled for your account
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Contact your Administrator to grant View permissions.
+              </p>
+            </div>
           ) : (
             <SalesOrderModule
               saleOrders={saleOrders}
@@ -5671,70 +5768,78 @@ function ErpApplication() {
           className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border px-1 py-1 flex items-center justify-around shadow-lg"
           style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              setActiveModule("masters");
-              setMasterCreatePageOpen(false);
-              closeEditMasterPage();
-            }}
-            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-              activeModule === "masters"
-                ? "text-primary font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            aria-label="Master Creation"
-          >
-            <Layers className="size-5 shrink-0" />
-            <span className="text-[10px] mt-0.5 truncate">Masters</span>
-          </button>
+          {canView("masters") && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("masters");
+                setMasterCreatePageOpen(false);
+                closeEditMasterPage();
+              }}
+              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+                activeModule === "masters"
+                  ? "text-primary font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              aria-label="Master Creation"
+            >
+              <Layers className="size-5 shrink-0" />
+              <span className="text-[10px] mt-0.5 truncate">Masters</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveModule("inventory");
-              setStockLedgerOpen(false);
-              setItemLedgerFullScreen(false);
-              setFinishedGoodsLedgerOpen(false);
-            }}
-            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-              activeModule === "inventory"
-                ? "text-primary font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            aria-label="Inventory"
-          >
-            <Boxes className="size-5 shrink-0" />
-            <span className="text-[10px] mt-0.5 truncate">Inventory</span>
-          </button>
+          {canView("inventory") && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("inventory");
+                setStockLedgerOpen(false);
+                setItemLedgerFullScreen(false);
+                setFinishedGoodsLedgerOpen(false);
+              }}
+              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+                activeModule === "inventory"
+                  ? "text-primary font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              aria-label="Inventory"
+            >
+              <Boxes className="size-5 shrink-0" />
+              <span className="text-[10px] mt-0.5 truncate">Inventory</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveModule("receiving");
-            }}
-            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-              activeModule === "receiving" || activeModule === "procurement"
-                ? "text-primary font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-            aria-label="Purchase Receiving"
-          >
-            <Truck className="size-5 shrink-0" />
-            <span className="text-[10px] mt-0.5 truncate">Receiving</span>
-          </button>
+          {canView("receiving") && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("receiving");
+              }}
+              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+                activeModule === "receiving" || activeModule === "procurement"
+                  ? "text-primary font-semibold"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              aria-label="Purchase Receiving"
+            >
+              <Truck className="size-5 shrink-0" />
+              <span className="text-[10px] mt-0.5 truncate">Receiving</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveModule("salesperson-selling");
-            }}
-            className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer text-muted-foreground hover:text-foreground"
-            aria-label="Salesperson Selling"
-          >
-            <UserCheck className="size-5 shrink-0" />
-            <span className="text-[10px] mt-0.5 truncate">Salesperson</span>
-          </button>
+          {canView("salesperson-selling") && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveModule("salesperson-selling");
+              }}
+              className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer text-muted-foreground hover:text-foreground"
+              aria-label="Salesperson Selling"
+            >
+              <UserCheck className="size-5 shrink-0" />
+              <span className="text-[10px] mt-0.5 truncate">Salesperson</span>
+            </button>
+          )}
 
           <button
             type="button"

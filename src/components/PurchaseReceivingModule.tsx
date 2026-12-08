@@ -53,6 +53,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useUserAuth } from "./LoginAuthGate";
 import type {
   ItemMasterOption,
   PurchaseOrder,
@@ -232,6 +233,11 @@ export function PurchaseReceivingModule({
   onOpenSaleOrder?: (saleOrderId: string) => void;
   onSwitchToSaleOrders?: () => void;
 }) {
+  const { canCreate, canEdit, canApprove } = useUserAuth();
+  const canCreateGrn = canCreate("receiving");
+  const canEditGrn = canEdit("receiving");
+  const canApproveGrn = canApprove("grnStockIntakeApproval");
+
   // State: whether creation view is open
   const [createViewOpen, setCreateViewOpen] = useState(false);
 
@@ -2489,14 +2495,16 @@ export function PurchaseReceivingModule({
               View Sale Orders (SO)
             </Button>
           )}
-          <Button
-            type="button"
-            onClick={() => openCreateReceiving()}
-            className="h-10 px-5 text-sm font-semibold whitespace-nowrap cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            <Plus aria-hidden="true" className="size-4" />
-            Create Receiving
-          </Button>
+          {canCreateGrn && (
+            <Button
+              type="button"
+              onClick={() => openCreateReceiving()}
+              className="h-10 px-5 text-sm font-semibold whitespace-nowrap cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              <Plus aria-hidden="true" className="size-4" />
+              Create Receiving
+            </Button>
+          )}
         </div>
       </header>
 
@@ -2956,7 +2964,7 @@ export function PurchaseReceivingModule({
                       {rcv.items.length} {rcv.items.length === 1 ? "item" : "items"})
                     </span>
 
-                    {onUpdateReceivingQuantities && !isApproved && !isEditing && (
+                    {onUpdateReceivingQuantities && !isApproved && !isEditing && canEditGrn && (
                       <Button
                         type="button"
                         variant="outline"
@@ -2971,7 +2979,7 @@ export function PurchaseReceivingModule({
                       </Button>
                     )}
 
-                    {!isApproved && onApproveReceipt && !isEditing && (
+                    {!isApproved && onApproveReceipt && !isEditing && canApproveGrn && (
                       <Button
                         type="button"
                         size="sm"
@@ -3646,7 +3654,8 @@ export function PurchaseReceivingModule({
                   View All Goods Receipts
                 </Button>
               ) : (
-                goodsReceipts.length === 0 && (
+                goodsReceipts.length === 0 &&
+                canCreateGrn && (
                   <Button
                     type="button"
                     onClick={() => openCreateReceiving()}

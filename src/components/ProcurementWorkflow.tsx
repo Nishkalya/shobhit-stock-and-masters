@@ -56,6 +56,7 @@ import {
   getProcurementStatusLabel,
   getPurchaseRequestLockState,
 } from "@/utils/procurement-lock";
+import { useUserAuth } from "./LoginAuthGate";
 import {
   calculatePurchaseLineAmounts,
   calculatePurchaseOrderTotals,
@@ -779,6 +780,11 @@ export function ProcurementWorkflow({
   onSendToVendor: (orderId: string) => Promise<boolean>;
   onSwitchToReceiving?: () => void;
 }) {
+  const { canCreate, canEdit, canApprove } = useUserAuth();
+  const canCreatePo = canCreate("procurement");
+  const canEditPo = canEdit("procurement");
+  const canApprovePo = canApprove("purchaseIndentApproval");
+
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("Purchase Request Created");
   const [searchQuery, setSearchQuery] = useState("");
   const [sendingOrderId, setSendingOrderId] = useState<string | null>(null);
@@ -2663,14 +2669,16 @@ export function ProcurementWorkflow({
               View Purchase Receiving
             </Button>
           )}
-          <Button
-            type="button"
-            onClick={openNewIndentPage}
-            className="h-12 px-6 text-base font-semibold whitespace-nowrap cursor-pointer"
-          >
-            <Plus aria-hidden="true" className="size-5" />
-            Create New Purchase Order
-          </Button>
+          {canCreatePo && (
+            <Button
+              type="button"
+              onClick={openNewIndentPage}
+              className="h-12 px-6 text-base font-semibold whitespace-nowrap cursor-pointer"
+            >
+              <Plus aria-hidden="true" className="size-5" />
+              Create New Purchase Order
+            </Button>
+          )}
         </div>
       </header>
 
@@ -2800,7 +2808,7 @@ export function ProcurementWorkflow({
                     <Eye className="size-3.5" aria-hidden="true" />
                     PO View
                   </Button>
-                  {lockState.isEditable && (
+                  {lockState.isEditable && canEditPo && (
                     <Button
                       type="button"
                       variant="outline"
@@ -2815,7 +2823,7 @@ export function ProcurementWorkflow({
                     </Button>
                   )}
 
-                  {order.status === "Purchase Request Created" && (
+                  {order.status === "Purchase Request Created" && canApprovePo && (
                     <Button
                       type="button"
                       size="sm"
@@ -2842,7 +2850,7 @@ export function ProcurementWorkflow({
                     </Button>
                   )}
 
-                  {lockState.canReopen && (
+                  {lockState.canReopen && canApprovePo && (
                     <Button
                       type="button"
                       variant="outline"
@@ -3027,16 +3035,18 @@ export function ProcurementWorkflow({
                     : "No matching Purchase Orders"}
               </p>
             </div>
-            <Button
-              type="button"
-              onClick={openNewIndentPage}
-              className="h-11 px-5 text-sm font-semibold cursor-pointer"
-            >
-              <Plus aria-hidden="true" className="size-4" />
-              {purchaseOrders.length === 0
-                ? "Create First Purchase Order"
-                : "Create New Purchase Order"}
-            </Button>
+            {canCreatePo && (
+              <Button
+                type="button"
+                onClick={openNewIndentPage}
+                className="h-11 px-5 text-sm font-semibold cursor-pointer"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                {purchaseOrders.length === 0
+                  ? "Create First Purchase Order"
+                  : "Create New Purchase Order"}
+              </Button>
+            )}
           </div>
         )}
       </section>

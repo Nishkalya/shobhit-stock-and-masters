@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleTallyPunchApi } from "./server/tally-api";
+import { handleUserManagementApi } from "./server/user-management-api";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -54,6 +55,9 @@ export default {
       const url = new URL(request.url);
       if (url.pathname === "/api/tally/punch") {
         return await handleTallyPunchApi(request);
+      }
+      if (url.pathname === "/api/users" || url.pathname.startsWith("/api/users/")) {
+        return await handleUserManagementApi(request);
       }
 
       const handler = await getServerEntry();

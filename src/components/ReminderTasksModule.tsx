@@ -62,6 +62,7 @@ import {
   type TaskPriority,
   type TaskStatus,
 } from "@/utils/reminder-tasks";
+import { useUserAuth } from "./LoginAuthGate";
 
 const PRIORITY_OPTIONS: ReadonlyArray<TaskPriority> = ["Low", "Medium", "High", "Urgent"];
 const LINK_CATEGORY_OPTIONS: ReadonlyArray<TaskLinkCategory> = [
@@ -151,6 +152,10 @@ export function ReminderTasksModule({
   directPayments?: DirectPaymentLikeForTask[];
   onNavigateToModule?: (module: ErpModuleTarget) => void;
 }) {
+  const { canCreate, canEdit, canDelete } = useUserAuth();
+  const canCreateTasks = canCreate("reminder-tasks");
+  const canEditTasks = canEdit("reminder-tasks");
+  const canDeleteTasks = canDelete("reminder-tasks");
   const todayIso = useMemo(() => todayIsoDate(), []);
 
   // Sliding Tab View & Global Search
@@ -797,28 +802,32 @@ export function ReminderTasksModule({
                         >
                           <Maximize2 className="size-3.5" aria-hidden="true" />
                         </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          title="Edit task"
-                          aria-label={`Edit task "${task.title}"`}
-                          onClick={() => openEditTaskModal(task)}
-                          className="h-7 w-7 p-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <Pencil className="size-3.5" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          title="Delete task"
-                          aria-label={`Delete task "${task.title}"`}
-                          onClick={() => handleDeleteTask(task.id)}
-                          className="h-7 w-7 p-0 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                        </Button>
+                        {canEditTasks && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            title="Edit task"
+                            aria-label={`Edit task "${task.title}"`}
+                            onClick={() => openEditTaskModal(task)}
+                            className="h-7 w-7 p-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        )}
+                        {canDeleteTasks && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            title="Delete task"
+                            aria-label={`Delete task "${task.title}"`}
+                            onClick={() => handleDeleteTask(task.id)}
+                            className="h-7 w-7 p-0 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -886,7 +895,7 @@ export function ReminderTasksModule({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {summary.completedCount > 0 && (
+          {canDeleteTasks && summary.completedCount > 0 && (
             <Button
               type="button"
               variant="outline"
@@ -909,15 +918,17 @@ export function ReminderTasksModule({
             Full-Screen View
           </Button>
 
-          <Button
-            type="button"
-            onClick={openNewTaskModal}
-            aria-label="Add New Task"
-            className="h-10 gap-2 px-4 text-sm font-semibold shadow-xs cursor-pointer"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            <span>+ Add New Task</span>
-          </Button>
+          {canCreateTasks && (
+            <Button
+              type="button"
+              onClick={openNewTaskModal}
+              aria-label="Add New Task"
+              className="h-10 gap-2 px-4 text-sm font-semibold shadow-xs cursor-pointer"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              <span>+ Add New Task</span>
+            </Button>
+          )}
         </div>
       </header>
 
@@ -1040,14 +1051,16 @@ export function ReminderTasksModule({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={openNewTaskModal}
-                className="h-9 gap-1.5 px-3.5 text-xs font-semibold cursor-pointer"
-              >
-                <Plus className="size-4" aria-hidden="true" />+ Add New Task
-              </Button>
+              {canCreateTasks && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openNewTaskModal}
+                  className="h-9 gap-1.5 px-3.5 text-xs font-semibold cursor-pointer"
+                >
+                  <Plus className="size-4" aria-hidden="true" />+ Add New Task
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"

@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { GoodsReceipt } from "./PurchaseReceivingModule";
+import { useUserAuth } from "./LoginAuthGate";
 import type { ReportMasterLike } from "@/utils/reports";
 import { roundCurrency, type SaleOrder } from "@/utils/sale-orders";
 import {
@@ -119,6 +120,8 @@ export function BillingTallyPunchModule({
   tallyState: TallyPersistedState;
   onTallyStateChange: (nextState: TallyPersistedState) => void;
 }) {
+  const { canApprove } = useUserAuth();
+  const canApproveTallyPunch = canApprove("billingTallyPunchApproval");
   // Queue filters
   const [statusFilter, setStatusFilter] = useState<"ALL" | TallySyncStatus>("ALL");
   const [kindFilter, setKindFilter] = useState<"ALL" | TallyVoucherKind>("ALL");
@@ -450,20 +453,22 @@ export function BillingTallyPunchModule({
             Download Tally XML
           </Button>
 
-          <Button
-            type="button"
-            disabled={isPunching || validSelectedIds.length === 0}
-            onClick={() => {
-              const targetBills = filteredBills.filter((b) => validSelectedIds.includes(b.id));
-              void executePunchToTally(targetBills);
-            }}
-            className="h-9 gap-1.5 px-4 text-xs font-semibold cursor-pointer"
-          >
-            <Send className="size-3.5" aria-hidden="true" />
-            {isPunching
-              ? "Punching..."
-              : `Punch Selected${validSelectedIds.length > 0 ? ` (${validSelectedIds.length})` : ""}`}
-          </Button>
+          {canApproveTallyPunch && (
+            <Button
+              type="button"
+              disabled={isPunching || validSelectedIds.length === 0}
+              onClick={() => {
+                const targetBills = filteredBills.filter((b) => validSelectedIds.includes(b.id));
+                void executePunchToTally(targetBills);
+              }}
+              className="h-9 gap-1.5 px-4 text-xs font-semibold cursor-pointer"
+            >
+              <Send className="size-3.5" aria-hidden="true" />
+              {isPunching
+                ? "Punching..."
+                : `Punch Selected${validSelectedIds.length > 0 ? ` (${validSelectedIds.length})` : ""}`}
+            </Button>
+          )}
         </div>
       </header>
 
@@ -801,29 +806,31 @@ export function BillingTallyPunchModule({
                     </td>
                     <td className="py-3 pl-2 pr-3 align-middle text-right">
                       <div className="inline-flex items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={!punchable || isPunching}
-                          onClick={() => void executePunchToTally([bill])}
-                          className="h-8 gap-1 px-2 xl:px-2.5 text-[11px] xl:text-xs font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          <Send className="size-3 shrink-0" aria-hidden="true" />
-                          {isRowBusy ? (
-                            "Punching..."
-                          ) : bill.syncStatus === "Synced" ? (
-                            adminOverride ? (
-                              "Re-Punch"
+                        {canApproveTallyPunch && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!punchable || isPunching}
+                            onClick={() => void executePunchToTally([bill])}
+                            className="h-8 gap-1 px-2 xl:px-2.5 text-[11px] xl:text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <Send className="size-3 shrink-0" aria-hidden="true" />
+                            {isRowBusy ? (
+                              "Punching..."
+                            ) : bill.syncStatus === "Synced" ? (
+                              adminOverride ? (
+                                "Re-Punch"
+                              ) : (
+                                "Synced"
+                              )
                             ) : (
-                              "Synced"
-                            )
-                          ) : (
-                            <>
-                              <span className="xl:hidden">Punch</span>
-                              <span className="hidden xl:inline">Punch to Tally</span>
-                            </>
-                          )}
-                        </Button>
+                              <>
+                                <span className="xl:hidden">Punch</span>
+                                <span className="hidden xl:inline">Punch to Tally</span>
+                              </>
+                            )}
+                          </Button>
+                        )}
 
                         <Button
                           type="button"
@@ -931,16 +938,18 @@ export function BillingTallyPunchModule({
                 )}
 
                 <div className="flex items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!punchable || isPunching}
-                    onClick={() => void executePunchToTally([bill])}
-                    className="h-9 flex-1 gap-1.5 text-xs font-semibold cursor-pointer"
-                  >
-                    <Send className="size-3.5" aria-hidden="true" />
-                    {bill.syncStatus === "Synced" && !adminOverride ? "Synced" : "Punch to Tally"}
-                  </Button>
+                  {canApproveTallyPunch && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!punchable || isPunching}
+                      onClick={() => void executePunchToTally([bill])}
+                      className="h-9 flex-1 gap-1.5 text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="size-3.5" aria-hidden="true" />
+                      {bill.syncStatus === "Synced" && !adminOverride ? "Synced" : "Punch to Tally"}
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"

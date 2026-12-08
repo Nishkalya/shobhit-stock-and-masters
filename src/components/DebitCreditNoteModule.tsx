@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import {
   Check,
   CheckCheck,
@@ -31,18 +31,17 @@ import {
 } from "@/components/ui/select";
 import type { PurchaseOrder } from "./ProcurementWorkflow";
 import type { GoodsReceipt } from "./PurchaseReceivingModule";
+import { DebitCreditNoteCreatePage } from "./DebitCreditNoteCreatePage";
+import { useUserAuth } from "./LoginAuthGate";
 import type { DirectPaymentEntry } from "@/utils/payments";
 import { toCsvContent, type ReportMasterLike } from "@/utils/reports";
 import { roundCurrency, type SaleOrder } from "@/utils/sale-orders";
 import {
   buildReferenceDocumentOptions,
-  calculateNoteAmounts,
   filterDebitCreditNotes,
-  getNextNoteNumber,
   transitionNoteApprovalStatus,
   type DebitCreditNoteRecord,
   type NoteApprovalStatus,
-  type NoteAttachmentMeta,
   type NotePartyContext,
   type NoteType,
 } from "@/utils/debit-credit-notes";
@@ -109,8 +108,6 @@ const STATUS_TABS: ReadonlyArray<"ALL" | NoteApprovalStatus> = [
   "Rejected",
 ];
 
-const GST_OPTIONS = [0, 5, 12, 18, 28] as const;
-
 export function DebitCreditNoteModule({
   notes,
   onNotesChange,
@@ -130,6 +127,10 @@ export function DebitCreditNoteModule({
   directPayments: DirectPaymentEntry[];
   onOpenReportLedger?: () => void;
 }) {
+  const { canCreate, canApprove } = useUserAuth();
+  const canCreateNotes = canCreate("debit-credit-notes");
+  const canApproveNotes = canApprove("debitCreditNoteApproval");
+
   // Filter states
   const [statusFilter, setStatusFilter] = useState<"ALL" | NoteApprovalStatus>("ALL");
   const [noteTypeFilter, setNoteTypeFilter] = useState<"ALL" | NoteType>("ALL");
@@ -138,19 +139,8 @@ export function DebitCreditNoteModule({
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
-  // Create Note Modal states
-  const [createOpen, setCreateOpen] = useState(false);
-  const [noteType, setNoteType] = useState<NoteType>("Debit Note");
-  const [selectedRefId, setSelectedRefId] = useState<string>("");
-  const [partyContext, setPartyContext] = useState<NotePartyContext>("Vendor");
-  const [partyName, setPartyName] = useState("");
-  const [noteDate, setNoteDate] = useState(todayIso());
-  const [subtotalInput, setSubtotalInput] = useState("");
-  const [taxPercent, setTaxPercent] = useState<number>(18);
-  const [reason, setReason] = useState("");
-  const [attachmentMeta, setAttachmentMeta] = useState<NoteAttachmentMeta | undefined>(undefined);
-  const [submitMode, setSubmitMode] = useState<"Pending Approval" | "Posted">("Pending Approval");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Dedicated Full-Width Create Note Page state
+  const [createPageOpen, setCreatePageOpen] = useState(false);
 
   // Detail & Audit Log Modal
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
@@ -202,126 +192,28 @@ export function DebitCreditNoteModule({
     };
   }, [notes]);
 
-  const draftAmounts = useMemo(
-    () => calculateNoteAmounts(Number(subtotalInput) || 0, taxPercent),
-    [subtotalInput, taxPercent],
-  );
-
   const activeNote = useMemo(
     () => notes.find((n) => n.id === activeNoteId) ?? null,
     [notes, activeNoteId],
   );
 
-  function resetCreateForm() {
-    setNoteType("Debit Note");
-    const defaultRef = referenceOptions[0];
-    setSelectedRefId(defaultRef?.id ?? "");
-    setPartyContext(defaultRef?.partyContext ?? "Vendor");
-    setPartyName(defaultRef?.partyName ?? partyOptions[0]?.name ?? "Apex Packaging & Boards");
-    setNoteDate(todayIso());
-    setSubtotalInput("");
-    setTaxPercent(18);
-    setReason("");
-    setAttachmentMeta(undefined);
-    setSubmitMode("Pending Approval");
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
+  function handleOpenCreatePage() {
+    setCreatePageOpen(true);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 
-  function handleOpenCreateDialog() {
-    resetCreateForm();
-    setCreateOpen(true);
-  }
-
-  function handleReferenceChange(refId: string) {
-    setSelectedRefId(refId);
-    const matched = referenceOptions.find((r) => r.id === refId);
-    if (matched) {
-      setPartyContext(matched.partyContext);
-      setPartyName(matched.partyName);
-    }
-  }
-
-  function handleAttachmentChange(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) {
-      setAttachmentMeta(undefined);
-      return;
-    }
-    setAttachmentMeta({
-      fileName: file.name,
-      fileSize: file.size,
-      mimeType: file.type || "application/octet-stream",
-      uploadedAt: new Date().toISOString(),
-    });
-  }
-
-  function handleCreateNoteSubmit(e: FormEvent) {
-    e.preventDefault();
-    const cleanParty = partyName.trim();
-    if (!cleanParty) {
-      toast.error("Select a party or linked reference.");
-      return;
-    }
-    if (draftAmounts.totalAmount <= 0) {
-      toast.error("Enter a valid amount greater than zero.");
-      return;
-    }
-
-    const matchedRef = referenceOptions.find((r) => r.id === selectedRefId);
-    const matchedPartyMaster = partyOptions.find(
-      (p) => p.name.trim().toLowerCase() === cleanParty.toLowerCase(),
-    );
-    const nextNumber = getNextNoteNumber(notes, noteType);
-    const nowIso = new Date().toISOString();
-    const auditTime = nowIso.replace("T", " ").slice(0, 16);
-
-    const initialRecord: DebitCreditNoteRecord = {
-      id: `dcn-${Date.now()}`,
-      noteNumber: nextNumber,
-      noteType,
-      partyContext,
-      partyId: matchedPartyMaster?.id,
-      partyCode: matchedPartyMaster?.code,
-      partyName: cleanParty,
-      dateIso: noteDate || todayIso(),
-      referenceDocType: matchedRef?.docType ?? "Party Ledger",
-      referenceDocId: matchedRef?.id ?? `party-${cleanParty.toLowerCase()}`,
-      referenceDocNumber: matchedRef?.docNumber ?? cleanParty,
-      reason: reason.trim() || `${noteType} adjustment`,
-      subtotalAmount: draftAmounts.subtotalAmount,
-      taxPercent: draftAmounts.taxPercent,
-      taxAmount: draftAmounts.taxAmount,
-      totalAmount: draftAmounts.totalAmount,
-      status: "Pending Approval",
-      attachment: attachmentMeta,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      auditLog: [
-        {
-          id: `aud-${Date.now()}-1`,
-          timestamp: auditTime,
-          action: `Created ${noteType} against ${matchedRef?.docNumber ?? cleanParty}`,
-          status: "Pending Approval",
-        },
-      ],
-    };
-
-    const finalRecord =
-      submitMode === "Posted"
-        ? transitionNoteApprovalStatus(
-            transitionNoteApprovalStatus(initialRecord, "Approved").updatedNote,
-            "Posted",
-          ).updatedNote
-        : initialRecord;
-
+  function handleNoteCreated(
+    finalRecord: DebitCreditNoteRecord,
+    mode: "Pending Approval" | "Posted",
+  ) {
     onNotesChange([finalRecord, ...notes]);
-    setCreateOpen(false);
+    setCreatePageOpen(false);
     toast.success(
-      submitMode === "Posted"
-        ? `${nextNumber} approved and posted to ${cleanParty} ledger.`
-        : `${nextNumber} saved for approval.`,
+      mode === "Posted"
+        ? `${finalRecord.noteNumber} approved and posted to ${finalRecord.partyName} ledger.`
+        : `${finalRecord.noteNumber} saved for approval.`,
     );
   }
 
@@ -408,6 +300,18 @@ export function DebitCreditNoteModule({
     fromDate !== "" ||
     toDate !== "";
 
+  if (createPageOpen) {
+    return (
+      <DebitCreditNoteCreatePage
+        existingNotes={notes}
+        referenceOptions={referenceOptions}
+        partyOptions={partyOptions}
+        onCancel={() => setCreatePageOpen(false)}
+        onCreated={handleNoteCreated}
+      />
+    );
+  }
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -437,14 +341,16 @@ export function DebitCreditNoteModule({
             <Download className="size-3.5" aria-hidden="true" />
             Export CSV
           </Button>
-          <Button
-            type="button"
-            onClick={handleOpenCreateDialog}
-            className="h-9 gap-1.5 px-3.5 text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Create Note
-          </Button>
+          {canCreateNotes && (
+            <Button
+              type="button"
+              onClick={handleOpenCreatePage}
+              className="h-9 gap-1.5 px-3.5 text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Create Note
+            </Button>
+          )}
         </div>
       </header>
 
@@ -687,7 +593,7 @@ export function DebitCreditNoteModule({
                   </td>
                   <td className="py-3 pl-2 pr-4 align-middle text-right">
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      {note.status === "Pending Approval" && (
+                      {canApproveNotes && note.status === "Pending Approval" && (
                         <>
                           <Button
                             type="button"
@@ -723,7 +629,7 @@ export function DebitCreditNoteModule({
                         </>
                       )}
 
-                      {note.status === "Approved" && (
+                      {canApproveNotes && note.status === "Approved" && (
                         <>
                           <Button
                             type="button"
@@ -746,7 +652,7 @@ export function DebitCreditNoteModule({
                         </>
                       )}
 
-                      {note.status === "Posted" && (
+                      {canApproveNotes && note.status === "Posted" && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -759,7 +665,7 @@ export function DebitCreditNoteModule({
                         </Button>
                       )}
 
-                      {note.status === "Rejected" && (
+                      {canApproveNotes && note.status === "Rejected" && (
                         <Button
                           type="button"
                           variant="outline"
@@ -838,7 +744,7 @@ export function DebitCreditNoteModule({
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-                {note.status === "Pending Approval" && (
+                {canApproveNotes && note.status === "Pending Approval" && (
                   <>
                     <Button
                       type="button"
@@ -859,7 +765,7 @@ export function DebitCreditNoteModule({
                     </Button>
                   </>
                 )}
-                {note.status === "Approved" && (
+                {canApproveNotes && note.status === "Approved" && (
                   <Button
                     type="button"
                     size="sm"
@@ -883,225 +789,6 @@ export function DebitCreditNoteModule({
           ))}
         </div>
       </section>
-
-      {/* CREATE DEBIT / CREDIT NOTE MODAL */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[560px]">
-          <DialogHeader>
-            <DialogTitle>Create Debit / Credit Note</DialogTitle>
-          </DialogHeader>
-
-          <form onSubmit={handleCreateNoteSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-note-type" className="text-xs font-semibold text-foreground">
-                  Note Type
-                </label>
-                <Select value={noteType} onValueChange={(v) => setNoteType(v as NoteType)}>
-                  <SelectTrigger id="dcn-note-type" aria-label="Note Type" className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Credit Note">Credit Note</SelectItem>
-                    <SelectItem value="Debit Note">Debit Note</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-date" className="text-xs font-semibold text-foreground">
-                  Note Date
-                </label>
-                <Input
-                  id="dcn-date"
-                  type="date"
-                  value={noteDate}
-                  onChange={(e) => setNoteDate(e.target.value)}
-                  className="h-9 text-xs font-mono"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Linked Reference Selector */}
-            <div className="space-y-1.5">
-              <label htmlFor="dcn-reference" className="text-xs font-semibold text-foreground">
-                Attach Reference Document (Bill / GRN / Invoice / PO)
-              </label>
-              <Select value={selectedRefId} onValueChange={handleReferenceChange}>
-                <SelectTrigger
-                  id="dcn-reference"
-                  aria-label="Attach Reference Document"
-                  className="h-9 text-xs"
-                >
-                  <SelectValue placeholder="Select bill, invoice, GRN, PO, or ledger" />
-                </SelectTrigger>
-                <SelectContent>
-                  {referenceOptions.map((opt) => (
-                    <SelectItem key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-context" className="text-xs font-semibold text-foreground">
-                  Account Context
-                </label>
-                <Select
-                  value={partyContext}
-                  onValueChange={(v) => setPartyContext(v as NotePartyContext)}
-                >
-                  <SelectTrigger
-                    id="dcn-context"
-                    aria-label="Account Context"
-                    className="h-9 text-xs"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Vendor">Vendor (Purchase)</SelectItem>
-                    <SelectItem value="Customer">Customer (Sales)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <label htmlFor="dcn-party" className="text-xs font-semibold text-foreground">
-                  Party / Ledger Account
-                </label>
-                <Input
-                  id="dcn-party"
-                  list="dcn-party-datalist"
-                  value={partyName}
-                  onChange={(e) => setPartyName(e.target.value)}
-                  className="h-9 text-xs"
-                  required
-                />
-                <datalist id="dcn-party-datalist">
-                  {partyOptions.map((p) => (
-                    <option key={p.id} value={p.name} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
-
-            {/* Amount & GST */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-subtotal" className="text-xs font-semibold text-foreground">
-                  Subtotal Amount (₹)
-                </label>
-                <Input
-                  id="dcn-subtotal"
-                  type="number"
-                  min="1"
-                  step="0.01"
-                  value={subtotalInput}
-                  onChange={(e) => setSubtotalInput(e.target.value)}
-                  className="h-9 text-xs font-mono"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-gst" className="text-xs font-semibold text-foreground">
-                  GST (%)
-                </label>
-                <Select value={String(taxPercent)} onValueChange={(v) => setTaxPercent(Number(v))}>
-                  <SelectTrigger id="dcn-gst" aria-label="GST Percent" className="h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {GST_OPTIONS.map((rate) => (
-                      <SelectItem key={rate} value={String(rate)}>
-                        {rate}% GST
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="block text-xs font-semibold text-foreground">Total Note (₹)</span>
-                <div className="flex h-9 items-center justify-between rounded-md border border-border bg-muted/40 px-3 font-mono text-xs font-bold text-foreground">
-                  <span>{formatInr(draftAmounts.totalAmount)}</span>
-                  <span className="text-[10px] font-normal text-muted-foreground">
-                    {partyContext === "Vendor"
-                      ? noteType === "Debit Note"
-                        ? "Dr"
-                        : "Cr"
-                      : noteType === "Credit Note"
-                        ? "Cr"
-                        : "Dr"}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Reason & Supporting File Attachment */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-reason" className="text-xs font-semibold text-foreground">
-                  Reason / Narration
-                </label>
-                <Input
-                  id="dcn-reason"
-                  type="text"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  className="h-9 text-xs"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="dcn-attachment" className="text-xs font-semibold text-foreground">
-                  Supporting Document Attachment
-                </label>
-                <Input
-                  ref={fileInputRef}
-                  id="dcn-attachment"
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.csv,.xlsx"
-                  onChange={handleAttachmentChange}
-                  className="h-9 text-xs cursor-pointer"
-                />
-              </div>
-            </div>
-
-            <DialogFooter className="gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateOpen(false)}
-                className="h-9 text-xs cursor-pointer"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="outline"
-                onClick={() => setSubmitMode("Pending Approval")}
-                className="h-9 text-xs font-semibold cursor-pointer"
-              >
-                Save as Pending Approval
-              </Button>
-              <Button
-                type="submit"
-                onClick={() => setSubmitMode("Posted")}
-                className="h-9 text-xs font-semibold cursor-pointer"
-              >
-                <CheckCheck className="size-3.5" aria-hidden="true" />
-                Approve &amp; Post to Ledger
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       {/* NOTE DETAIL & APPROVAL AUDIT TRAIL MODAL */}
       <Dialog
@@ -1203,7 +890,7 @@ export function DebitCreditNoteModule({
             </div>
 
             <DialogFooter className="gap-2">
-              {activeNote.status === "Pending Approval" && (
+              {canApproveNotes && activeNote.status === "Pending Approval" && (
                 <Button
                   type="button"
                   size="sm"
@@ -1213,7 +900,7 @@ export function DebitCreditNoteModule({
                   Approve &amp; Post to Ledger
                 </Button>
               )}
-              {activeNote.status === "Approved" && (
+              {canApproveNotes && activeNote.status === "Approved" && (
                 <Button
                   type="button"
                   size="sm"
