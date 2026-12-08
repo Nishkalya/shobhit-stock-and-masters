@@ -215,7 +215,6 @@ export function SalespersonSellingModule({
           bootstrap={bootstrap}
           loadingBootstrap={loadingBootstrap}
           activeTab={activeTab}
-          allowAdminLogin={allowAdminLogin}
           onSignedIn={(nextSession) => setSession(nextSession)}
           onBootstrapUpdated={(next) => {
             setBootstrap(next);
