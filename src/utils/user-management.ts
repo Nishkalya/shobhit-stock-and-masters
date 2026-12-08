@@ -10,7 +10,9 @@ export type ErpModuleKey =
   | "report"
   | "reminder-tasks"
   | "private-cash-inventory"
-  | "user-management";
+  | "user-management"
+  | "marketing-sales"
+  | "marketing-sales-admin";
 
 export type ModuleActionKey = "view" | "create" | "edit" | "delete";
 
@@ -131,6 +133,16 @@ export const ERP_MODULE_DEFINITIONS: ReadonlyArray<ErpModuleDefinition> = [
     label: "User Management",
     scope: "Accounts, Locks & Access Rules",
   },
+  {
+    key: "marketing-sales",
+    label: "Marketing Sales",
+    scope: "Employee Stock, Sales & Collections",
+  },
+  {
+    key: "marketing-sales-admin",
+    label: "Marketing Sales Admin Dashboard",
+    scope: "Centralized Salesperson Oversight & Stock Issuance",
+  },
 ];
 
 export const ERP_APPROVAL_DEFINITIONS: ReadonlyArray<ErpApprovalDefinition> = [
@@ -239,9 +251,10 @@ export function createRoleDefaultPermissions(role: string): {
     return base;
   }
 
-  if (normalized === "sales") {
+  if (normalized === "sales" || normalized === "salesperson") {
     base.permissions["masters"] = { view: true, create: true, edit: false, delete: false };
     base.permissions["sales"] = { view: true, create: true, edit: true, delete: false };
+    base.permissions["marketing-sales"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["inventory"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["reminder-tasks"] = { view: true, create: true, edit: true, delete: false };
     return base;

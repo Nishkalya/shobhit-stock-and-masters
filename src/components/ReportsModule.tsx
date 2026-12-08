@@ -49,6 +49,50 @@ import { getProcurementStatusLabel } from "@/utils/procurement-lock";
 import { buildVendorLedgerAccounts, formatTallyBalance } from "@/utils/vendor-ledger";
 import { VendorLedgerReportView } from "./VendorLedgerReportView";
 
+function getCardAccentClasses(id: ReportTab, active: boolean) {
+  if (active) {
+    return "border-primary bg-primary/5 ring-2 ring-primary/20 shadow-sm";
+  }
+  switch (id) {
+    case "overview":
+      return "border-indigo-200/90 bg-gradient-to-br from-indigo-50/50 via-card to-card hover:border-indigo-400 shadow-2xs hover:shadow-sm";
+    case "procurement":
+      return "border-emerald-200/90 bg-gradient-to-br from-emerald-50/50 via-card to-card hover:border-emerald-400 shadow-2xs hover:shadow-sm";
+    case "sales":
+      return "border-blue-200/90 bg-gradient-to-br from-blue-50/50 via-card to-card hover:border-blue-400 shadow-2xs hover:shadow-sm";
+    case "inventory":
+      return "border-amber-200/90 bg-gradient-to-br from-amber-50/50 via-card to-card hover:border-amber-400 shadow-2xs hover:shadow-sm";
+    case "payments":
+      return "border-violet-200/90 bg-gradient-to-br from-violet-50/50 via-card to-card hover:border-violet-400 shadow-2xs hover:shadow-sm";
+    case "vendor-ledger":
+      return "border-rose-200/90 bg-gradient-to-br from-rose-50/50 via-card to-card hover:border-rose-400 shadow-2xs hover:shadow-sm";
+    default:
+      return "border-border bg-card hover:border-primary/40 shadow-2xs";
+  }
+}
+
+function getIconAccentClasses(id: ReportTab, active: boolean) {
+  if (active) {
+    return "border-primary/30 bg-primary text-primary-foreground";
+  }
+  switch (id) {
+    case "overview":
+      return "border-indigo-200 bg-indigo-100/90 text-indigo-700";
+    case "procurement":
+      return "border-emerald-200 bg-emerald-100/90 text-emerald-700";
+    case "sales":
+      return "border-blue-200 bg-blue-100/90 text-blue-700";
+    case "inventory":
+      return "border-amber-200 bg-amber-100/90 text-amber-700";
+    case "payments":
+      return "border-violet-200 bg-violet-100/90 text-violet-700";
+    case "vendor-ledger":
+      return "border-rose-200 bg-rose-100/90 text-rose-700";
+    default:
+      return "border-border bg-muted/50 text-foreground";
+  }
+}
+
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -716,7 +760,7 @@ export function ReportsModule({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {REPORT_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -728,40 +772,38 @@ export function ReportsModule({
                 onClick={() => setActiveTab(tab.id)}
                 aria-expanded={active}
                 aria-haspopup="dialog"
-                className={`group flex flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${
-                  active
-                    ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                    : "border-border bg-card hover:border-primary/40 hover:bg-muted/30"
-                }`}
+                className={`group flex flex-col justify-between rounded-xl border p-4 text-left transition-all cursor-pointer ${getCardAccentClasses(
+                  tab.id,
+                  active,
+                )}`}
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <span
-                      className={`inline-flex size-9 items-center justify-center rounded-lg border ${
-                        active
-                          ? "border-primary/30 bg-primary text-primary-foreground"
-                          : "border-border bg-muted/50 text-foreground"
-                      }`}
+                      className={`inline-flex size-9 items-center justify-center rounded-lg border ${getIconAccentClasses(
+                        tab.id,
+                        active,
+                      )}`}
                     >
                       <Icon className="size-4 shrink-0" aria-hidden="true" />
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground group-hover:bg-primary group-hover:text-primary-foreground transition-colors shrink-0">
                       Full View
                       <Maximize2 className="size-3" aria-hidden="true" />
                     </span>
                   </div>
                   <div>
-                    <h2 className="text-sm font-semibold text-foreground">{tab.label}</h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
+                    <h2 className="text-sm font-bold text-foreground break-words">{tab.label}</h2>
+                    <p className="mt-1 text-xs text-muted-foreground line-clamp-2 break-words">
                       {tab.description}
                     </p>
                   </div>
                 </div>
-                <div className="mt-4 flex items-baseline justify-between gap-2 border-t border-border/60 pt-2.5">
-                  <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5 border-t border-border/60 pt-3">
+                  <span className="font-mono text-xs font-bold tabular-nums text-foreground break-words">
                     {meta.metric}
                   </span>
-                  <span className="font-mono text-[11px] text-muted-foreground">
+                  <span className="font-mono text-[11px] text-muted-foreground break-words">
                     {meta.subtext}
                   </span>
                 </div>

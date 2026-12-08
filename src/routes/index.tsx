@@ -55,6 +55,8 @@ import { BillingTallyPunchModule } from "@/components/BillingTallyPunchModule";
 import { ItemLedgerView } from "@/components/ItemLedgerView";
 import { LoginAuthGate, useUserAuth } from "@/components/LoginAuthGate";
 import { UserManagementModule } from "@/components/UserManagementModule";
+import { MarketingSalesModule } from "@/components/MarketingSalesModule";
+import { MarketingSalesAdminModule } from "@/components/MarketingSalesAdminModule";
 import { getFirstAllowedModule, type ErpModuleKey } from "@/utils/user-management";
 import {
   loadStoredDirectPayments,
@@ -216,6 +218,8 @@ const navigation = [
   { id: "reminder-tasks", label: "Reminder Tasks", icon: ListTodo },
   { id: "private-cash-inventory", label: "Private Cash & Inventory", icon: Banknote },
   { id: "user-management", label: "User Management", icon: ShieldCheck },
+  { id: "marketing-sales", label: "Marketing Sales", icon: UserCheck },
+  { id: "marketing-sales-admin", label: "Marketing Sales Admin", icon: ShieldCheck },
 ] as const;
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
@@ -295,18 +299,106 @@ create table if not exists public.goods_receipts (
   notes text not null default ''
 );
 
+create table if not exists public.sale_orders (
+  id uuid primary key default gen_random_uuid(),
+  so_number text not null,
+  customer_name text not null,
+  customer_phone text,
+  customer_address text,
+  date text not null,
+  status text not null default 'Draft',
+  items jsonb not null default '[]'::jsonb,
+  payments jsonb not null default '[]'::jsonb,
+  credit_notes jsonb not null default '[]'::jsonb
+);
+
+create table if not exists public.direct_payments (
+  id uuid primary key default gen_random_uuid(),
+  party_name text not null,
+  payment_type text not null,
+  amount numeric not null,
+  mode text not null,
+  date text not null,
+  notes text
+);
+
+create table if not exists public.reminder_tasks (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  due_date text not null,
+  priority text not null,
+  status text not null,
+  assigned_to text,
+  notes text
+);
+
+create table if not exists public.debit_credit_notes (
+  id uuid primary key default gen_random_uuid(),
+  note_number text not null,
+  note_type text not null,
+  party_name text not null,
+  date text not null,
+  amount numeric not null,
+  reason text,
+  status text not null
+);
+
+create table if not exists public.marketing_stock_allocations (
+  id uuid primary key default gen_random_uuid(),
+  employee_id text not null,
+  employee_name text not null,
+  item_code text not null,
+  item_name text not null,
+  issued_qty integer not null,
+  remaining_qty integer not null,
+  date text not null
+);
+
+create table if not exists public.marketing_invoices (
+  id uuid primary key default gen_random_uuid(),
+  employee_id text not null,
+  employee_name text not null,
+  invoice_number text not null,
+  party_name text not null,
+  phone text,
+  address text,
+  items jsonb not null default '[]'::jsonb,
+  grand_total numeric not null,
+  created_at text not null
+);
+
+create table if not exists public.marketing_payments (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id text not null,
+  employee_id text not null,
+  amount numeric not null,
+  payment_mode text not null,
+  remarks text,
+  date text not null
+);
+
 create index if not exists idx_masters_category_status on public.masters (category, status);
 create index if not exists idx_masters_code on public.masters (code);
 create index if not exists idx_inventory_code on public.inventory (code);
 create index if not exists idx_stock_movements_code on public.stock_movements (code);
 create index if not exists idx_purchase_orders_po_number on public.purchase_orders (po_number);
 create index if not exists idx_goods_receipts_po_number on public.goods_receipts (po_number);
+create index if not exists idx_sale_orders_so_number on public.sale_orders (so_number);
+create index if not exists idx_marketing_stock_employee on public.marketing_stock_allocations (employee_id);
+create index if not exists idx_marketing_invoices_employee on public.marketing_invoices (employee_id);
 
 alter table public.masters enable row level security;
 alter table public.inventory enable row level security;
 alter table public.stock_movements enable row level security;
 alter table public.purchase_orders enable row level security;
 alter table public.goods_receipts enable row level security;
+alter table public.sale_orders enable row level security;
+alter table public.direct_payments enable row level security;
+alter table public.reminder_tasks enable row level security;
+alter table public.debit_credit_notes enable row level security;
+alter table public.marketing_stock_allocations enable row level security;
+alter table public.marketing_invoices enable row level security;
+alter table public.marketing_payments enable row level security;
 
 grant usage on schema public to anon, authenticated;
 grant all on table public.masters to anon, authenticated;
@@ -314,26 +406,49 @@ grant all on table public.inventory to anon, authenticated;
 grant all on table public.stock_movements to anon, authenticated;
 grant all on table public.purchase_orders to anon, authenticated;
 grant all on table public.goods_receipts to anon, authenticated;
+grant all on table public.sale_orders to anon, authenticated;
+grant all on table public.direct_payments to anon, authenticated;
+grant all on table public.reminder_tasks to anon, authenticated;
+grant all on table public.debit_credit_notes to anon, authenticated;
+grant all on table public.marketing_stock_allocations to anon, authenticated;
+grant all on table public.marketing_invoices to anon, authenticated;
+grant all on table public.marketing_payments to anon, authenticated;
 
 drop policy if exists "Allow public read/write on masters" on public.masters;
-create policy "Allow public read/write on masters" on public.masters
-  for all to anon, authenticated using (true) with check (true);
+create policy "Allow public read/write on masters" on public.masters for all to anon, authenticated using (true) with check (true);
 
 drop policy if exists "Allow public read/write on inventory" on public.inventory;
-create policy "Allow public read/write on inventory" on public.inventory
-  for all to anon, authenticated using (true) with check (true);
+create policy "Allow public read/write on inventory" on public.inventory for all to anon, authenticated using (true) with check (true);
 
 drop policy if exists "Allow public read/write on stock_movements" on public.stock_movements;
-create policy "Allow public read/write on stock_movements" on public.stock_movements
-  for all to anon, authenticated using (true) with check (true);
+create policy "Allow public read/write on stock_movements" on public.stock_movements for all to anon, authenticated using (true) with check (true);
 
 drop policy if exists "Allow public read/write on purchase_orders" on public.purchase_orders;
-create policy "Allow public read/write on purchase_orders" on public.purchase_orders
-  for all to anon, authenticated using (true) with check (true);
+create policy "Allow public read/write on purchase_orders" on public.purchase_orders for all to anon, authenticated using (true) with check (true);
 
 drop policy if exists "Allow public read/write on goods_receipts" on public.goods_receipts;
-create policy "Allow public read/write on goods_receipts" on public.goods_receipts
-  for all to anon, authenticated using (true) with check (true);
+create policy "Allow public read/write on goods_receipts" on public.goods_receipts for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on sale_orders" on public.sale_orders;
+create policy "Allow public read/write on sale_orders" on public.sale_orders for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on direct_payments" on public.direct_payments;
+create policy "Allow public read/write on direct_payments" on public.direct_payments for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on reminder_tasks" on public.reminder_tasks;
+create policy "Allow public read/write on reminder_tasks" on public.reminder_tasks for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on debit_credit_notes" on public.debit_credit_notes;
+create policy "Allow public read/write on debit_credit_notes" on public.debit_credit_notes for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on marketing_stock_allocations" on public.marketing_stock_allocations;
+create policy "Allow public read/write on marketing_stock_allocations" on public.marketing_stock_allocations for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on marketing_invoices" on public.marketing_invoices;
+create policy "Allow public read/write on marketing_invoices" on public.marketing_invoices for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "Allow public read/write on marketing_payments" on public.marketing_payments;
+create policy "Allow public read/write on marketing_payments" on public.marketing_payments for all to anon, authenticated using (true) with check (true);
 
 notify pgrst, 'reload schema';`;
 
@@ -5716,6 +5831,16 @@ function ErpApplicationContent() {
             <PrivateCashInventoryModule />
           ) : activeModule === "user-management" ? (
             <UserManagementModule />
+          ) : activeModule === "marketing-sales" ? (
+            <MarketingSalesModule />
+          ) : activeModule === "marketing-sales-admin" ? (
+            <MarketingSalesAdminModule
+              inventoryRecords={inventoryRecords}
+              onUpdateInventory={(updated) => {
+                setInventoryRecords(updated);
+                void syncMissingInventoryToSupabase(updated);
+              }}
+            />
           ) : !canView(activeModule) ? (
             <div className="rounded-xl border border-border bg-card p-10 text-center space-y-2">
               <p className="text-base font-semibold text-foreground">
@@ -5744,6 +5869,12 @@ function ErpApplicationContent() {
               onClearFocusedSaleOrder={() => setFocusedSaleOrderId(null)}
               onCreateSaleOrder={handleCreateSaleOrder}
               onUpdateSaleOrderStatus={handleUpdateSaleOrderStatus}
+              onDeleteSaleOrder={(id) => {
+                const next = saleOrders.filter((o) => o.id !== id);
+                setSaleOrders(next);
+                persistSaleOrders(next);
+                toast.success("Sale order and dispatch data removed successfully.");
+              }}
               onSwitchToReceiving={() => setActiveModule("receiving")}
               onSwitchToPI={() => setActiveModule("procurement")}
             />

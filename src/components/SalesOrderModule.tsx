@@ -254,6 +254,7 @@ export function SalesOrderModule({
     items: SaleOrderItem[];
   }) => boolean;
   onUpdateSaleOrderStatus: (saleOrderId: string, status: SaleOrderStatus) => void;
+  onDeleteSaleOrder?: (saleOrderId: string) => void;
   onSwitchToReceiving?: () => void;
   onSwitchToPI?: () => void;
 }) {
@@ -1579,6 +1580,27 @@ export function SalesOrderModule({
                     <FileDown className="size-3.5" aria-hidden="true" />
                     PDF
                   </Button>
+
+                  {onDeleteSaleOrder && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Delete Sale Order ${order.soNumber} and its dispatch data?`,
+                          )
+                        ) {
+                          onDeleteSaleOrder(order.id);
+                        }
+                      }}
+                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                      title="Delete Sale Order & Dispatch Data"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
 
                   <Button
                     type="button"
