@@ -27,14 +27,16 @@ export type ApprovalWorkflowKey =
   | "vendorApproval"
   | "grnStockIntakeApproval"
   | "billingTallyPunchApproval"
-  | "debitCreditNoteApproval";
+  | "debitCreditNoteApproval"
+  | "salespersonAdminAccess";
 
 export type UserPermissionsMap = Record<ErpModuleKey, ModulePermissionSet>;
 export type UserApprovalsMap = Record<ApprovalWorkflowKey, boolean>;
 
 export type UserAccountStatus = "Active" | "Locked";
 
-export type ErpUserRole = "Admin" | "Accounts" | "Purchase" | "Warehouse" | "Sales" | "Staff";
+export type ErpUserRole =
+  "Admin" | "Accounts" | "Purchase" | "Warehouse" | "Sales" | "Salesperson" | "Staff";
 
 export const ERP_USER_ROLES: ReadonlyArray<ErpUserRole> = [
   "Admin",
@@ -42,6 +44,7 @@ export const ERP_USER_ROLES: ReadonlyArray<ErpUserRole> = [
   "Purchase",
   "Warehouse",
   "Sales",
+  "Salesperson",
   "Staff",
 ];
 
@@ -163,6 +166,11 @@ export const ERP_APPROVAL_DEFINITIONS: ReadonlyArray<ErpApprovalDefinition> = [
     label: "Debit & Credit Note Approval",
     scope: "Approve, post, reject, or reverse Debit & Credit Notes",
   },
+  {
+    key: "salespersonAdminAccess",
+    label: "Salesperson Admin Login & Portal Access",
+    scope: "Show the Admin Login tab in Salesperson Selling to manage accounts & stock issues",
+  },
 ];
 
 export function createFullPermissions(): {
@@ -243,6 +251,16 @@ export function createRoleDefaultPermissions(role: string): {
     return base;
   }
 
+  if (normalized === "salesperson") {
+    base.permissions["salesperson-selling"] = {
+      view: true,
+      create: true,
+      edit: true,
+      delete: false,
+    };
+    return base;
+  }
+
   if (normalized === "sales") {
     base.permissions["masters"] = { view: true, create: true, edit: false, delete: false };
     base.permissions["sales"] = { view: true, create: true, edit: true, delete: false };
@@ -285,11 +303,26 @@ export function normalizePermissions(
 
 export function normalizeApprovals(
   rawApprovals: Partial<Record<ApprovalWorkflowKey, boolean>> | undefined,
+  fallbackRole?: string,
 ): UserApprovalsMap {
   const result = createEmptyPermissions().approvals;
-  if (!rawApprovals) return result;
+  const isAdminRole = fallbackRole?.trim().toLowerCase() === "admin";
+  if (!rawApprovals) {
+    if (isAdminRole) {
+      result.salespersonAdminAccess = true;
+    }
+    return result;
+  }
   for (const app of ERP_APPROVAL_DEFINITIONS) {
-    result[app.key] = Boolean(rawApprovals[app.key]);
+    if (
+      app.key === "salespersonAdminAccess" &&
+      rawApprovals.salespersonAdminAccess === undefined &&
+      isAdminRole
+    ) {
+      result[app.key] = true;
+    } else {
+      result[app.key] = Boolean(rawApprovals[app.key]);
+    }
   }
   return result;
 }
@@ -320,6 +353,13 @@ export function canApproveWorkflow(
 ): boolean {
   if (!user || user.status === "Locked") return false;
   return Boolean(user.approvals?.[approvalKey]);
+}
+
+export function canAccessSalespersonAdminLogin(user: ErpUserPublic | null | undefined): boolean {
+  if (!user || user.status === "Locked") return false;
+  return (
+    canViewModule(user, "salesperson-selling") && canApproveWorkflow(user, "salespersonAdminAccess")
+  );
 }
 
 export function getFirstAllowedModule(

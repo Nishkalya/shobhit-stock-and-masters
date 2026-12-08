@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  canAccessSalespersonAdminLogin,
   canApproveWorkflow,
   canPerformModuleAction,
   canViewModule,
@@ -10,6 +11,7 @@ import {
   ERP_APPROVAL_DEFINITIONS,
   ERP_MODULE_DEFINITIONS,
   getFirstAllowedModule,
+  normalizeApprovals,
   validateUserFormInput,
   type ErpUserPublic,
 } from "./user-management";
@@ -155,4 +157,40 @@ test("Server scrypt hashing and HMAC session tokens verify validly and reject ta
   const verified = verifySessionToken(token);
   assert.equal(verified?.sub, "usr-abc-123");
   assert.equal(verifySessionToken(`${token}tampered`), null);
+});
+
+test("Salesperson role defaults expose only Salesperson Selling and hide Admin Login unless explicitly granted", () => {
+  const spDefaults = createRoleDefaultPermissions("Salesperson");
+  const spUser = makeTestUser({
+    id: "usr-sp-1",
+    fullName: "Rahul Field",
+    userId: "rahul01",
+    role: "Salesperson",
+    permissions: spDefaults.permissions,
+    approvals: spDefaults.approvals,
+  });
+
+  // Only salesperson-selling should be viewable in ERP workspace
+  const allowedModules = ERP_MODULE_DEFINITIONS.filter((m) => canViewModule(spUser, m.key)).map(
+    (m) => m.key,
+  );
+  assert.deepEqual(allowedModules, ["salesperson-selling"]);
+  assert.equal(canAccessSalespersonAdminLogin(spUser), false);
+
+  // Admin has Admin Login access by default
+  const adminUser = makeTestUser();
+  assert.equal(canAccessSalespersonAdminLogin(adminUser), true);
+
+  // Legacy admin approval object without salespersonAdminAccess defaults true on upgrade
+  const migratedAdminApprovals = normalizeApprovals({ purchaseIndentApproval: true }, "Admin");
+  assert.equal(migratedAdminApprovals.salespersonAdminAccess, true);
+
+  // Explicit false is always respected even for Admin
+  const revokedAdmin = makeTestUser({
+    approvals: { ...adminUser.approvals, salespersonAdminAccess: false },
+  });
+  assert.equal(canAccessSalespersonAdminLogin(revokedAdmin), false);
+
+  // Locked user is always denied Admin Login
+  assert.equal(canAccessSalespersonAdminLogin(makeTestUser({ status: "Locked" })), false);
 });

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Boxes, FileText, LayoutDashboard, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import type { SaleOrder } from "@/utils/sale-orders";
+import { canAccessSalespersonAdminLogin } from "@/utils/user-management";
+import { useUserAuth } from "./LoginAuthGate";
 import { SalespersonAdminPanel } from "./salesperson/SalespersonAdminPanel";
 import { SalespersonAuthGate } from "./salesperson/SalespersonAuthGate";
 import { SalespersonPortalPanel } from "./salesperson/SalespersonPortalPanel";
@@ -47,11 +49,22 @@ export function SalespersonSellingModule({
   saleOrders?: SaleOrder[] | undefined;
   onInventoryChanged?: (() => Promise<void> | void) | undefined;
 }) {
+  const { currentUser, canApprove } = useUserAuth();
+  const allowAdminLogin = currentUser
+    ? canAccessSalespersonAdminLogin(currentUser)
+    : canApprove("salespersonAdminAccess");
+
   // Keep auth Bearer token strictly in React memory (never localStorage/sessionStorage)
   const [session, setSession] = useState<SalespersonAuthSession | null>(null);
   const [bootstrap, setBootstrap] = useState<SalespersonBootstrapStatus | null>(null);
   const [loadingBootstrap, setLoadingBootstrap] = useState(true);
   const [activeTab, setActiveTab] = useState<SalespersonNavTab>("dashboard");
+
+  useEffect(() => {
+    if (session?.role === "admin" && !allowAdminLogin) {
+      setSession(null);
+    }
+  }, [allowAdminLogin, session?.role]);
 
   // Admin state
   const [salespersons, setSalespersons] = useState<SalespersonRecord[]>([]);
@@ -202,6 +215,7 @@ export function SalespersonSellingModule({
           bootstrap={bootstrap}
           loadingBootstrap={loadingBootstrap}
           activeTab={activeTab}
+          allowAdminLogin={allowAdminLogin}
           onSignedIn={(nextSession) => setSession(nextSession)}
           onBootstrapUpdated={(next) => {
             setBootstrap(next);

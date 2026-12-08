@@ -132,7 +132,7 @@ function sanitizeUser(record: StoredUserRecord): ErpUserPublic {
     role: record.role,
     status: record.status,
     permissions: normalizePermissions(record.permissions),
-    approvals: normalizeApprovals(record.approvals),
+    approvals: normalizeApprovals(record.approvals, record.role),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -163,7 +163,7 @@ function readUsersFromDisk(): StoredUserRecord[] {
     cachedUsers = parsed.users.map((u) => ({
       ...u,
       permissions: normalizePermissions(u.permissions),
-      approvals: normalizeApprovals(u.approvals),
+      approvals: normalizeApprovals(u.approvals, u.role),
       status: u.status === "Locked" ? "Locked" : "Active",
     }));
     cachedMtimeMs = stat.mtimeMs;

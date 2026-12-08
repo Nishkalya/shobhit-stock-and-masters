@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,18 +14,29 @@ export function SalespersonAuthGate({
   bootstrap,
   loadingBootstrap,
   activeTab = "dashboard",
+  allowAdminLogin = false,
   onSignedIn,
   onBootstrapUpdated,
 }: {
   bootstrap: SalespersonBootstrapStatus | null;
   loadingBootstrap: boolean;
   activeTab?: "dashboard" | "stock" | "invoices" | "payments" | undefined;
+  allowAdminLogin?: boolean | undefined;
   onSignedIn: (session: SalespersonAuthSession) => void;
   onBootstrapUpdated: (next: SalespersonBootstrapStatus) => void;
 }) {
   const [loginMode, setLoginMode] = useState<"salesperson" | "admin">(
-    bootstrap?.needsAdminSetup ? "admin" : "salesperson",
+    allowAdminLogin && bootstrap?.needsAdminSetup ? "admin" : "salesperson",
   );
+
+  useEffect(() => {
+    if (!allowAdminLogin && loginMode !== "salesperson") {
+      setLoginMode("salesperson");
+      setErrorMessage(null);
+    }
+  }, [allowAdminLogin, loginMode]);
+
+  const effectiveLoginMode: "salesperson" | "admin" = allowAdminLogin ? loginMode : "salesperson";
 
   // Admin setup / sign-in state
   const [adminPassword, setAdminPassword] = useState("");
@@ -52,6 +63,7 @@ export function SalespersonAuthGate({
 
   async function handleAdminSetupSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!allowAdminLogin) return;
     setErrorMessage(null);
     setSubmitting(true);
     try {
@@ -77,6 +89,7 @@ export function SalespersonAuthGate({
 
   async function handleAdminLoginSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!allowAdminLogin) return;
     setErrorMessage(null);
     setSubmitting(true);
     try {
@@ -139,40 +152,42 @@ export function SalespersonAuthGate({
           aria-label="Salesperson Selling Sign In"
           className="lg:col-span-3 rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs space-y-5"
         >
-          <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode("salesperson");
-                setErrorMessage(null);
-              }}
-              aria-pressed={loginMode === "salesperson"}
-              className={`flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                loginMode === "salesperson"
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <UserCheck className="size-4 shrink-0" aria-hidden="true" />
-              Salesperson Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode("admin");
-                setErrorMessage(null);
-              }}
-              aria-pressed={loginMode === "admin"}
-              className={`flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                loginMode === "admin"
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
-              {needsAdminSetup ? "Admin Setup" : "Admin Login"}
-            </button>
-          </div>
+          {allowAdminLogin && (
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode("salesperson");
+                  setErrorMessage(null);
+                }}
+                aria-pressed={effectiveLoginMode === "salesperson"}
+                className={`flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  effectiveLoginMode === "salesperson"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <UserCheck className="size-4 shrink-0" aria-hidden="true" />
+                Salesperson Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode("admin");
+                  setErrorMessage(null);
+                }}
+                aria-pressed={effectiveLoginMode === "admin"}
+                className={`flex min-h-[44px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  effectiveLoginMode === "admin"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                {needsAdminSetup ? "Admin Setup" : "Admin Login"}
+              </button>
+            </div>
+          )}
 
           {errorMessage && (
             <div
@@ -187,7 +202,7 @@ export function SalespersonAuthGate({
             <div className="py-10 text-center text-sm text-muted-foreground">
               Checking authentication configuration...
             </div>
-          ) : loginMode === "admin" ? (
+          ) : effectiveLoginMode === "admin" ? (
             needsAdminSetup ? (
               <form onSubmit={handleAdminSetupSubmit} className="space-y-4">
                 <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-950 space-y-1">
@@ -321,15 +336,21 @@ export function SalespersonAuthGate({
 
               {needsAdminSetup && (
                 <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-                  No Admin account configured yet? Switch to{" "}
-                  <button
-                    type="button"
-                    onClick={() => setLoginMode("admin")}
-                    className="inline-flex min-h-[44px] items-center font-semibold text-primary underline underline-offset-2 cursor-pointer"
-                  >
-                    Admin Setup
-                  </button>{" "}
-                  first to create salesperson accounts.
+                  {allowAdminLogin ? (
+                    <>
+                      No Admin account configured yet? Switch to{" "}
+                      <button
+                        type="button"
+                        onClick={() => setLoginMode("admin")}
+                        className="inline-flex min-h-[44px] items-center font-semibold text-primary underline underline-offset-2 cursor-pointer"
+                      >
+                        Admin Setup
+                      </button>{" "}
+                      first to create salesperson accounts.
+                    </>
+                  ) : (
+                    "Salesperson portal accounts are not configured yet. Please contact your Administrator."
+                  )}
                 </div>
               )}
 
@@ -391,21 +412,23 @@ export function SalespersonAuthGate({
         <aside className="lg:col-span-2 rounded-xl border border-border bg-card p-5 space-y-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Phase 1 · Account &amp; Access Control
+              {allowAdminLogin ? "Account & Access Control" : "Salesperson Workspace"}
             </p>
             <h2 className="mt-1 text-base font-semibold text-foreground">
-              Role-Isolated Workspace
+              {allowAdminLogin ? "Role-Isolated Workspace" : "Personal Field Portal"}
             </h2>
           </div>
 
           <ul className="space-y-2.5 text-xs text-muted-foreground">
-            <li className="flex items-start gap-2">
-              <span className="mt-0.5 size-1.5 rounded-full bg-primary shrink-0" />
-              <span>
-                <strong className="text-foreground">Admin:</strong> Create, edit, and activate or
-                deactivate 10+ salesperson accounts with individual passwords and audit tracking.
-              </span>
-            </li>
+            {allowAdminLogin && (
+              <li className="flex items-start gap-2">
+                <span className="mt-0.5 size-1.5 rounded-full bg-primary shrink-0" />
+                <span>
+                  <strong className="text-foreground">Admin:</strong> Create, edit, and activate or
+                  deactivate 10+ salesperson accounts with individual passwords and audit tracking.
+                </span>
+              </li>
+            )}
             <li className="flex items-start gap-2">
               <span className="mt-0.5 size-1.5 rounded-full bg-primary shrink-0" />
               <span>
@@ -416,8 +439,8 @@ export function SalespersonAuthGate({
             <li className="flex items-start gap-2">
               <span className="mt-0.5 size-1.5 rounded-full bg-primary shrink-0" />
               <span>
-                <strong className="text-foreground">Existing ERP Preserved:</strong> Master
-                Creation, Inventory, PO, Receiving, SO, Payment, and Reports remain unchanged.
+                <strong className="text-foreground">Protected Access:</strong> Sign in with the
+                Login ID and password assigned to your salesperson profile.
               </span>
             </li>
           </ul>
