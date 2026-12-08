@@ -154,6 +154,10 @@ function recordFailedAttempt(key: string) {
 
 function readUsersFromDisk(): StoredUserRecord[] {
   try {
+    if (!fs || typeof fs.existsSync !== "function" || typeof fs.readFileSync !== "function") {
+      if (!cachedUsers) cachedUsers = [];
+      return cachedUsers;
+    }
     assertSafeStorePath(USERS_FILE);
     if (!fs.existsSync(USERS_FILE)) {
       cachedUsers = [];
@@ -175,7 +179,11 @@ function readUsersFromDisk(): StoredUserRecord[] {
     }));
     cachedMtimeMs = stat.mtimeMs;
     return cachedUsers;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[UserManagement] Read disk fallback to memory:",
+      err instanceof Error ? err.message : err,
+    );
     if (!cachedUsers) {
       cachedUsers = [];
     }
@@ -186,9 +194,12 @@ function readUsersFromDisk(): StoredUserRecord[] {
 function writeUsersToDisk(users: StoredUserRecord[]) {
   cachedUsers = users;
   try {
+    if (!fs || typeof fs.writeFileSync !== "function" || typeof fs.mkdirSync !== "function") {
+      return;
+    }
     assertSafeStorePath(USERS_FILE);
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tempFile = path.resolve(DATA_DIR, `erp-users.${process.pid}.${Date.now()}.tmp`);
+    const tempFile = path.resolve(DATA_DIR, `erp-users.${process.pid ?? 1}.${Date.now()}.tmp`);
     assertSafeStorePath(tempFile);
     const payload: PersistedUsersFile = {
       version: 1,

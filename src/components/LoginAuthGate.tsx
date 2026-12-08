@@ -2,13 +2,12 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react";
-import { AlertCircle, Eye, EyeOff, Lock, LogIn, ShieldCheck } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Lock, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

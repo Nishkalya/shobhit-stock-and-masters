@@ -49,7 +49,6 @@ import { SalesOrderModule } from "@/components/SalesOrderModule";
 import { PaymentModule } from "@/components/PaymentModule";
 import { ReportsModule } from "@/components/ReportsModule";
 import { PrivateCashInventoryModule } from "@/components/PrivateCashInventoryModule";
-import { SalespersonSellingModule } from "@/components/SalespersonSellingModule";
 import { ReminderTasksModule } from "@/components/ReminderTasksModule";
 import { DebitCreditNoteModule } from "@/components/DebitCreditNoteModule";
 import { BillingTallyPunchModule } from "@/components/BillingTallyPunchModule";
@@ -216,7 +215,6 @@ const navigation = [
   { id: "report", label: "Report", icon: BarChart3 },
   { id: "reminder-tasks", label: "Reminder Tasks", icon: ListTodo },
   { id: "private-cash-inventory", label: "Private Cash & Inventory", icon: Banknote },
-  { id: "salesperson-selling", label: "Salesperson Selling", icon: UserCheck },
   { id: "user-management", label: "User Management", icon: ShieldCheck },
 ] as const;
 
@@ -1161,7 +1159,7 @@ function ErpApplicationContent() {
     } finally {
       setIsLoadingData(false);
     }
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void fetchAllSupabaseData(false);
@@ -5716,14 +5714,6 @@ function ErpApplicationContent() {
             />
           ) : activeModule === "private-cash-inventory" ? (
             <PrivateCashInventoryModule />
-          ) : activeModule === "salesperson-selling" ? (
-            <SalespersonSellingModule
-              inventoryItems={salespersonInventorySnapshot}
-              saleOrders={saleOrders}
-              onInventoryChanged={async () => {
-                await fetchAllSupabaseData(true);
-              }}
-            />
           ) : activeModule === "user-management" ? (
             <UserManagementModule />
           ) : !canView(activeModule) ? (

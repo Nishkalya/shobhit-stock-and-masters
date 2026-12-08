@@ -270,14 +270,14 @@ function parseLineItems(raw: unknown): PrivateLineItem[] {
   return raw.map((item) => {
     const row = (item ?? {}) as Record<string, unknown>;
     return {
-      id: String(row.id ?? ""),
-      itemId: String(row.itemId ?? ""),
-      itemCode: String(row.itemCode ?? ""),
-      itemName: String(row.itemName ?? ""),
-      unit: String(row.unit ?? "PCS"),
-      quantity: roundQty(Number(row.quantity ?? 0)),
-      rate: roundMoney(Number(row.rate ?? 0)),
-      amount: roundMoney(Number(row.amount ?? 0)),
+      id: String(row["id"] ?? ""),
+      itemId: String(row["itemId"] ?? ""),
+      itemCode: String(row["itemCode"] ?? ""),
+      itemName: String(row["itemName"] ?? ""),
+      unit: String(row["unit"] ?? "PCS"),
+      quantity: roundQty(Number(row["quantity"] ?? 0)),
+      rate: roundMoney(Number(row["rate"] ?? 0)),
+      amount: roundMoney(Number(row["amount"] ?? 0)),
     };
   });
 }

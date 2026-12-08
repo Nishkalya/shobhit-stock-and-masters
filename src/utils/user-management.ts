@@ -10,7 +10,6 @@ export type ErpModuleKey =
   | "report"
   | "reminder-tasks"
   | "private-cash-inventory"
-  | "salesperson-selling"
   | "user-management";
 
 export type ModuleActionKey = "view" | "create" | "edit" | "delete";
@@ -27,8 +26,7 @@ export type ApprovalWorkflowKey =
   | "vendorApproval"
   | "grnStockIntakeApproval"
   | "billingTallyPunchApproval"
-  | "debitCreditNoteApproval"
-  | "salespersonAdminAccess";
+  | "debitCreditNoteApproval";
 
 export type UserPermissionsMap = Record<ErpModuleKey, ModulePermissionSet>;
 export type UserApprovalsMap = Record<ApprovalWorkflowKey, boolean>;
@@ -129,11 +127,6 @@ export const ERP_MODULE_DEFINITIONS: ReadonlyArray<ErpModuleDefinition> = [
     scope: "Internal Cash & Stock Register",
   },
   {
-    key: "salesperson-selling",
-    label: "Salesperson Selling",
-    scope: "Field Stock & Sales Invoices",
-  },
-  {
     key: "user-management",
     label: "User Management",
     scope: "Accounts, Locks & Access Rules",
@@ -165,11 +158,6 @@ export const ERP_APPROVAL_DEFINITIONS: ReadonlyArray<ErpApprovalDefinition> = [
     key: "debitCreditNoteApproval",
     label: "Debit & Credit Note Approval",
     scope: "Approve, post, reject, or reverse Debit & Credit Notes",
-  },
-  {
-    key: "salespersonAdminAccess",
-    label: "Salesperson Admin Login & Portal Access",
-    scope: "Show the Admin Login tab in Salesperson Selling to manage accounts & stock issues",
   },
 ];
 
@@ -251,25 +239,9 @@ export function createRoleDefaultPermissions(role: string): {
     return base;
   }
 
-  if (normalized === "salesperson") {
-    base.permissions["salesperson-selling"] = {
-      view: true,
-      create: true,
-      edit: true,
-      delete: false,
-    };
-    return base;
-  }
-
   if (normalized === "sales") {
     base.permissions["masters"] = { view: true, create: true, edit: false, delete: false };
     base.permissions["sales"] = { view: true, create: true, edit: true, delete: false };
-    base.permissions["salesperson-selling"] = {
-      view: true,
-      create: true,
-      edit: true,
-      delete: false,
-    };
     base.permissions["inventory"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["reminder-tasks"] = { view: true, create: true, edit: true, delete: false };
     return base;
@@ -303,26 +275,14 @@ export function normalizePermissions(
 
 export function normalizeApprovals(
   rawApprovals: Partial<Record<ApprovalWorkflowKey, boolean>> | undefined,
-  fallbackRole?: string,
+  _fallbackRole?: string,
 ): UserApprovalsMap {
   const result = createEmptyPermissions().approvals;
-  const isAdminRole = fallbackRole?.trim().toLowerCase() === "admin";
   if (!rawApprovals) {
-    if (isAdminRole) {
-      result.salespersonAdminAccess = true;
-    }
     return result;
   }
   for (const app of ERP_APPROVAL_DEFINITIONS) {
-    if (
-      app.key === "salespersonAdminAccess" &&
-      rawApprovals.salespersonAdminAccess === undefined &&
-      isAdminRole
-    ) {
-      result[app.key] = true;
-    } else {
-      result[app.key] = Boolean(rawApprovals[app.key]);
-    }
+    result[app.key] = Boolean(rawApprovals[app.key]);
   }
   return result;
 }
@@ -353,13 +313,6 @@ export function canApproveWorkflow(
 ): boolean {
   if (!user || user.status === "Locked") return false;
   return Boolean(user.approvals?.[approvalKey]);
-}
-
-export function canAccessSalespersonAdminLogin(user: ErpUserPublic | null | undefined): boolean {
-  if (!user || user.status === "Locked") return false;
-  return (
-    canViewModule(user, "salesperson-selling") && canApproveWorkflow(user, "salespersonAdminAccess")
-  );
 }
 
 export function getFirstAllowedModule(
