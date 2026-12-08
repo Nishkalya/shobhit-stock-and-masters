@@ -3,7 +3,6 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleTallyPunchApi } from "./server/tally-api";
-import { handleUserManagementApi } from "./server/user-management-api";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -57,6 +56,9 @@ export default {
         return await handleTallyPunchApi(request);
       }
       if (url.pathname === "/api/users" || url.pathname.startsWith("/api/users/")) {
+        // Loaded on demand: this module uses Node-only APIs (fs, crypto). If it ever fails
+        // to load, only /api/users requests fail instead of taking down the whole site.
+        const { handleUserManagementApi } = await import("./server/user-management-api");
         return await handleUserManagementApi(request);
       }
 
