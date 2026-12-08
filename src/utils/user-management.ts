@@ -407,8 +407,18 @@ export function validateUserFormInput(input: {
     if (!password.trim()) {
       return { valid: false, error: "Enter a password." };
     }
+    if (password.length < 8) {
+      return { valid: false, error: "Password must be at least 8 characters long." };
+    }
     if (password.length > 128) {
       return { valid: false, error: "Password is too long." };
+    }
+    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+      return {
+        valid: false,
+        error:
+          "Password must contain at least one uppercase letter, one lowercase letter, and one number.",
+      };
     }
   }
   return { valid: true };

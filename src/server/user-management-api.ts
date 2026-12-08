@@ -140,54 +140,29 @@ function sanitizeUser(record: StoredUserRecord): ErpUserPublic {
 
 let cachedUsers: StoredUserRecord[] | null = null;
 let cachedMtimeMs: number | null = null;
+const loginAttempts = new Map<string, { count: number; lockoutUntil: number }>();
 
-function ensureDefaultVishalAdmin(users: StoredUserRecord[]): StoredUserRecord[] {
-  const existingIndex = users.findIndex((u) => u.userId.toLowerCase() === "vishal");
-  const fullAccess = createFullPermissions();
-  fullAccess.approvals.salespersonAdminAccess = true;
-  const nowIso = new Date().toISOString();
-
-  if (existingIndex === -1) {
-    const { salt, hash } = hashPasswordScrypt("1234");
-    const vishalAdmin: StoredUserRecord = {
-      id: "usr-default-vishal",
-      fullName: "Vishal",
-      userId: "vishal",
-      role: "Admin",
-      status: "Active",
-      passwordHash: hash,
-      passwordSalt: salt,
-      permissions: fullAccess.permissions,
-      approvals: fullAccess.approvals,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    users.unshift(vishalAdmin);
-  } else {
-    const u = users[existingIndex];
-    if (u) {
-      u.status = "Active";
-      u.role = "Admin";
-      u.permissions = fullAccess.permissions;
-      u.approvals = fullAccess.approvals;
-    }
+function recordFailedAttempt(key: string) {
+  const existing = loginAttempts.get(key) || { count: 0, lockoutUntil: 0 };
+  const count = existing.count + 1;
+  let lockoutUntil = 0;
+  if (count >= 5) {
+    lockoutUntil = Date.now() + 15 * 60 * 1000; // 15 min lockout
   }
-  return users;
+  loginAttempts.set(key, { count, lockoutUntil });
 }
 
 function readUsersFromDisk(): StoredUserRecord[] {
   try {
     assertSafeStorePath(USERS_FILE);
     if (!fs.existsSync(USERS_FILE)) {
-      const initial: StoredUserRecord[] = [];
-      ensureDefaultVishalAdmin(initial);
-      cachedUsers = initial;
+      cachedUsers = [];
       cachedMtimeMs = null;
       return cachedUsers;
     }
     const stat = fs.statSync(USERS_FILE);
     if (cachedUsers !== null && cachedMtimeMs === stat.mtimeMs) {
-      return ensureDefaultVishalAdmin(cachedUsers);
+      return cachedUsers;
     }
     const raw = fs.readFileSync(USERS_FILE, "utf8");
     const parsed = JSON.parse(raw) as Partial<PersistedUsersFile>;
@@ -198,20 +173,17 @@ function readUsersFromDisk(): StoredUserRecord[] {
       approvals: normalizeApprovals(u.approvals, u.role),
       status: u.status === "Locked" ? "Locked" : "Active",
     }));
-    ensureDefaultVishalAdmin(cachedUsers);
     cachedMtimeMs = stat.mtimeMs;
     return cachedUsers;
   } catch {
     if (!cachedUsers) {
       cachedUsers = [];
-      ensureDefaultVishalAdmin(cachedUsers);
     }
     return cachedUsers;
   }
 }
 
 function writeUsersToDisk(users: StoredUserRecord[]) {
-  ensureDefaultVishalAdmin(users);
   cachedUsers = users;
   try {
     assertSafeStorePath(USERS_FILE);
@@ -353,7 +325,7 @@ export async function handleUserManagementApi(request: Request): Promise<Respons
     return jsonResponse({ token, user: sanitizeUser(adminUser) }, 201);
   }
 
-  // 3. Login (User ID + Password, enforcing Account Locked check)
+  // 3. Login (User ID + Password, enforcing Account Locked check & brute-force protection)
   if (pathname === "/api/users/login" && method === "POST") {
     const body = await readJsonBody(request);
     if (!body) return jsonResponse({ error: "Invalid request payload." }, 400);
@@ -365,10 +337,24 @@ export async function handleUserManagementApi(request: Request): Promise<Respons
       return jsonResponse({ error: "Enter both User ID and Password." }, 400);
     }
 
+    const attemptKey = userIdInput.toLowerCase();
+    const currentAttempt = loginAttempts.get(attemptKey);
+    const now = Date.now();
+    if (currentAttempt && currentAttempt.lockoutUntil > now) {
+      const minutesLeft = Math.ceil((currentAttempt.lockoutUntil - now) / 60000);
+      return jsonResponse(
+        {
+          error: `Too many failed login attempts. Account temporarily locked for ${minutesLeft} minute(s).`,
+        },
+        429,
+      );
+    }
+
     const users = readUsersFromDisk();
     const matched = users.find((u) => u.userId.toLowerCase() === userIdInput.toLowerCase());
 
     if (!matched) {
+      recordFailedAttempt(attemptKey);
       return jsonResponse({ error: "Invalid User ID or Password." }, 401);
     }
 
@@ -385,6 +371,7 @@ export async function handleUserManagementApi(request: Request): Promise<Respons
       verifyPasswordScrypt(passwordInput, matched.passwordSalt, matched.passwordHash);
 
     if (!passwordOk) {
+      recordFailedAttempt(attemptKey);
       return jsonResponse({ error: "Invalid User ID or Password." }, 401);
     }
 
@@ -392,6 +379,7 @@ export async function handleUserManagementApi(request: Request): Promise<Respons
       return jsonResponse({ error: "Account Locked — Contact Admin" }, 403);
     }
 
+    loginAttempts.delete(attemptKey);
     const token = signSessionToken(matched.id);
     return jsonResponse({ token, user: sanitizeUser(matched) });
   }

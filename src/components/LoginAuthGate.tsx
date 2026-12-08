@@ -8,14 +8,16 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { AlertCircle, Eye, EyeOff, Lock, LogIn, ShieldCheck } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Lock, LogIn, ShieldCheck, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { loginSalespersonAccountFn } from "@/utils/salesperson-server-fns";
 import {
   canApproveWorkflow,
   canPerformModuleAction,
   canViewModule,
+  createRoleDefaultPermissions,
   type ApprovalWorkflowKey,
   type ErpModuleKey,
   type ErpUserPublic,
@@ -57,9 +59,10 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<ErpUserPublic | null>(null);
 
-  // Login form state pre-filled with default admin credentials 'vishal' / '1234'
-  const [userId, setUserId] = useState("vishal");
-  const [password, setPassword] = useState("1234");
+  // Login form state
+  const [loginMode, setLoginMode] = useState<"erp" | "salesperson">("erp");
+  const [userId, setUserId] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLockedError, setIsLockedError] = useState(false);
@@ -68,8 +71,8 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => {
     setToken(null);
     setCurrentUser(null);
-    setUserId("vishal");
-    setPassword("1234");
+    setUserId("");
+    setPassword("");
     setErrorMessage(null);
     setIsLockedError(false);
   }, []);
@@ -114,32 +117,61 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/users/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          userId: userId.trim(),
-          password,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        token?: string;
-        user?: ErpUserPublic;
-        error?: string;
-      };
+      if (loginMode === "salesperson") {
+        const res = await loginSalespersonAccountFn({
+          data: {
+            loginId: userId.trim(),
+            password,
+          },
+        });
+        if (!res.ok) {
+          setErrorMessage(res.error || "Salesperson sign-in failed.");
+          return;
+        }
+        if (res.session && res.session.token) {
+          setToken(res.session.token);
+          setCurrentUser({
+            id: res.session.salespersonId,
+            fullName: res.session.displayName,
+            userId: res.session.salespersonCode,
+            role: "Salesperson",
+            status: "Active",
+            permissions: createRoleDefaultPermissions("salesperson"),
+            approvals: createRoleDefaultPermissions("salesperson").approvals,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+          setPassword("");
+          toast.success(`Signed in as Salesperson: ${res.session.displayName}`);
+        }
+      } else {
+        const res = await fetch("/api/users/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            userId: userId.trim(),
+            password,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          token?: string;
+          user?: ErpUserPublic;
+          error?: string;
+        };
 
-      if (!res.ok) {
-        const msg = data.error || "Unable to sign in.";
-        setErrorMessage(msg);
-        setIsLockedError(res.status === 403 || msg.toLowerCase().includes("locked"));
-        return;
-      }
+        if (!res.ok) {
+          const msg = data.error || "Unable to sign in.";
+          setErrorMessage(msg);
+          setIsLockedError(res.status === 403 || msg.toLowerCase().includes("locked"));
+          return;
+        }
 
-      if (data.token && data.user) {
-        setToken(data.token);
-        setCurrentUser(data.user);
-        setPassword("");
-        toast.success(`Signed in as ${data.user.fullName}`);
+        if (data.token && data.user) {
+          setToken(data.token);
+          setCurrentUser(data.user);
+          setPassword("");
+          toast.success(`Signed in as ${data.user.fullName}`);
+        }
       }
     } catch {
       setErrorMessage("Could not connect to login service. Please try again.");
@@ -191,10 +223,49 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
         </div>
 
         <form onSubmit={handleLoginSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/40 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode("erp");
+                setErrorMessage(null);
+              }}
+              aria-pressed={loginMode === "erp"}
+              className={`flex min-h-[40px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                loginMode === "erp"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+              ERP User Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode("salesperson");
+                setErrorMessage(null);
+              }}
+              aria-pressed={loginMode === "salesperson"}
+              className={`flex min-h-[40px] items-center justify-center gap-2 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                loginMode === "salesperson"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <UserCheck className="size-4 shrink-0" aria-hidden="true" />
+              Salesperson Login
+            </button>
+          </div>
+
           <div className="space-y-1">
-            <h1 className="text-xl font-semibold text-foreground">Sign In to ERP</h1>
+            <h1 className="text-xl font-semibold text-foreground">
+              {loginMode === "salesperson" ? "Salesperson Portal Login" : "Sign In to ERP"}
+            </h1>
             <p className="text-xs text-muted-foreground">
-              Enter your User ID and Password to continue.
+              {loginMode === "salesperson"
+                ? "Enter your assigned Salesperson Login ID and Password."
+                : "Enter your User ID and Password to continue."}
             </p>
           </div>
 
