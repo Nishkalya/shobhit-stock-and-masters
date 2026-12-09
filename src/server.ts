@@ -62,10 +62,34 @@ export default {
 
       const url = new URL(request.url);
       if (url.pathname === "/api/tally/punch") {
-        return await handleTallyPunchApi(request);
+        try {
+          return await handleTallyPunchApi(request);
+        } catch (err) {
+          return new Response(
+            JSON.stringify({
+              error: err instanceof Error ? err.message : "Internal API Error",
+            }),
+            {
+              status: 500,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
       }
       if (url.pathname === "/api/users" || url.pathname.startsWith("/api/users/")) {
-        return await handleUserManagementApi(request);
+        try {
+          return await handleUserManagementApi(request);
+        } catch (err) {
+          return new Response(
+            JSON.stringify({
+              error: err instanceof Error ? err.message : "Internal API Error",
+            }),
+            {
+              status: 500,
+              headers: { "content-type": "application/json" },
+            },
+          );
+        }
       }
 
       const handler = await getServerEntry();
