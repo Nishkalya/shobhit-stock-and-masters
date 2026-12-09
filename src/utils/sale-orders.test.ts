@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildLinkedSaleOrderFromDirectShipment,
+  buildSaleOrderDbRow,
   buildVendorBillFromReceipt,
   calculateVendorBillTotals,
   canEditGoodsReceiptQuantities,
@@ -11,6 +12,7 @@ import {
   getNextSaleOrderNumber,
   getNextVendorBillNumber,
   getSentVendorBillsReceipts,
+  mapSaleOrderFromDbRow,
   mergeSaleOrdersWithReceipts,
   parseReceiptNotes,
   resolveItemRateForGrnLine,
@@ -20,6 +22,72 @@ import {
   validateSaleOrderDraft,
   type SaleOrder,
 } from "./sale-orders";
+
+test("buildSaleOrderDbRow and mapSaleOrderFromDbRow round-trip both full and legacy sale_orders rows", () => {
+  const sampleOrder: SaleOrder = {
+    id: "so-test-101",
+    soNumber: "SO-101",
+    partyId: "party-77",
+    partyName: "Shree Packaging Pvt Ltd",
+    date: "2026-12-08",
+    status: "Dispatched",
+    backingSource: "Stock",
+    notes: "Urgent dispatch",
+    sourcePiNumbers: ["PI-101"],
+    items: [
+      {
+        id: "item-1",
+        itemName: "KAPPA BOARD",
+        code: "KAPB",
+        size: "2 MM",
+        uom: "SHEET",
+        qty: 50,
+        rate: 120,
+        backingSource: "Stock",
+      },
+    ],
+    invoicePayment: {
+      id: "inv-1",
+      invoiceNumber: "INV-001",
+      invoiceDate: "2026-12-08",
+      saleOrderId: "so-test-101",
+      soNumber: "SO-101",
+      partyName: "Shree Packaging Pvt Ltd",
+      subtotal: 6000,
+      taxPercent: 18,
+      taxAmount: 1080,
+      totalAmount: 7080,
+      receivedAmount: 7080,
+      paymentStatus: "Paid",
+      paymentMode: "UPI",
+      paymentReference: "UPI-998877",
+      paymentDate: "2026-12-08",
+    },
+  };
+
+  const payloads = buildSaleOrderDbRow(sampleOrder);
+  const fromFull = mapSaleOrderFromDbRow(payloads.full);
+  assert.ok(fromFull);
+  assert.equal(fromFull.id, "so-test-101");
+  assert.equal(fromFull.soNumber, "SO-101");
+  assert.equal(fromFull.partyId, "party-77");
+  assert.equal(fromFull.partyName, "Shree Packaging Pvt Ltd");
+  assert.equal(fromFull.status, "Dispatched");
+  assert.equal(fromFull.backingSource, "Stock");
+  assert.equal(fromFull.notes, "Urgent dispatch");
+  assert.equal(fromFull.items[0]?.qty, 50);
+  assert.equal(fromFull.invoicePayment?.invoiceNumber, "INV-001");
+  assert.equal(fromFull.invoicePayment?.paymentStatus, "Paid");
+
+  const fromLegacy = mapSaleOrderFromDbRow(payloads.legacy);
+  assert.ok(fromLegacy);
+  assert.equal(fromLegacy.soNumber, "SO-101");
+  assert.equal(fromLegacy.partyId, "party-77");
+  assert.equal(fromLegacy.partyName, "Shree Packaging Pvt Ltd");
+  assert.equal(fromLegacy.backingSource, "Stock");
+  assert.equal(fromLegacy.notes, "Urgent dispatch");
+  assert.equal(fromLegacy.invoicePayment?.invoiceNumber, "INV-001");
+});
 
 test("getNextSaleOrderNumber increments sequentially from SO-101", () => {
   assert.equal(getNextSaleOrderNumber([]), "SO-101");

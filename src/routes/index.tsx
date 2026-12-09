@@ -86,10 +86,12 @@ import {
 import { getPendingItemsForPI } from "@/utils/receiving-balance";
 import {
   buildLinkedSaleOrderFromDirectShipment,
+  buildSaleOrderDbRow,
   buildVendorBillFromReceipt,
   canEditGoodsReceiptQuantities,
   getNextCreditNoteNumber,
   getNextSaleOrderNumber,
+  mapSaleOrderFromDbRow,
   mergeSaleOrdersWithReceipts,
   parseReceiptNotes,
   serializeReceiptNotes,
@@ -224,17 +226,38 @@ const navigation = [
 
 const masterCategories: MasterCategory[] = ["Items", "Party", "UoM", "Category"];
 
-const connectedSupabaseUrl = String(import.meta.env["VITE_SUPABASE_URL"] ?? "")
+const connectedSupabaseUrl = String(
+  import.meta.env["VITE_SUPABASE_URL"] ||
+    (typeof process !== "undefined"
+      ? process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]
+      : "") ||
+    "",
+)
   .trim()
   .replace(/\/+$/, "");
-const connectedSupabaseKey = String(import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ?? "").trim();
+const connectedSupabaseKey = String(
+  import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
+    (typeof process !== "undefined"
+      ? process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"]
+      : "") ||
+    "",
+).trim();
 const isSupabaseConfigured =
   /^https?:\/\/.+/.test(connectedSupabaseUrl) &&
   connectedSupabaseKey.length > 0 &&
   !connectedSupabaseKey.includes("MOCK_");
 const connectedProjectRef = (() => {
   const match = connectedSupabaseUrl.match(/^https?:\/\/([a-z0-9-]+)\.supabase\.co$/i);
-  return match?.[1] ?? String(import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "").trim();
+  return (
+    match?.[1] ??
+    String(
+      import.meta.env["VITE_SUPABASE_PROJECT_ID"] ||
+        (typeof process !== "undefined"
+          ? process.env["SUPABASE_PROJECT_ID"] || process.env["VITE_SUPABASE_PROJECT_ID"]
+          : "") ||
+        "",
+    ).trim()
+  );
 })();
 const supabaseSqlEditorUrl = connectedProjectRef
   ? `https://supabase.com/dashboard/project/${connectedProjectRef}/sql/new`
@@ -247,6 +270,7 @@ create table if not exists public.masters (
   code text not null,
   name text not null,
   size text,
+  rate numeric,
   category text not null,
   party_type text,
   phone text,
@@ -257,6 +281,7 @@ create table if not exists public.masters (
 );
 
 alter table public.masters add column if not exists size text;
+alter table public.masters add column if not exists rate numeric;
 alter table public.masters add column if not exists party_type text;
 alter table public.masters add column if not exists phone text;
 alter table public.masters add column if not exists item_category text;
@@ -302,14 +327,43 @@ create table if not exists public.goods_receipts (
 create table if not exists public.sale_orders (
   id uuid primary key default gen_random_uuid(),
   so_number text not null,
+  party_id text,
+  party_name text,
   customer_name text not null,
   customer_phone text,
   customer_address text,
   date text not null,
-  status text not null default 'Draft',
+  status text not null default 'Confirmed',
+  backing_source text,
+  notes text,
+  source_grn_id text,
+  source_grn_number text,
+  source_pi_numbers jsonb not null default '[]'::jsonb,
   items jsonb not null default '[]'::jsonb,
+  invoice_payment jsonb,
   payments jsonb not null default '[]'::jsonb,
   credit_notes jsonb not null default '[]'::jsonb
+);
+
+alter table public.sale_orders add column if not exists party_id text;
+alter table public.sale_orders add column if not exists party_name text;
+alter table public.sale_orders add column if not exists backing_source text;
+alter table public.sale_orders add column if not exists notes text;
+alter table public.sale_orders add column if not exists source_grn_id text;
+alter table public.sale_orders add column if not exists source_grn_number text;
+alter table public.sale_orders add column if not exists source_pi_numbers jsonb default '[]'::jsonb;
+alter table public.sale_orders add column if not exists invoice_payment jsonb;
+
+create table if not exists public.erp_profiles (
+  id text primary key,
+  user_id text not null unique,
+  full_name text not null,
+  role text not null default 'Staff',
+  status text not null default 'Active',
+  permissions jsonb not null default '{}'::jsonb,
+  approvals jsonb not null default '{}'::jsonb,
+  created_at text not null default now()::text,
+  updated_at text not null default now()::text
 );
 
 create table if not exists public.direct_payments (
@@ -377,6 +431,121 @@ create table if not exists public.marketing_payments (
   date text not null
 );
 
+create table if not exists public.private_customers (
+  id text primary key,
+  customer_name text not null,
+  phone_number text not null default '',
+  address text not null default '',
+  created_at text not null
+);
+
+create table if not exists public.private_suppliers (
+  id text primary key,
+  supplier_name text not null,
+  phone_number text not null default '',
+  address text not null default '',
+  created_at text not null
+);
+
+create table if not exists public.private_items (
+  id text primary key,
+  item_name text not null,
+  item_code text not null,
+  unit text not null default 'PCS',
+  purchase_rate numeric not null default 0,
+  sale_rate numeric not null default 0,
+  opening_stock numeric not null default 0,
+  created_at text not null
+);
+
+create table if not exists public.private_purchases (
+  id text primary key,
+  purchase_number text not null,
+  supplier_id text not null,
+  supplier_name text not null,
+  date text not null,
+  items jsonb not null default '[]'::jsonb,
+  total_amount numeric not null default 0,
+  payment_mode text not null,
+  paid_amount numeric not null default 0,
+  balance_due numeric not null default 0,
+  payment_status text not null,
+  notes text,
+  created_at text not null
+);
+
+create table if not exists public.private_sales (
+  id text primary key,
+  sale_number text not null,
+  invoice_id text not null,
+  invoice_number text not null,
+  customer_id text not null,
+  customer_name text not null,
+  customer_phone text not null default '',
+  customer_address text not null default '',
+  date text not null,
+  items jsonb not null default '[]'::jsonb,
+  grand_total numeric not null default 0,
+  payment_mode text not null,
+  received_amount numeric not null default 0,
+  balance_due numeric not null default 0,
+  payment_status text not null,
+  notes text,
+  created_at text not null
+);
+
+create table if not exists public.private_cash_transactions (
+  id text primary key,
+  date text not null,
+  direction text not null,
+  description text not null,
+  amount numeric not null default 0,
+  payment_mode text not null,
+  source_type text not null,
+  source_id text,
+  created_at text not null
+);
+
+create table if not exists public.private_stock_movements (
+  id text primary key,
+  item_id text not null,
+  item_code text not null,
+  item_name text not null,
+  unit text not null default 'PCS',
+  direction text not null,
+  quantity numeric not null default 0,
+  date text not null,
+  reference text not null default '',
+  created_at text not null
+);
+
+create table if not exists public.private_invoices (
+  id text primary key,
+  invoice_number text not null,
+  sale_id text not null,
+  date text not null,
+  business_name text not null,
+  business_logo_url text not null default '',
+  customer_id text not null,
+  customer_name text not null,
+  customer_phone text not null default '',
+  customer_address text not null default '',
+  items jsonb not null default '[]'::jsonb,
+  grand_total numeric not null default 0,
+  payment_mode text not null,
+  received_amount numeric not null default 0,
+  balance_due numeric not null default 0,
+  status text not null,
+  notes text,
+  created_at text not null
+);
+
+create table if not exists public.private_settings (
+  id text primary key,
+  opening_cash_balance numeric not null default 0,
+  updated_at text not null
+);
+
 create index if not exists idx_masters_category_status on public.masters (category, status);
 create index if not exists idx_masters_code on public.masters (code);
 create index if not exists idx_inventory_code on public.inventory (code);
@@ -384,6 +553,7 @@ create index if not exists idx_stock_movements_code on public.stock_movements (c
 create index if not exists idx_purchase_orders_po_number on public.purchase_orders (po_number);
 create index if not exists idx_goods_receipts_po_number on public.goods_receipts (po_number);
 create index if not exists idx_sale_orders_so_number on public.sale_orders (so_number);
+create index if not exists idx_erp_profiles_user_id on public.erp_profiles (user_id);
 create index if not exists idx_marketing_stock_employee on public.marketing_stock_allocations (employee_id);
 create index if not exists idx_marketing_invoices_employee on public.marketing_invoices (employee_id);
 
@@ -393,12 +563,22 @@ alter table public.stock_movements enable row level security;
 alter table public.purchase_orders enable row level security;
 alter table public.goods_receipts enable row level security;
 alter table public.sale_orders enable row level security;
+alter table public.erp_profiles enable row level security;
 alter table public.direct_payments enable row level security;
 alter table public.reminder_tasks enable row level security;
 alter table public.debit_credit_notes enable row level security;
 alter table public.marketing_stock_allocations enable row level security;
 alter table public.marketing_invoices enable row level security;
 alter table public.marketing_payments enable row level security;
+alter table public.private_customers enable row level security;
+alter table public.private_suppliers enable row level security;
+alter table public.private_items enable row level security;
+alter table public.private_purchases enable row level security;
+alter table public.private_sales enable row level security;
+alter table public.private_cash_transactions enable row level security;
+alter table public.private_stock_movements enable row level security;
+alter table public.private_invoices enable row level security;
+alter table public.private_settings enable row level security;
 
 grant usage on schema public to anon, authenticated;
 grant all on table public.masters to anon, authenticated;
@@ -407,12 +587,27 @@ grant all on table public.stock_movements to anon, authenticated;
 grant all on table public.purchase_orders to anon, authenticated;
 grant all on table public.goods_receipts to anon, authenticated;
 grant all on table public.sale_orders to anon, authenticated;
+grant all on table public.erp_profiles to anon, authenticated;
 grant all on table public.direct_payments to anon, authenticated;
 grant all on table public.reminder_tasks to anon, authenticated;
 grant all on table public.debit_credit_notes to anon, authenticated;
 grant all on table public.marketing_stock_allocations to anon, authenticated;
 grant all on table public.marketing_invoices to anon, authenticated;
 grant all on table public.marketing_payments to anon, authenticated;
+grant all on table public.private_customers to anon, authenticated;
+grant all on table public.private_suppliers to anon, authenticated;
+grant all on table public.private_items to anon, authenticated;
+grant all on table public.private_purchases to anon, authenticated;
+grant all on table public.private_sales to anon, authenticated;
+grant all on table public.private_cash_transactions to anon, authenticated;
+grant all on table public.private_stock_movements to anon, authenticated;
+grant all on table public.private_invoices to anon, authenticated;
+grant all on table public.private_settings to anon, authenticated;
+
+grant all on all tables in schema public to anon, authenticated;
+grant all on all sequences in schema public to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated;
 
 drop policy if exists "Allow public read/write on masters" on public.masters;
 create policy "Allow public read/write on masters" on public.masters for all to anon, authenticated using (true) with check (true);
@@ -432,6 +627,9 @@ create policy "Allow public read/write on goods_receipts" on public.goods_receip
 drop policy if exists "Allow public read/write on sale_orders" on public.sale_orders;
 create policy "Allow public read/write on sale_orders" on public.sale_orders for all to anon, authenticated using (true) with check (true);
 
+drop policy if exists "Allow public read/write on erp_profiles" on public.erp_profiles;
+create policy "Allow public read/write on erp_profiles" on public.erp_profiles for all to anon, authenticated using (true) with check (true);
+
 drop policy if exists "Allow public read/write on direct_payments" on public.direct_payments;
 create policy "Allow public read/write on direct_payments" on public.direct_payments for all to anon, authenticated using (true) with check (true);
 
@@ -449,6 +647,25 @@ create policy "Allow public read/write on marketing_invoices" on public.marketin
 
 drop policy if exists "Allow public read/write on marketing_payments" on public.marketing_payments;
 create policy "Allow public read/write on marketing_payments" on public.marketing_payments for all to anon, authenticated using (true) with check (true);
+
+drop policy if exists "private_customers_open_access" on public.private_customers;
+create policy "private_customers_open_access" on public.private_customers for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_suppliers_open_access" on public.private_suppliers;
+create policy "private_suppliers_open_access" on public.private_suppliers for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_items_open_access" on public.private_items;
+create policy "private_items_open_access" on public.private_items for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_purchases_open_access" on public.private_purchases;
+create policy "private_purchases_open_access" on public.private_purchases for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_sales_open_access" on public.private_sales;
+create policy "private_sales_open_access" on public.private_sales for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_cash_open_access" on public.private_cash_transactions;
+create policy "private_cash_open_access" on public.private_cash_transactions for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_stock_open_access" on public.private_stock_movements;
+create policy "private_stock_open_access" on public.private_stock_movements for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_invoices_open_access" on public.private_invoices;
+create policy "private_invoices_open_access" on public.private_invoices for all to anon, authenticated using (true) with check (true);
+drop policy if exists "private_settings_open_access" on public.private_settings;
+create policy "private_settings_open_access" on public.private_settings for all to anon, authenticated using (true) with check (true);
 
 notify pgrst, 'reload schema';`;
 
@@ -862,7 +1079,14 @@ function ErpApplicationContent() {
           msg.includes("phone") ||
           msg.includes("item_category") ||
           msg.includes("party_type") ||
-          msg.includes("uom")))
+          msg.includes("uom") ||
+          msg.includes("party_id") ||
+          msg.includes("party_name") ||
+          msg.includes("backing_source") ||
+          msg.includes("source_grn_id") ||
+          msg.includes("source_grn_number") ||
+          msg.includes("source_pi_numbers") ||
+          msg.includes("invoice_payment")))
     );
   }
 
@@ -905,11 +1129,50 @@ function ErpApplicationContent() {
     }
   }
 
+  function handlePurgeLegacyCacheAndResync() {
+    try {
+      const keysToPurge = [
+        "ssa_erp_sale_orders_v1",
+        "ssa_erp_party_phones_v1",
+        "ssa_erp_direct_payments_v1",
+        "ssa_erp_reminder_tasks_v1",
+        "ssa_erp_debit_credit_notes_v1",
+        "ssa_erp_tally_sync_state_v1",
+        "ssa_private_cash_inventory_v1",
+        "ssa_marketing_sales_stock_allocations_v1",
+        "ssa_marketing_sales_invoices_v1",
+        "ssa_marketing_sales_payments_v1",
+        "ssa_po_wip_draft_v1",
+      ];
+      for (const k of keysToPurge) {
+        window.localStorage.removeItem(k);
+      }
+      toast.success("Legacy cache purged. Re-syncing freshly from active Supabase project...");
+      void fetchAllSupabaseData(true);
+    } catch (err) {
+      toast.error(
+        "Failed to purge legacy cache: " + (err instanceof Error ? err.message : String(err)),
+      );
+    }
+  }
+
+  function toDeterministicUuid(id: string): string {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return id;
+    }
+    let hex = "";
+    for (let i = 0; i < id.length; i++) {
+      hex += id.charCodeAt(i).toString(16);
+    }
+    hex = hex.padEnd(32, "0").slice(0, 32);
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  }
+
   async function syncMissingSeedsToSupabase(seeds: MasterRecord[]) {
     if (!isSupabaseConfigured || seeds.length === 0) return;
     try {
       const fullPayload = seeds.map((s) => ({
-        id: s.id,
+        id: toDeterministicUuid(s.id),
         code: s.code,
         name: s.name,
         category: s.category,
@@ -923,32 +1186,15 @@ function ErpApplicationContent() {
       }));
       const { error } = await supabase.from("masters").upsert(fullPayload, { onConflict: "id" });
       if (error && isMissingOptionalColumnError(error)) {
-        const withoutRatePayload = seeds.map((s) => ({
-          id: s.id,
+        const minimalFallback = seeds.map((s) => ({
+          id: toDeterministicUuid(s.id),
           code: s.code,
           name: s.name,
           category: s.category,
-          size: s.size ?? null,
-          item_category: s.itemCategory ?? null,
-          party_type: s.partyType ?? null,
-          uom: s.uom ?? null,
           updated_at: s.updatedAt,
           status: s.status,
         }));
-        const { error: secondErr } = await supabase
-          .from("masters")
-          .upsert(withoutRatePayload, { onConflict: "id" });
-        if (secondErr && isMissingOptionalColumnError(secondErr)) {
-          const minimalFallback = seeds.map((s) => ({
-            id: s.id,
-            code: s.code,
-            name: s.name,
-            category: s.category,
-            updated_at: s.updatedAt,
-            status: s.status,
-          }));
-          await supabase.from("masters").upsert(minimalFallback, { onConflict: "id" });
-        }
+        await supabase.from("masters").upsert(minimalFallback, { onConflict: "id" });
       }
     } catch (err) {
       console.warn("[Supabase] Seed sync note:", err);
@@ -959,7 +1205,7 @@ function ErpApplicationContent() {
     if (!isSupabaseConfigured || invList.length === 0) return;
     try {
       const payload = invList.map((i) => ({
-        id: i.id,
+        id: toDeterministicUuid(i.id),
         code: i.code,
         name: i.name,
         on_hand: i.onHand,
@@ -969,6 +1215,37 @@ function ErpApplicationContent() {
       await supabase.from("inventory").upsert(payload, { onConflict: "id" });
     } catch (err) {
       console.warn("[Supabase] Inventory seed sync note:", err);
+    }
+  }
+
+  async function syncSaleOrderToSupabase(order: SaleOrder) {
+    if (!isSupabaseConfigured) return;
+    try {
+      const payloads = buildSaleOrderDbRow(order);
+      const { error } = await supabase
+        .from("sale_orders")
+        .upsert(payloads.full as never, { onConflict: "id" });
+      if (error && isMissingOptionalColumnError(error)) {
+        await supabase.from("sale_orders").upsert(payloads.legacy as never, { onConflict: "id" });
+      }
+    } catch (err) {
+      console.warn("[Supabase] Sale order sync note:", err);
+    }
+  }
+
+  async function syncSaleOrdersListToSupabase(orders: SaleOrder[]) {
+    if (!isSupabaseConfigured || orders.length === 0) return;
+    for (const order of orders) {
+      await syncSaleOrderToSupabase(order);
+    }
+  }
+
+  async function deleteSaleOrderFromSupabase(saleOrderId: string) {
+    if (!isSupabaseConfigured) return;
+    try {
+      await supabase.from("sale_orders").delete().eq("id", saleOrderId);
+    } catch (err) {
+      console.warn("[Supabase] Sale order delete note:", err);
     }
   }
 
@@ -988,12 +1265,13 @@ function ErpApplicationContent() {
     }
 
     try {
-      const [mastersRes, invRes, movRes, poRes, grnRes] = await Promise.all([
+      const [mastersRes, invRes, movRes, poRes, grnRes, soRes] = await Promise.all([
         supabase.from("masters").select("*"),
         supabase.from("inventory").select("*"),
         supabase.from("stock_movements").select("*"),
         supabase.from("purchase_orders").select("*"),
         supabase.from("goods_receipts").select("*"),
+        supabase.from("sale_orders").select("*"),
       ]);
 
       const loadErrors: string[] = [];
@@ -1155,6 +1433,22 @@ function ErpApplicationContent() {
         setPurchaseOrders(mappedOrders);
       }
 
+      let loadedCloudSaleOrders: SaleOrder[] = [];
+      let saleOrdersTableExists = true;
+      if (soRes.error) {
+        if (isMissingTableError(soRes.error)) {
+          missing.push("sale_orders");
+          saleOrdersTableExists = false;
+        } else {
+          console.error("[Supabase] Failed to load sale_orders:", soRes.error);
+          loadErrors.push(`sale_orders (${soRes.error.message})`);
+        }
+      } else {
+        loadedCloudSaleOrders = (soRes.data ?? []).map((row) =>
+          mapSaleOrderFromDbRow(row as Record<string, unknown>),
+        );
+      }
+
       if (grnRes.error) {
         if (isMissingTableError(grnRes.error)) {
           missing.push("goods_receipts");
@@ -1241,8 +1535,45 @@ function ErpApplicationContent() {
           }
         }
         setSaleOrders((prev) => {
-          const merged = mergeSaleOrdersWithReceipts(prev, mappedReceipts, rateMap);
+          const combinedMap = new Map<string, SaleOrder>();
+          for (const so of loadedCloudSaleOrders) {
+            combinedMap.set(so.id, so);
+          }
+          const localOnlyToSync: SaleOrder[] = [];
+          for (const localSo of prev) {
+            if (!combinedMap.has(localSo.id)) {
+              combinedMap.set(localSo.id, localSo);
+              localOnlyToSync.push(localSo);
+            }
+          }
+          const combined = Array.from(combinedMap.values());
+          const merged = mergeSaleOrdersWithReceipts(combined, mappedReceipts, rateMap);
           persistSaleOrders(merged);
+          if (saleOrdersTableExists && localOnlyToSync.length > 0) {
+            void syncSaleOrdersListToSupabase(localOnlyToSync);
+          }
+          return merged;
+        });
+      }
+
+      if (grnRes.error && !soRes.error) {
+        setSaleOrders((prev) => {
+          const combinedMap = new Map<string, SaleOrder>();
+          for (const so of loadedCloudSaleOrders) {
+            combinedMap.set(so.id, so);
+          }
+          const localOnlyToSync: SaleOrder[] = [];
+          for (const localSo of prev) {
+            if (!combinedMap.has(localSo.id)) {
+              combinedMap.set(localSo.id, localSo);
+              localOnlyToSync.push(localSo);
+            }
+          }
+          const merged = Array.from(combinedMap.values());
+          persistSaleOrders(merged);
+          if (localOnlyToSync.length > 0) {
+            void syncSaleOrdersListToSupabase(localOnlyToSync);
+          }
           return merged;
         });
       }
@@ -2535,6 +2866,7 @@ function ErpApplicationContent() {
           persistSaleOrders(next);
           return next;
         });
+        void syncSaleOrderToSupabase(linkedOrder);
         setFocusedSaleOrderId(linkedOrder.id);
         toast.success(
           `Direct Shipment ${receipt.grnNumber} recorded & Sale Order ${linkedSaleOrderNumber} created for ${receipt.targetPartyName} (warehouse stock unchanged).`,
@@ -2825,6 +3157,7 @@ function ErpApplicationContent() {
         setSaleOrders((prev) => {
           const next = syncLinkedSaleOrderWithAdjustedReceipt(prev, updatedReceipt, rateMap);
           persistSaleOrders(next);
+          void syncSaleOrdersListToSupabase(next);
           return next;
         });
       }
@@ -3188,6 +3521,7 @@ function ErpApplicationContent() {
       persistSaleOrders(next);
       return next;
     });
+    void syncSaleOrderToSupabase(newOrder);
     setFocusedSaleOrderId(newOrder.id);
     toast.success(`Sale Order ${newOrder.soNumber} created for ${newOrder.partyName}.`);
     return true;
@@ -3255,11 +3589,13 @@ function ErpApplicationContent() {
       setStockMovements((prev) => [...movementsToAdd, ...prev]);
     }
 
+    const updatedOrder: SaleOrder = { ...targetOrder, status };
     setSaleOrders((prev) => {
-      const next = prev.map((so) => (so.id === saleOrderId ? { ...so, status } : so));
+      const next = prev.map((so) => (so.id === saleOrderId ? updatedOrder : so));
       persistSaleOrders(next);
       return next;
     });
+    void syncSaleOrderToSupabase(updatedOrder);
     toast.success(
       isDispatchingStockOrder
         ? `Sale Order ${targetOrder.soNumber} dispatched and warehouse stock updated.`
@@ -3271,18 +3607,18 @@ function ErpApplicationContent() {
     saleOrderId: string,
     record: SalesInvoicePaymentRecord,
   ): boolean {
-    const exists = saleOrders.some((so) => so.id === saleOrderId);
-    if (!exists) {
+    const targetOrder = saleOrders.find((so) => so.id === saleOrderId);
+    if (!targetOrder) {
       toast.error("Sale Order not found.");
       return false;
     }
+    const updatedOrder: SaleOrder = { ...targetOrder, invoicePayment: record };
     setSaleOrders((prev) => {
-      const next = prev.map((so) =>
-        so.id === saleOrderId ? { ...so, invoicePayment: record } : so,
-      );
+      const next = prev.map((so) => (so.id === saleOrderId ? updatedOrder : so));
       persistSaleOrders(next);
       return next;
     });
+    void syncSaleOrderToSupabase(updatedOrder);
     toast.success(`Sales Invoice ${record.invoiceNumber} payment saved (${record.paymentStatus}).`);
     return true;
   }
@@ -3647,6 +3983,18 @@ function ErpApplicationContent() {
                       aria-hidden="true"
                     />
                     Re-check
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isLoadingData}
+                    onClick={handlePurgeLegacyCacheAndResync}
+                    className="h-7 px-2.5 text-xs gap-1.5 bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+                    title="Purge local cached data from older database connections and re-sync freshly from the active Supabase project"
+                  >
+                    <Trash2 className="size-3 text-destructive" aria-hidden="true" />
+                    Purge Legacy Cache
                   </Button>
                 </div>
               </div>
@@ -5873,6 +6221,7 @@ function ErpApplicationContent() {
                 const next = saleOrders.filter((o) => o.id !== id);
                 setSaleOrders(next);
                 persistSaleOrders(next);
+                void deleteSaleOrderFromSupabase(id);
                 toast.success("Sale order and dispatch data removed successfully.");
               }}
               onSwitchToReceiving={() => setActiveModule("receiving")}
@@ -5883,96 +6232,98 @@ function ErpApplicationContent() {
       </main>
 
       {/* Mobile Bottom Navigation Bar - Thumb accessible on mobile (<1024px) */}
-      {activeModule !== "salesperson-selling" && (
-        <nav
-          aria-label="Mobile quick navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border px-1 py-1 flex items-center justify-around shadow-lg"
-          style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
-        >
-          {canView("masters") && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveModule("masters");
-                setMasterCreatePageOpen(false);
-                closeEditMasterPage();
-              }}
-              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-                activeModule === "masters"
-                  ? "text-primary font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-              aria-label="Master Creation"
-            >
-              <Layers className="size-5 shrink-0" />
-              <span className="text-[10px] mt-0.5 truncate">Masters</span>
-            </button>
-          )}
-
-          {canView("inventory") && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveModule("inventory");
-                setStockLedgerOpen(false);
-                setItemLedgerFullScreen(false);
-                setFinishedGoodsLedgerOpen(false);
-              }}
-              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-                activeModule === "inventory"
-                  ? "text-primary font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-              aria-label="Inventory"
-            >
-              <Boxes className="size-5 shrink-0" />
-              <span className="text-[10px] mt-0.5 truncate">Inventory</span>
-            </button>
-          )}
-
-          {canView("receiving") && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveModule("receiving");
-              }}
-              className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
-                activeModule === "receiving" || activeModule === "procurement"
-                  ? "text-primary font-semibold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-              aria-label="Purchase Receiving"
-            >
-              <Truck className="size-5 shrink-0" />
-              <span className="text-[10px] mt-0.5 truncate">Receiving</span>
-            </button>
-          )}
-
-          {canView("salesperson-selling") && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveModule("salesperson-selling");
-              }}
-              className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer text-muted-foreground hover:text-foreground"
-              aria-label="Salesperson Selling"
-            >
-              <UserCheck className="size-5 shrink-0" />
-              <span className="text-[10px] mt-0.5 truncate">Salesperson</span>
-            </button>
-          )}
-
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-md border-t border-border px-1 py-1 flex items-center justify-around shadow-lg"
+        style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}
+      >
+        {canView("masters") && (
           <button
             type="button"
-            onClick={() => setMobileSidebarOpen(true)}
-            className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
-            aria-label="More Navigation Modules"
+            onClick={() => {
+              setActiveModule("masters");
+              setMasterCreatePageOpen(false);
+              closeEditMasterPage();
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "masters"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Master Creation"
           >
-            <Menu className="size-5 shrink-0" />
-            <span className="text-[10px] mt-0.5 truncate">More</span>
+            <Layers className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Masters</span>
           </button>
-        </nav>
-      )}
+        )}
+
+        {canView("inventory") && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("inventory");
+              setStockLedgerOpen(false);
+              setItemLedgerFullScreen(false);
+              setFinishedGoodsLedgerOpen(false);
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "inventory"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Inventory"
+          >
+            <Boxes className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Inventory</span>
+          </button>
+        )}
+
+        {canView("receiving") && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("receiving");
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "receiving" || activeModule === "procurement"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Purchase Receiving"
+          >
+            <Truck className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Receiving</span>
+          </button>
+        )}
+
+        {canView("marketing-sales") && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveModule("marketing-sales");
+            }}
+            className={`flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors cursor-pointer ${
+              activeModule === "marketing-sales"
+                ? "text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-label="Marketing & Sales"
+          >
+            <UserCheck className="size-5 shrink-0" />
+            <span className="text-[10px] mt-0.5 truncate">Marketing</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setMobileSidebarOpen(true)}
+          className="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] py-1 px-2 rounded-md transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+          aria-label="More Navigation Modules"
+        >
+          <Menu className="size-5 shrink-0" />
+          <span className="text-[10px] mt-0.5 truncate">More</span>
+        </button>
+      </nav>
 
       <Dialog open={masterDialogOpen} onOpenChange={setMasterDialogOpen}>
         <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-[480px]">

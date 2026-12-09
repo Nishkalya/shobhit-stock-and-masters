@@ -7,10 +7,13 @@ import {
   createEmptyPermissions,
   createFullPermissions,
   createRoleDefaultPermissions,
+  DEFAULT_MAHESH_USER,
+  DEFAULT_VISHAL_ADMIN,
   ERP_APPROVAL_DEFINITIONS,
   ERP_MODULE_DEFINITIONS,
   getFirstAllowedModule,
   normalizeApprovals,
+  normalizeErpUser,
   validateUserFormInput,
   type ErpUserPublic,
 } from "./user-management";
@@ -35,6 +38,9 @@ test("createFullPermissions and createEmptyPermissions cover every ERP module an
   const full = createFullPermissions();
   const empty = createEmptyPermissions();
 
+  assert.equal(ERP_MODULE_DEFINITIONS.length, 14);
+  assert.equal(ERP_APPROVAL_DEFINITIONS.length, 6);
+
   for (const mod of ERP_MODULE_DEFINITIONS) {
     assert.deepEqual(full.permissions[mod.key], {
       view: true,
@@ -54,6 +60,44 @@ test("createFullPermissions and createEmptyPermissions cover every ERP module an
     assert.equal(full.approvals[app.key], true);
     assert.equal(empty.approvals[app.key], false);
   }
+});
+
+test("DEFAULT_MAHESH_USER and normalizeErpUser populate all 14 modules and 6 approval workflows", () => {
+  assert.equal(DEFAULT_MAHESH_USER.userId, "Mahesh");
+  assert.equal(DEFAULT_VISHAL_ADMIN.userId, "Vishal");
+
+  for (const mod of ERP_MODULE_DEFINITIONS) {
+    assert.equal(canViewModule(DEFAULT_MAHESH_USER, mod.key), true);
+    assert.equal(canPerformModuleAction(DEFAULT_MAHESH_USER, mod.key, "create"), true);
+    assert.equal(canPerformModuleAction(DEFAULT_MAHESH_USER, mod.key, "edit"), true);
+    assert.equal(canPerformModuleAction(DEFAULT_MAHESH_USER, mod.key, "delete"), true);
+  }
+  for (const app of ERP_APPROVAL_DEFINITIONS) {
+    assert.equal(canApproveWorkflow(DEFAULT_MAHESH_USER, app.key), true);
+  }
+
+  // Legacy/incomplete user record missing newly added modules gets backfilled by normalizeErpUser
+  const legacyMahesh = normalizeErpUser({
+    id: "usr-legacy-mahesh",
+    fullName: "Mahesh",
+    userId: "Mahesh",
+    role: "Admin",
+    status: "Active",
+    permissions: {
+      masters: { view: true, create: true, edit: true, delete: true },
+    } as unknown as ErpUserPublic["permissions"],
+    approvals: {
+      purchaseIndentApproval: true,
+    } as unknown as ErpUserPublic["approvals"],
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+  });
+
+  for (const mod of ERP_MODULE_DEFINITIONS) {
+    assert.equal(legacyMahesh.permissions[mod.key]?.view, true);
+    assert.equal(legacyMahesh.permissions[mod.key]?.create, true);
+  }
+  assert.equal(legacyMahesh.approvals.saleOrderDispatchApproval, true);
 });
 
 test("Locked user is denied all module views, actions, and approvals", () => {
@@ -123,6 +167,16 @@ test("validateUserFormInput enforces the password policy and rejects missing req
       fullName: "Ravi Sharma",
       userId: "ravi01",
       password: "1234",
+      requirePassword: true,
+      role: "Accounts",
+    }).valid,
+    true,
+  );
+  assert.equal(
+    validateUserFormInput({
+      fullName: "Ravi Sharma",
+      userId: "ravi01",
+      password: "12",
       requirePassword: true,
       role: "Accounts",
     }).valid,

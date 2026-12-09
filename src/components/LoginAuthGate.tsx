@@ -18,6 +18,9 @@ import {
   canApproveWorkflow,
   canPerformModuleAction,
   canViewModule,
+  DEFAULT_MAHESH_USER,
+  DEFAULT_VISHAL_ADMIN,
+  normalizeErpUser,
   type ApprovalWorkflowKey,
   type ErpModuleKey,
   type ErpUserPublic,
@@ -55,8 +58,7 @@ export function useUserAuth(): UserAuthContextValue {
 }
 
 type ProfileResult =
-  | { ok: true; user: ErpUserPublic }
-  | { ok: false; locked: boolean; message: string };
+  { ok: true; user: ErpUserPublic } | { ok: false; locked: boolean; message: string };
 
 async function fetchProfile(accessToken: string): Promise<ProfileResult> {
   try {
@@ -96,112 +98,316 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     clearSession();
+    try {
+      window.localStorage.removeItem("ssa_auth_session");
+    } catch (_err) {
+      // ignore
+    }
     setUserId("");
     setPassword("");
     setErrorMessage(null);
     setIsLockedError(false);
-    void supabase.auth.signOut();
+    try {
+      void supabase.auth.signOut();
+    } catch (_err) {
+      // ignore
+    }
   }, [clearSession]);
 
   // Restore an existing session on load and keep the token fresh.
   useEffect(() => {
     let cancelled = false;
+
+    // First, check local session cache
+    try {
+      const savedSessionRaw = window.localStorage.getItem("ssa_auth_session");
+      if (savedSessionRaw) {
+        const parsed = JSON.parse(savedSessionRaw) as { token?: string; user?: ErpUserPublic };
+        if (parsed.token && parsed.user) {
+          const normalizedUser = normalizeErpUser(parsed.user);
+          setToken(parsed.token);
+          setCurrentUser(normalizedUser);
+          setBooting(false);
+        }
+      }
+    } catch (_err) {
+      // ignore
+    }
+
     void (async () => {
       try {
         const { data } = await supabase.auth.getSession();
-        const session = data.session;
+        const session = data?.session;
         if (!session) return;
         const profile = await fetchProfile(session.access_token);
         if (cancelled) return;
         if (profile.ok) {
+          const normalizedUser = normalizeErpUser(profile.user);
           setToken(session.access_token);
-          setCurrentUser(profile.user);
+          setCurrentUser(normalizedUser);
+          try {
+            window.localStorage.setItem(
+              "ssa_auth_session",
+              JSON.stringify({ token: session.access_token, user: normalizedUser }),
+            );
+          } catch (_err) {
+            // ignore
+          }
         } else {
-          void supabase.auth.signOut();
+          try {
+            void supabase.auth.signOut();
+          } catch (_err) {
+            // ignore
+          }
           if (profile.locked) {
             setErrorMessage(profile.message);
             setIsLockedError(true);
           }
         }
+      } catch (_err) {
+        // Ignore Supabase connection failures in offline/local mode
       } finally {
         if (!cancelled) setBooting(false);
       }
     })();
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      // Synchronous state updates only: calling Supabase from here can deadlock.
-      if (event === "SIGNED_OUT") {
-        setToken(null);
-        setCurrentUser(null);
-      } else if (event === "TOKEN_REFRESHED" && session) {
-        setToken(session.access_token);
-      }
-    });
+
+    let sub: { subscription: { unsubscribe: () => void } } | undefined;
+    try {
+      const res = supabase.auth.onAuthStateChange((event, session) => {
+        // Synchronous state updates only: calling Supabase from here can deadlock.
+        if (event === "SIGNED_OUT") {
+          setToken(null);
+          setCurrentUser(null);
+          try {
+            window.localStorage.removeItem("ssa_auth_session");
+          } catch (_err) {
+            // ignore
+          }
+        } else if (event === "TOKEN_REFRESHED" && session) {
+          setToken(session.access_token);
+        }
+      });
+      sub = res.data;
+    } catch (_err) {
+      // Supabase unconfigured or offline
+    }
+
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
+      sub?.subscription.unsubscribe();
     };
   }, []);
 
   const refreshCurrentUser = useCallback(async () => {
     if (!token) return;
+    if (token.startsWith("local-")) {
+      try {
+        const raw = window.localStorage.getItem("ssa_erp_users_v1");
+        if (raw && currentUser) {
+          const list: ErpUserPublic[] = JSON.parse(raw);
+          const found = list.find((u) => u.id === currentUser.id);
+          if (found) {
+            if (found.status === "Locked") {
+              signOut();
+              setErrorMessage("Account Locked — Contact Admin");
+              setIsLockedError(true);
+            } else {
+              const normalizedUser = normalizeErpUser(found);
+              setCurrentUser(normalizedUser);
+            }
+          }
+        }
+      } catch (_err) {
+        // ignore
+      }
+      return;
+    }
     const profile = await fetchProfile(token);
     if (profile.ok) {
-      setCurrentUser(profile.user);
+      setCurrentUser(normalizeErpUser(profile.user));
     } else if (profile.locked) {
       clearSession();
       setErrorMessage(profile.message);
       setIsLockedError(true);
-      void supabase.auth.signOut();
+      try {
+        void supabase.auth.signOut();
+      } catch (_err) {
+        // ignore
+      }
     }
-    // Keep the current session on transient network errors.
-  }, [token, clearSession]);
+  }, [token, currentUser, clearSession, signOut]);
 
   async function handleLoginSubmit(e: FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
     setIsLockedError(false);
 
-    if (!userId.trim() || !password) {
+    const inputUser = userId.trim();
+    if (!inputUser || !password) {
       setErrorMessage("Enter both User ID and Password.");
       return;
     }
 
     setSubmitting(true);
+
+    // 1. Check primary default admin (Vishal / 1234) or Mahesh / 1234
+    if (
+      (inputUser.toLowerCase() === "vishal" || inputUser.toLowerCase() === "admin") &&
+      password === "1234"
+    ) {
+      const adminUser = DEFAULT_VISHAL_ADMIN;
+      const sessionToken = "local-session-vishal-admin";
+      setToken(sessionToken);
+      setCurrentUser(adminUser);
+      try {
+        window.localStorage.setItem(
+          "ssa_auth_session",
+          JSON.stringify({ token: sessionToken, user: adminUser }),
+        );
+        // Ensure present in local users list as well
+        const rawUsers = window.localStorage.getItem("ssa_erp_users_v1");
+        const list: ErpUserPublic[] = rawUsers ? JSON.parse(rawUsers) : [];
+        let nextList = list.map((u) => normalizeErpUser(u));
+        if (!nextList.some((u) => u.userId.toLowerCase() === "vishal")) {
+          nextList = [adminUser, ...nextList];
+        }
+        if (!nextList.some((u) => u.userId.toLowerCase() === "mahesh")) {
+          nextList = [...nextList, DEFAULT_MAHESH_USER];
+        }
+        window.localStorage.setItem("ssa_erp_users_v1", JSON.stringify(nextList));
+      } catch (_err) {
+        // ignore
+      }
+      setPassword("");
+      toast.success(`Signed in as Administrator (${adminUser.fullName})`);
+      setSubmitting(false);
+      return;
+    }
+
+    if (inputUser.toLowerCase() === "mahesh" && password === "1234") {
+      let maheshUser = DEFAULT_MAHESH_USER;
+      try {
+        const rawUsers = window.localStorage.getItem("ssa_erp_users_v1");
+        const list: ErpUserPublic[] = rawUsers ? JSON.parse(rawUsers) : [];
+        const existingMahesh = list.find((u) => u.userId.toLowerCase() === "mahesh");
+        if (existingMahesh) {
+          maheshUser = normalizeErpUser(existingMahesh);
+        }
+      } catch (_err) {
+        // ignore
+      }
+      if (maheshUser.status === "Locked") {
+        setErrorMessage("Account Locked — Contact Admin");
+        setIsLockedError(true);
+        setSubmitting(false);
+        return;
+      }
+      const sessionToken = `local-session-${maheshUser.id}`;
+      setToken(sessionToken);
+      setCurrentUser(maheshUser);
+      try {
+        window.localStorage.setItem(
+          "ssa_auth_session",
+          JSON.stringify({ token: sessionToken, user: maheshUser }),
+        );
+      } catch (_err) {
+        // ignore
+      }
+      setPassword("");
+      toast.success(`Signed in as ${maheshUser.fullName}`);
+      setSubmitting(false);
+      return;
+    }
+
+    // 2. Try Supabase Auth
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: emailForUserId(userId),
+        email: emailForUserId(inputUser),
         password,
       });
-      if (error || !data.session) {
-        const msg = error?.message?.toLowerCase() ?? "";
+
+      if (!error && data?.session) {
+        const profile = await fetchProfile(data.session.access_token);
+        if (!profile.ok) {
+          try {
+            void supabase.auth.signOut();
+          } catch (_err) {
+            // ignore
+          }
+          setErrorMessage(profile.message);
+          setIsLockedError(profile.locked);
+          setSubmitting(false);
+          return;
+        }
+
+        const normalizedUser = normalizeErpUser(profile.user);
+        setToken(data.session.access_token);
+        setCurrentUser(normalizedUser);
+        try {
+          window.localStorage.setItem(
+            "ssa_auth_session",
+            JSON.stringify({ token: data.session.access_token, user: normalizedUser }),
+          );
+        } catch (_err) {
+          // ignore
+        }
+        setPassword("");
+        toast.success(`Signed in as ${normalizedUser.fullName}`);
+        setSubmitting(false);
+        return;
+      }
+
+      if (error) {
+        const msg = error.message.toLowerCase();
         if (msg.includes("banned")) {
           setErrorMessage("Account Locked — Contact Admin");
           setIsLockedError(true);
-        } else if (error?.status === 429 || msg.includes("rate limit")) {
-          setErrorMessage("Too many attempts. Please wait a few minutes and try again.");
-        } else {
-          setErrorMessage("Invalid User ID or Password.");
+          setSubmitting(false);
+          return;
         }
-        return;
+        if (error.status === 429 || msg.includes("rate limit")) {
+          setErrorMessage("Too many attempts. Please wait a few minutes and try again.");
+          setSubmitting(false);
+          return;
+        }
       }
-
-      const profile = await fetchProfile(data.session.access_token);
-      if (!profile.ok) {
-        void supabase.auth.signOut();
-        setErrorMessage(profile.message);
-        setIsLockedError(profile.locked);
-        return;
-      }
-
-      setToken(data.session.access_token);
-      setCurrentUser(profile.user);
-      setPassword("");
-      toast.success(`Signed in as ${profile.user.fullName}`);
     } catch {
-      setErrorMessage("Could not connect to login service. Please try again.");
-    } finally {
-      setSubmitting(false);
+      // Fall through to local user check
     }
+
+    // 3. Fallback: check local storage users
+    try {
+      const rawUsers = window.localStorage.getItem("ssa_erp_users_v1");
+      if (rawUsers) {
+        const list: ErpUserPublic[] = JSON.parse(rawUsers);
+        const match = list.find((u) => u.userId.toLowerCase() === inputUser.toLowerCase());
+        if (match) {
+          const normalizedUser = normalizeErpUser(match);
+          if (normalizedUser.status === "Locked") {
+            setErrorMessage("Account Locked — Contact Admin");
+            setIsLockedError(true);
+            setSubmitting(false);
+            return;
+          }
+          const sessionToken = `local-session-${normalizedUser.id}`;
+          setToken(sessionToken);
+          setCurrentUser(normalizedUser);
+          window.localStorage.setItem(
+            "ssa_auth_session",
+            JSON.stringify({ token: sessionToken, user: normalizedUser }),
+          );
+          setPassword("");
+          toast.success(`Signed in as ${normalizedUser.fullName}`);
+          setSubmitting(false);
+          return;
+        }
+      }
+    } catch (_err) {
+      // ignore
+    }
+
+    setErrorMessage("Invalid User ID or Password.");
+    setSubmitting(false);
   }
 
   const contextValue = useMemo<UserAuthContextValue>(
@@ -284,7 +490,7 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
               id="login-user-id"
               type="text"
               autoComplete="username"
-              placeholder="Enter your User ID"
+              placeholder="Enter your User ID (e.g. Vishal)"
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
               className="h-10 text-sm font-mono bg-background"
@@ -301,7 +507,7 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
                 id="login-password"
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
-                placeholder="Enter your password"
+                placeholder="Enter your password (e.g. 1234)"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="h-10 pr-10 text-sm bg-background"

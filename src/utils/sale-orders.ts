@@ -141,6 +141,212 @@ export function buildLinkedSaleOrderFromDirectShipment(
   };
 }
 
+export function buildSaleOrderDbRow(order: SaleOrder): {
+  full: Record<string, unknown>;
+  legacy: Record<string, unknown>;
+} {
+  const metaEnvelope = {
+    partyId: order.partyId,
+    partyName: order.partyName,
+    backingSource: order.backingSource,
+    notes: order.notes,
+    sourceGrnId: order.sourceGrnId,
+    sourceGrnNumber: order.sourceGrnNumber,
+    sourcePiNumbers: order.sourcePiNumbers,
+    invoicePayment: order.invoicePayment,
+  };
+  return {
+    full: {
+      id: order.id,
+      so_number: order.soNumber,
+      party_id: order.partyId ?? null,
+      party_name: order.partyName,
+      customer_name: order.partyName,
+      customer_phone: order.backingSource ?? null,
+      customer_address: order.notes ?? null,
+      date: order.date,
+      status: order.status,
+      backing_source: order.backingSource ?? null,
+      notes: order.notes ?? null,
+      source_grn_id: order.sourceGrnId ?? null,
+      source_grn_number: order.sourceGrnNumber ?? null,
+      source_pi_numbers: order.sourcePiNumbers ?? [],
+      items: order.items,
+      invoice_payment: order.invoicePayment ?? null,
+      payments: order.invoicePayment ? [order.invoicePayment] : [metaEnvelope],
+    },
+    legacy: {
+      id: order.id,
+      so_number: order.soNumber,
+      customer_name: order.partyName,
+      customer_phone: order.backingSource ?? null,
+      customer_address: order.notes ?? null,
+      date: order.date,
+      status: order.status,
+      items: order.items,
+      payments: [metaEnvelope],
+      credit_notes: [],
+    },
+  };
+}
+
+export function mapSaleOrderFromDbRow(row: Record<string, unknown>): SaleOrder {
+  const id = String(row["id"] ?? globalThis.crypto.randomUUID());
+  const soNumber = String(row["so_number"] ?? row["soNumber"] ?? "SO-101");
+
+  const paymentsArr = Array.isArray(row["payments"])
+    ? (row["payments"] as Array<Record<string, unknown>>)
+    : [];
+  const metaObj =
+    paymentsArr[0] && typeof paymentsArr[0] === "object"
+      ? paymentsArr[0]
+      : ({} as Record<string, unknown>);
+
+  const partyName = String(
+    row["party_name"] ??
+      row["partyName"] ??
+      row["customer_name"] ??
+      metaObj["partyName"] ??
+      "Walk-in Customer",
+  );
+  const partyId =
+    row["party_id"] || row["partyId"] || metaObj["partyId"]
+      ? String(row["party_id"] ?? row["partyId"] ?? metaObj["partyId"])
+      : undefined;
+
+  const rawStatus = String(row["status"] ?? "Confirmed");
+  const status: SaleOrderStatus =
+    rawStatus === "Draft" || rawStatus === "Dispatched" || rawStatus === "Confirmed"
+      ? rawStatus
+      : "Confirmed";
+
+  const rawBacking = String(
+    row["backing_source"] ??
+      row["backingSource"] ??
+      metaObj["backingSource"] ??
+      row["customer_phone"] ??
+      "",
+  );
+  const backingSource: SaleOrderBackingSource | undefined =
+    rawBacking === "PI" || rawBacking === "Stock" || rawBacking === "Direct Shipment"
+      ? rawBacking
+      : undefined;
+
+  const notes =
+    row["notes"] || metaObj["notes"] || row["customer_address"]
+      ? String(row["notes"] ?? metaObj["notes"] ?? row["customer_address"])
+      : undefined;
+
+  const sourceGrnId =
+    row["source_grn_id"] || row["sourceGrnId"] || metaObj["sourceGrnId"]
+      ? String(row["source_grn_id"] ?? row["sourceGrnId"] ?? metaObj["sourceGrnId"])
+      : undefined;
+
+  const sourceGrnNumber =
+    row["source_grn_number"] || row["sourceGrnNumber"] || metaObj["sourceGrnNumber"]
+      ? String(row["source_grn_number"] ?? row["sourceGrnNumber"] ?? metaObj["sourceGrnNumber"])
+      : undefined;
+
+  const rawSourcePis =
+    row["source_pi_numbers"] ?? row["sourcePiNumbers"] ?? metaObj["sourcePiNumbers"];
+  const sourcePiNumbers = Array.isArray(rawSourcePis)
+    ? rawSourcePis.map((p) => String(p)).filter(Boolean)
+    : undefined;
+
+  const rawItems = Array.isArray(row["items"])
+    ? (row["items"] as Array<Record<string, unknown>>)
+    : [];
+  const items: SaleOrderItem[] = rawItems.map((it) => {
+    const rawRate = it["rate"];
+    const rate =
+      rawRate !== undefined &&
+      rawRate !== null &&
+      rawRate !== "" &&
+      Number.isFinite(Number(rawRate))
+        ? Number(rawRate)
+        : undefined;
+    const itemBackingRaw = String(it["backingSource"] ?? "");
+    const itemBacking: SaleOrderBackingSource | undefined =
+      itemBackingRaw === "PI" || itemBackingRaw === "Stock" || itemBackingRaw === "Direct Shipment"
+        ? itemBackingRaw
+        : backingSource;
+    return {
+      id: String(it["id"] ?? globalThis.crypto.randomUUID()),
+      itemName: String(it["itemName"] ?? it["item_name"] ?? ""),
+      code: String(it["code"] ?? ""),
+      size: it["size"] ? String(it["size"]) : undefined,
+      uom: it["uom"] ? String(it["uom"]) : undefined,
+      qty: Math.max(0, Number(it["qty"] ?? it["quantity"] ?? 0)),
+      rate,
+      piNumber: it["piNumber"] ? String(it["piNumber"]) : undefined,
+      piItemId: it["piItemId"] ? String(it["piItemId"]) : undefined,
+      backingSource: itemBacking,
+    };
+  });
+
+  const rawInvoicePayment =
+    row["invoice_payment"] ??
+    row["invoicePayment"] ??
+    metaObj["invoicePayment"] ??
+    (metaObj["invoiceNumber"] ? metaObj : undefined);
+
+  let invoicePayment: SalesInvoicePaymentRecord | undefined = undefined;
+  if (rawInvoicePayment && typeof rawInvoicePayment === "object") {
+    const p = rawInvoicePayment as Record<string, unknown>;
+    if (p["invoiceNumber"]) {
+      const rawLines = Array.isArray(p["lines"])
+        ? (p["lines"] as Array<Record<string, unknown>>)
+        : [];
+      const payStatusRaw = String(p["paymentStatus"] ?? "Unpaid");
+      const paymentStatus: VendorBillPaymentStatus =
+        payStatusRaw === "Paid" || payStatusRaw === "Partial" ? payStatusRaw : "Unpaid";
+      invoicePayment = {
+        id: String(p["id"] ?? `inv-${id}`),
+        invoiceNumber: String(p["invoiceNumber"]),
+        invoiceDate: String(p["invoiceDate"] ?? row["date"] ?? ""),
+        partyName: String(p["partyName"] ?? partyName),
+        soId: String(p["soId"] ?? id),
+        soNumber: String(p["soNumber"] ?? soNumber),
+        lines: rawLines.map((ln) => ({
+          itemId: String(ln["itemId"] ?? ""),
+          itemName: String(ln["itemName"] ?? ""),
+          code: String(ln["code"] ?? ""),
+          uom: ln["uom"] ? String(ln["uom"]) : undefined,
+          qty: Math.max(0, Number(ln["qty"] ?? 0)),
+          rate: Math.max(0, Number(ln["rate"] ?? 0)),
+          amount: Math.max(0, Number(ln["amount"] ?? 0)),
+        })),
+        subtotal: Math.max(0, Number(p["subtotal"] ?? 0)),
+        taxPercent: Math.max(0, Number(p["taxPercent"] ?? 0)),
+        taxAmount: Math.max(0, Number(p["taxAmount"] ?? 0)),
+        totalAmount: Math.max(0, Number(p["totalAmount"] ?? 0)),
+        receivedAmount: Math.max(0, Number(p["receivedAmount"] ?? 0)),
+        paymentStatus,
+        paymentDate: p["paymentDate"] ? String(p["paymentDate"]) : undefined,
+        paymentMode: p["paymentMode"] ? String(p["paymentMode"]) : undefined,
+        paymentReference: p["paymentReference"] ? String(p["paymentReference"]) : undefined,
+        notes: p["notes"] ? String(p["notes"]) : undefined,
+      };
+    }
+  }
+
+  return {
+    id,
+    soNumber,
+    partyId,
+    partyName,
+    date: String(row["date"] ?? "Today"),
+    status,
+    backingSource,
+    notes,
+    sourceGrnId,
+    sourceGrnNumber,
+    sourcePiNumbers,
+    items,
+    invoicePayment,
+  };
+}
+
 export function mergeSaleOrdersWithReceipts(
   storedSaleOrders: SaleOrder[],
   directShipmentReceipts: Array<{

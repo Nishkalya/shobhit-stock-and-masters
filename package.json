@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "vitest run",
+    "test": "vitest run && node --import tsx/esm --test src/utils/*.test.ts",
     "test:watch": "vitest"
   },
   "overrides": {

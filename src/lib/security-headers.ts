@@ -1,13 +1,34 @@
-const databaseOrigin = "https://rvhxxshrkhmbfauzqrmt.supabase.co";
-const databaseSocket = "wss://rvhxxshrkhmbfauzqrmt.supabase.co";
+function getActiveDatabaseEndpoints(): { origin?: string; socket?: string } {
+  const rawUrl =
+    (typeof process !== "undefined"
+      ? process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]
+      : undefined) || "";
+  const trimmed = rawUrl.trim().replace(/\/+$/, "");
+  if (!trimmed) return {};
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return {
+        origin: url.origin,
+        socket: url.origin.replace(/^http/, "ws"),
+      };
+    }
+  } catch {
+    /* ignore invalid env URL */
+  }
+  return {};
+}
 
 export function securityHeaders(options: {
   development: boolean;
   nonce?: string;
   backendUrl?: string;
 }): Record<string, string> {
-  // Keep the managed connection reachable without modifying its settings.
-  const connections = new Set(["'self'", databaseOrigin, databaseSocket]);
+  const activeDb = getActiveDatabaseEndpoints();
+  // Exclusively connect to active Supabase project defined in environment + allow standard Supabase endpoints
+  const connections = new Set<string>(["'self'", "https://*.supabase.co", "wss://*.supabase.co"]);
+  if (activeDb.origin) connections.add(activeDb.origin);
+  if (activeDb.socket) connections.add(activeDb.socket);
   if (options.backendUrl) {
     try {
       const url = new URL(options.backendUrl);

@@ -204,19 +204,45 @@ export function isMissingTableError(
 }
 
 export function isSupabaseEnvAvailable(): boolean {
-  const url = String(import.meta.env["VITE_SUPABASE_URL"] ?? "")
+  const url = String(
+    import.meta.env["VITE_SUPABASE_URL"] ||
+      (typeof process !== "undefined"
+        ? process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]
+        : "") ||
+      "",
+  )
     .trim()
     .replace(/\/+$/, "");
-  const key = String(import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ?? "").trim();
+  const key = String(
+    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ||
+      (typeof process !== "undefined"
+        ? process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"]
+        : "") ||
+      "",
+  ).trim();
   return /^https?:\/\/.+/.test(url) && key.length > 0 && !key.includes("MOCK_");
 }
 
 export function getPrivateSupabaseProjectInfo() {
-  const url = String(import.meta.env["VITE_SUPABASE_URL"] ?? "")
+  const url = String(
+    import.meta.env["VITE_SUPABASE_URL"] ||
+      (typeof process !== "undefined"
+        ? process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]
+        : "") ||
+      "",
+  )
     .trim()
     .replace(/\/+$/, "");
   const match = url.match(/^https?:\/\/([a-z0-9-]+)\.supabase\.co$/i);
-  const projectRef = match?.[1] ?? String(import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "").trim();
+  const projectRef =
+    match?.[1] ??
+    String(
+      import.meta.env["VITE_SUPABASE_PROJECT_ID"] ||
+        (typeof process !== "undefined"
+          ? process.env["SUPABASE_PROJECT_ID"] || process.env["VITE_SUPABASE_PROJECT_ID"]
+          : "") ||
+        "",
+    ).trim();
   return {
     url,
     projectRef,

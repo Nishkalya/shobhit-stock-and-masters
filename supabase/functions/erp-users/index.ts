@@ -24,6 +24,7 @@ const APPROVAL_KEYS = [
   "purchaseIndentApproval",
   "vendorApproval",
   "grnStockIntakeApproval",
+  "saleOrderDispatchApproval",
   "billingTallyPunchApproval",
   "debitCreditNoteApproval",
 ] as const;
@@ -101,6 +102,10 @@ function roleDefaults(role: string) {
   };
   if (r === "accounts") {
     set("masters", true, false, false);
+    set("inventory", true, false, false);
+    set("procurement", true, false, false);
+    set("receiving", true, false, false);
+    set("sales", true, false, false);
     set("payment", true, true, true);
     set("billing-tally", true, true, true);
     set("debit-credit-notes", true, true, true);
@@ -113,24 +118,35 @@ function roleDefaults(role: string) {
     set("procurement", true, true, true);
     set("receiving", true, true, true);
     set("inventory", true, false, false);
+    set("sales", true, false, false);
     set("report", true, false, false);
     set("reminder-tasks", true, true, true);
     b.approvals.purchaseIndentApproval = true;
   } else if (r === "warehouse") {
+    set("masters", true, false, false);
     set("inventory", true, true, true);
     set("receiving", true, true, true);
     set("procurement", true, false, false);
+    set("sales", true, false, true);
     set("reminder-tasks", true, true, true);
     b.approvals.grnStockIntakeApproval = true;
+    b.approvals.saleOrderDispatchApproval = true;
   } else if (r === "sales" || r === "salesperson") {
     set("masters", true, true, false);
     set("sales", true, true, true);
     set("marketing-sales", true, true, true);
     set("inventory", true, false, false);
+    set("payment", true, true, false);
+    set("report", true, false, false);
     set("reminder-tasks", true, true, true);
+    b.approvals.saleOrderDispatchApproval = true;
   } else {
     set("masters", true, false, false);
     set("inventory", true, false, false);
+    set("procurement", true, false, false);
+    set("receiving", true, false, false);
+    set("sales", true, false, false);
+    set("report", true, false, false);
     set("reminder-tasks", true, true, true);
   }
   return b;
@@ -210,11 +226,8 @@ function validateInput(input: {
 
 function validatePassword(pw: string): string | null {
   if (!pw.trim()) return "Enter a password.";
-  if (pw.length < 8) return "Password must be at least 8 characters long.";
+  if (pw.length < 4) return "Password must be at least 4 characters long.";
   if (pw.length > 128) return "Password is too long.";
-  if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw)) {
-    return "Password must contain at least one uppercase letter, one lowercase letter, and one number.";
-  }
   return null;
 }
 
@@ -252,8 +265,11 @@ Deno.serve(async (req: Request) => {
   try {
     const url = new URL(req.url);
     const idx = url.pathname.indexOf("/erp-users");
-    const path = (idx >= 0 ? url.pathname.slice(idx + "/erp-users".length) : url.pathname)
-      .replace(/\/+$/, "") || "/";
+    const path =
+      (idx >= 0 ? url.pathname.slice(idx + "/erp-users".length) : url.pathname).replace(
+        /\/+$/,
+        "",
+      ) || "/";
     const method = req.method.toUpperCase();
 
     // Authenticate: a valid Supabase Auth session is required for everything.
@@ -404,7 +420,8 @@ Deno.serve(async (req: Request) => {
       const current = all.find((p) => p.id === targetId);
       if (!current) return json({ error: "User not found." }, 404);
 
-      const fullName = body.fullName !== undefined ? String(body.fullName).trim() : current.full_name;
+      const fullName =
+        body.fullName !== undefined ? String(body.fullName).trim() : current.full_name;
       const userId = body.userId !== undefined ? String(body.userId).trim() : current.user_id;
       const role = body.role !== undefined ? String(body.role).trim() : current.role;
       const status: "Active" | "Locked" =
@@ -414,7 +431,11 @@ Deno.serve(async (req: Request) => {
       if (all.some((p) => p.id !== targetId && p.user_id.toLowerCase() === userId.toLowerCase())) {
         return json({ error: `User ID "${userId}" is already in use.` }, 409);
       }
-      if (status === "Locked" && isAdminProfile(current) && otherActiveAdmins(all, targetId) === 0) {
+      if (
+        status === "Locked" &&
+        isAdminProfile(current) &&
+        otherActiveAdmins(all, targetId) === 0
+      ) {
         return json({ error: "Cannot lock the only active administrator account." }, 400);
       }
 

@@ -317,6 +317,105 @@ export type Database = {
         };
         Relationships: [];
       };
+      sale_orders: {
+        Row: {
+          id: string;
+          so_number: string;
+          party_id?: string | null;
+          party_name?: string | null;
+          customer_name: string;
+          customer_phone: string | null;
+          customer_address: string | null;
+          date: string;
+          status: string;
+          backing_source?: string | null;
+          notes?: string | null;
+          source_grn_id?: string | null;
+          source_grn_number?: string | null;
+          source_pi_numbers?: Json | null;
+          items: Json;
+          invoice_payment?: Json | null;
+          payments: Json;
+          credit_notes: Json;
+        };
+        Insert: {
+          id?: string;
+          so_number: string;
+          party_id?: string | null;
+          party_name?: string | null;
+          customer_name: string;
+          customer_phone?: string | null;
+          customer_address?: string | null;
+          date: string;
+          status?: string;
+          backing_source?: string | null;
+          notes?: string | null;
+          source_grn_id?: string | null;
+          source_grn_number?: string | null;
+          source_pi_numbers?: Json | null;
+          items?: Json;
+          invoice_payment?: Json | null;
+          payments?: Json;
+          credit_notes?: Json;
+        };
+        Update: {
+          id?: string;
+          so_number?: string;
+          party_id?: string | null;
+          party_name?: string | null;
+          customer_name?: string;
+          customer_phone?: string | null;
+          customer_address?: string | null;
+          date?: string;
+          status?: string;
+          backing_source?: string | null;
+          notes?: string | null;
+          source_grn_id?: string | null;
+          source_grn_number?: string | null;
+          source_pi_numbers?: Json | null;
+          items?: Json;
+          invoice_payment?: Json | null;
+          payments?: Json;
+          credit_notes?: Json;
+        };
+        Relationships: [];
+      };
+      erp_profiles: {
+        Row: {
+          id: string;
+          user_id: string;
+          full_name: string;
+          role: string;
+          status: string;
+          permissions: Json;
+          approvals: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          full_name: string;
+          role?: string;
+          status?: string;
+          permissions?: Json;
+          approvals?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          full_name?: string;
+          role?: string;
+          status?: string;
+          permissions?: Json;
+          approvals?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;

@@ -27,6 +27,7 @@ export type ApprovalWorkflowKey =
   | "purchaseIndentApproval"
   | "vendorApproval"
   | "grnStockIntakeApproval"
+  | "saleOrderDispatchApproval"
   | "billingTallyPunchApproval"
   | "debitCreditNoteApproval";
 
@@ -75,73 +76,73 @@ export type ErpApprovalDefinition = {
 export const ERP_MODULE_DEFINITIONS: ReadonlyArray<ErpModuleDefinition> = [
   {
     key: "masters",
-    label: "Dashboard, Items & Party Management",
-    scope: "Master Creation & Vendor Onboarding",
-  },
-  {
-    key: "procurement",
-    label: "Purchase Indent (PI) & Purchase Orders",
-    scope: "Procurement & Purchase List",
-  },
-  {
-    key: "receiving",
-    label: "Goods Receipt Note (GRN) / Receiving",
-    scope: "Stock Intake & Vendor Bills",
+    label: "Master Creation (Items, Party, UoM & Category)",
+    scope: "Master Creation Dashboard, Item Catalog & Vendor/Customer Directory",
   },
   {
     key: "inventory",
-    label: "Inventory / Stock Ledger",
-    scope: "Stock Balances & Movements",
+    label: "Inventory (Stock Ledger, Item Ledger & Finished Goods)",
+    scope: "Warehouse Stock Balances, Item Kundli & Stock Movements",
+  },
+  {
+    key: "procurement",
+    label: "Purchase Orders (PO) & Purchase Indent (PI)",
+    scope: "Purchase Indent Creation, Rate History & Vendor PO Dispatch",
+  },
+  {
+    key: "receiving",
+    label: "Purchase Receiving (GRN) & Direct Shipment",
+    scope: "Goods Receipt Note Intake, Shortage Notes & Vendor Bill Forwarding",
   },
   {
     key: "sales",
-    label: "Sale Orders (SO)",
-    scope: "Customer Orders & Invoices",
+    label: "Sale Orders (SO) & Dispatch Management",
+    scope: "PO-Backed, Stock-Backed & Direct Shipment Customer Sale Orders",
   },
   {
     key: "payment",
-    label: "Payment Management",
-    scope: "Vendor & Customer Vouchers",
+    label: "Payment (Vendor Bills, Sales Invoices & Direct Vouchers)",
+    scope: "Vendor Payments, Customer Collections & Mixed Payment Ledger",
   },
   {
     key: "billing-tally",
     label: "Billing & Punch to Tally",
-    scope: "Tally Voucher Sync Queue",
+    scope: "Purchase & Sales Tally Voucher Queue, XML Export & Audit Log",
   },
   {
     key: "debit-credit-notes",
     label: "Debit & Credit Notes",
-    scope: "Note Adjustments & Ledger Sync",
+    scope: "Vendor & Customer Note Adjustments, GST Calculation & Ledger Posting",
+  },
+  {
+    key: "report",
+    label: "Report (Executive Summary, Valuation & Vendor Ledger)",
+    scope: "Procurement, Inventory Valuation, Sales Summary & Party Statements",
   },
   {
     key: "reminder-tasks",
     label: "Reminder Tasks",
-    scope: "Follow-ups & Deadlines",
-  },
-  {
-    key: "report",
-    label: "Reports & Vendor Ledger",
-    scope: "Statements & CSV Exports",
+    scope: "Follow-ups, Linked Transaction Reminders & Deadlines",
   },
   {
     key: "private-cash-inventory",
     label: "Private Cash & Inventory",
-    scope: "Internal Cash & Stock Register",
+    scope: "Internal Cash Book, Private Purchase/Sale, Masters & Invoices",
   },
   {
     key: "user-management",
     label: "User Management",
-    scope: "Accounts, Locks & Access Rules",
+    scope: "User Accounts, Role Assignment, Locks & Module Permissions",
   },
   {
     key: "marketing-sales",
-    label: "Marketing Sales",
-    scope: "Employee Stock, Sales & Collections",
+    label: "Marketing Sales (Salesperson Portal)",
+    scope: "Assigned Employee Stock, Field Sales Billing & Payment Collection",
   },
   {
     key: "marketing-sales-admin",
-    label: "Marketing Sales Admin Dashboard",
-    scope: "Centralized Salesperson Oversight & Stock Issuance",
+    label: "Marketing Sales Admin",
+    scope: "Centralized Salesperson Oversight, Stock Issuance & Settlement",
   },
 ];
 
@@ -160,6 +161,11 @@ export const ERP_APPROVAL_DEFINITIONS: ReadonlyArray<ErpApprovalDefinition> = [
     key: "grnStockIntakeApproval",
     label: "GRN / Stock Intake Approval",
     scope: "Verify and approve received goods into inventory stock",
+  },
+  {
+    key: "saleOrderDispatchApproval",
+    label: "Sale Order (SO) & Dispatch Approval",
+    scope: "Confirm and authorize customer sale order dispatch from stock or PO",
   },
   {
     key: "billingTallyPunchApproval",
@@ -216,6 +222,10 @@ export function createRoleDefaultPermissions(role: string): {
 
   if (normalized === "accounts") {
     base.permissions["masters"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["inventory"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["procurement"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["receiving"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["sales"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["payment"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["billing-tally"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["debit-credit-notes"] = {
@@ -236,6 +246,7 @@ export function createRoleDefaultPermissions(role: string): {
     base.permissions["procurement"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["receiving"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["inventory"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["sales"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["report"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["reminder-tasks"] = { view: true, create: true, edit: true, delete: false };
     base.approvals.purchaseIndentApproval = true;
@@ -243,11 +254,14 @@ export function createRoleDefaultPermissions(role: string): {
   }
 
   if (normalized === "warehouse") {
+    base.permissions["masters"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["inventory"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["receiving"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["procurement"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["sales"] = { view: true, create: false, edit: true, delete: false };
     base.permissions["reminder-tasks"] = { view: true, create: true, edit: true, delete: false };
     base.approvals.grnStockIntakeApproval = true;
+    base.approvals.saleOrderDispatchApproval = true;
     return base;
   }
 
@@ -256,16 +270,47 @@ export function createRoleDefaultPermissions(role: string): {
     base.permissions["sales"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["marketing-sales"] = { view: true, create: true, edit: true, delete: false };
     base.permissions["inventory"] = { view: true, create: false, edit: false, delete: false };
+    base.permissions["payment"] = { view: true, create: true, edit: false, delete: false };
+    base.permissions["report"] = { view: true, create: false, edit: false, delete: false };
     base.permissions["reminder-tasks"] = { view: true, create: true, edit: true, delete: false };
+    base.approvals.saleOrderDispatchApproval = true;
     return base;
   }
 
-  // Default Staff: read-only dashboard + reminder tasks
+  // Default Staff: read-only operational visibility + reminder tasks
   base.permissions["masters"] = { view: true, create: false, edit: false, delete: false };
   base.permissions["inventory"] = { view: true, create: false, edit: false, delete: false };
+  base.permissions["procurement"] = { view: true, create: false, edit: false, delete: false };
+  base.permissions["receiving"] = { view: true, create: false, edit: false, delete: false };
+  base.permissions["sales"] = { view: true, create: false, edit: false, delete: false };
+  base.permissions["report"] = { view: true, create: false, edit: false, delete: false };
   base.permissions["reminder-tasks"] = { view: true, create: true, edit: true, delete: false };
   return base;
 }
+
+export const DEFAULT_VISHAL_ADMIN: ErpUserPublic = {
+  id: "usr-admin-vishal",
+  fullName: "Vishal",
+  userId: "Vishal",
+  role: "Admin",
+  status: "Active",
+  permissions: createFullPermissions().permissions,
+  approvals: createFullPermissions().approvals,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+export const DEFAULT_MAHESH_USER: ErpUserPublic = {
+  id: "usr-user-mahesh",
+  fullName: "Mahesh",
+  userId: "Mahesh",
+  role: "Admin",
+  status: "Active",
+  permissions: createFullPermissions().permissions,
+  approvals: createFullPermissions().approvals,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
 
 export function normalizePermissions(
   rawPermissions: Partial<Record<ErpModuleKey, Partial<ModulePermissionSet>>> | undefined,
@@ -298,6 +343,50 @@ export function normalizeApprovals(
     result[app.key] = Boolean(rawApprovals[app.key]);
   }
   return result;
+}
+
+export function normalizeErpUser(raw: Partial<ErpUserPublic>): ErpUserPublic {
+  const role = typeof raw.role === "string" && raw.role.trim() ? raw.role.trim() : "Staff";
+  const isFullAdmin =
+    role.toLowerCase() === "admin" ||
+    (raw.userId && ["vishal", "admin"].includes(raw.userId.toLowerCase()));
+  const roleDefaults = createRoleDefaultPermissions(role);
+
+  const normalizedPerms = raw.permissions
+    ? normalizePermissions(raw.permissions)
+    : roleDefaults.permissions;
+  const normalizedApps = raw.approvals ? normalizeApprovals(raw.approvals) : roleDefaults.approvals;
+
+  // If user is Admin or missing newly added module keys in stored JSON, fill missing keys from roleDefaults
+  if (raw.permissions && typeof raw.permissions === "object") {
+    for (const mod of ERP_MODULE_DEFINITIONS) {
+      if (!(mod.key in raw.permissions)) {
+        normalizedPerms[mod.key] = isFullAdmin
+          ? { view: true, create: true, edit: true, delete: true }
+          : roleDefaults.permissions[mod.key];
+      }
+    }
+  }
+
+  if (raw.approvals && typeof raw.approvals === "object") {
+    for (const app of ERP_APPROVAL_DEFINITIONS) {
+      if (!(app.key in raw.approvals)) {
+        normalizedApps[app.key] = isFullAdmin ? true : roleDefaults.approvals[app.key];
+      }
+    }
+  }
+
+  return {
+    id: raw.id || `usr-${Date.now()}`,
+    fullName: raw.fullName || raw.userId || "ERP User",
+    userId: raw.userId || "user",
+    role,
+    status: raw.status === "Locked" ? "Locked" : "Active",
+    permissions: normalizedPerms,
+    approvals: normalizedApps,
+    createdAt: raw.createdAt || "2026-01-01T00:00:00.000Z",
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
 }
 
 export function canViewModule(
@@ -373,18 +462,11 @@ export function validateUserFormInput(input: {
     if (!password.trim()) {
       return { valid: false, error: "Enter a password." };
     }
-    if (password.length < 8) {
-      return { valid: false, error: "Password must be at least 8 characters long." };
+    if (password.length < 4) {
+      return { valid: false, error: "Password must be at least 4 characters long." };
     }
     if (password.length > 128) {
       return { valid: false, error: "Password is too long." };
-    }
-    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
-      return {
-        valid: false,
-        error:
-          "Password must contain at least one uppercase letter, one lowercase letter, and one number.",
-      };
     }
   }
   return { valid: true };
