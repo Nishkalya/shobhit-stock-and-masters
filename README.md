@@ -1,32 +1,50 @@
 # Shobhit Stock And Masters
 
-Build a clean, ultra-simple, easy-to-read frontend web application for an ERP system. Keep the visual design minimal, high-contrast, and clutter-free with plain, straightforward English labels.
+An ERP application for SHOBHIT SALES AGENCIES, built with TanStack Start, React, Tailwind CSS, and Nitro. It uses Supabase for application data and authentication and builds as a Cloudflare Worker with static client assets.
 
-Layout & Structure:
+## Local development
 
-Left Sidebar Navigation: Fixed sidebar on the left with large, clear clickable menu buttons for ONLY two modules:
+### Prerequisites
 
-Master Creation
+- A current Node.js LTS release
+- [Bun](https://bun.sh/) for dependency installation and project scripts
+- A configured Supabase project and its public environment settings
 
-This project was built with [Lovable](https://lovable.dev).
-
-**Live app**: https://shobhit-stock-and-masters.lovable.app
-
-## Build with Lovable
-
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/45be441f-3543-4cec-ba9c-d660b2d71205).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Install dependencies and start the development server:
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
 ```
+
+The development server listens on port `8080`.
+
+## Environment configuration
+
+Copy `.env.example` to `.env` and provide the values for your Supabase project. Environment files and secret values must not be committed. Public browser settings use the `VITE_` prefix; server-only credentials must never use that prefix or appear in client code.
+
+## Available commands
+
+```sh
+bun run dev       # Start the development server
+bun run lint      # Run ESLint
+bun run test      # Run Vitest and standalone utility tests
+bun run build     # Build the client and Cloudflare Worker
+bun run preview   # Preview the production build
+```
+
+## Project structure
+
+- `src/routes/` — TanStack Router routes and document metadata
+- `src/components/` — ERP screens and shared UI components
+- `src/lib/` — shared application and server utilities
+- `src/integrations/supabase/` — Supabase clients and authentication integration
+- `src/styles.css` — Tailwind CSS and design tokens
+
+## Deployment
+
+`bun run build` uses Nitro's `cloudflare-module` preset. Deployable output is written to `dist/`, with the Worker in `dist/server/` and public assets in `dist/client/`. Preserve the existing server entry, security middleware, authentication middleware, and environment bindings when deploying.
+
+## Change guidelines
+
+Keep changes scoped, preserve existing ERP workflows and access controls, and run lint, tests, and a production build before submitting changes. Do not commit secrets or edit generated files unless their owning generation workflow explicitly supports it.
