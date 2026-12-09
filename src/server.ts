@@ -3,7 +3,6 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleTallyPunchApi } from "./server/tally-api";
-import { handleUserManagementApi } from "./server/user-management-api";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -76,22 +75,6 @@ export default {
           );
         }
       }
-      if (url.pathname === "/api/users" || url.pathname.startsWith("/api/users/")) {
-        try {
-          return await handleUserManagementApi(request);
-        } catch (err) {
-          return new Response(
-            JSON.stringify({
-              error: err instanceof Error ? err.message : "Internal API Error",
-            }),
-            {
-              status: 500,
-              headers: { "content-type": "application/json" },
-            },
-          );
-        }
-      }
-
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);

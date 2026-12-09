@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type FormEvent,
@@ -11,6 +12,8 @@ import { AlertCircle, Eye, EyeOff, Lock, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { supabase } from "@/integrations/supabase/client";
+import { emailForUserId, erpUsersFetch } from "@/integrations/supabase/erp-users-api";
 import {
   canApproveWorkflow,
   canPerformModuleAction,
@@ -51,10 +54,32 @@ export function useUserAuth(): UserAuthContextValue {
   return useContext(UserAuthContext);
 }
 
+type ProfileResult =
+  | { ok: true; user: ErpUserPublic }
+  | { ok: false; locked: boolean; message: string };
+
+async function fetchProfile(accessToken: string): Promise<ProfileResult> {
+  try {
+    const res = await erpUsersFetch("/me", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const body = (await res.json().catch(() => ({}))) as { user?: ErpUserPublic; error?: string };
+    if (res.ok && body.user) return { ok: true, user: body.user };
+    return {
+      ok: false,
+      locked: res.status === 403,
+      message: body.error || "Unable to load your account.",
+    };
+  } catch {
+    return { ok: false, locked: false, message: "Could not connect to login service." };
+  }
+}
+
 export function LoginAuthGate({ children }: { children: ReactNode }) {
-  // Keep auth token strictly in React memory (never persisted in localStorage/sessionStorage)
+  // The session itself is managed by Supabase Auth; `token` mirrors the current access token.
   const [token, setToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<ErpUserPublic | null>(null);
+  const [booting, setBooting] = useState(true);
 
   // Login form state
   const [userId, setUserId] = useState("");
@@ -64,42 +89,72 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
   const [isLockedError, setIsLockedError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const signOut = useCallback(() => {
+  const clearSession = useCallback(() => {
     setToken(null);
     setCurrentUser(null);
+  }, []);
+
+  const signOut = useCallback(() => {
+    clearSession();
     setUserId("");
     setPassword("");
     setErrorMessage(null);
     setIsLockedError(false);
+    void supabase.auth.signOut();
+  }, [clearSession]);
+
+  // Restore an existing session on load and keep the token fresh.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const session = data.session;
+        if (!session) return;
+        const profile = await fetchProfile(session.access_token);
+        if (cancelled) return;
+        if (profile.ok) {
+          setToken(session.access_token);
+          setCurrentUser(profile.user);
+        } else {
+          void supabase.auth.signOut();
+          if (profile.locked) {
+            setErrorMessage(profile.message);
+            setIsLockedError(true);
+          }
+        }
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    })();
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      // Synchronous state updates only: calling Supabase from here can deadlock.
+      if (event === "SIGNED_OUT") {
+        setToken(null);
+        setCurrentUser(null);
+      } else if (event === "TOKEN_REFRESHED" && session) {
+        setToken(session.access_token);
+      }
+    });
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const refreshCurrentUser = useCallback(async () => {
     if (!token) return;
-    try {
-      const res = await fetch("/api/users/me", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 403) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        setToken(null);
-        setCurrentUser(null);
-        setErrorMessage(body.error || "Account Locked — Contact Admin");
-        setIsLockedError(true);
-        return;
-      }
-      if (!res.ok) {
-        setToken(null);
-        setCurrentUser(null);
-        return;
-      }
-      const data = (await res.json()) as { user?: ErpUserPublic };
-      if (data.user) {
-        setCurrentUser(data.user);
-      }
-    } catch {
-      // Keep current session active on transient network error
+    const profile = await fetchProfile(token);
+    if (profile.ok) {
+      setCurrentUser(profile.user);
+    } else if (profile.locked) {
+      clearSession();
+      setErrorMessage(profile.message);
+      setIsLockedError(true);
+      void supabase.auth.signOut();
     }
-  }, [token]);
+    // Keep the current session on transient network errors.
+  }, [token, clearSession]);
 
   async function handleLoginSubmit(e: FormEvent) {
     e.preventDefault();
@@ -113,33 +168,35 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/users/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          userId: userId.trim(),
-          password,
-        }),
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: emailForUserId(userId),
+        password,
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        token?: string;
-        user?: ErpUserPublic;
-        error?: string;
-      };
-
-      if (!res.ok) {
-        const msg = data.error || "Unable to sign in.";
-        setErrorMessage(msg);
-        setIsLockedError(res.status === 403 || msg.toLowerCase().includes("locked"));
+      if (error || !data.session) {
+        const msg = error?.message?.toLowerCase() ?? "";
+        if (msg.includes("banned")) {
+          setErrorMessage("Account Locked — Contact Admin");
+          setIsLockedError(true);
+        } else if (error?.status === 429 || msg.includes("rate limit")) {
+          setErrorMessage("Too many attempts. Please wait a few minutes and try again.");
+        } else {
+          setErrorMessage("Invalid User ID or Password.");
+        }
         return;
       }
 
-      if (data.token && data.user) {
-        setToken(data.token);
-        setCurrentUser(data.user);
-        setPassword("");
-        toast.success(`Signed in as ${data.user.fullName}`);
+      const profile = await fetchProfile(data.session.access_token);
+      if (!profile.ok) {
+        void supabase.auth.signOut();
+        setErrorMessage(profile.message);
+        setIsLockedError(profile.locked);
+        return;
       }
+
+      setToken(data.session.access_token);
+      setCurrentUser(profile.user);
+      setPassword("");
+      toast.success(`Signed in as ${profile.user.fullName}`);
     } catch {
       setErrorMessage("Could not connect to login service. Please try again.");
     } finally {
@@ -165,6 +222,10 @@ export function LoginAuthGate({ children }: { children: ReactNode }) {
     }),
     [currentUser, token, signOut, refreshCurrentUser],
   );
+
+  if (booting) {
+    return <div className="min-h-screen w-full bg-background" aria-busy="true" />;
+  }
 
   if (currentUser && token) {
     return <UserAuthContext.Provider value={contextValue}>{children}</UserAuthContext.Provider>;

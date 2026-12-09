@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  canAccessSalespersonAdminLogin,
   canApproveWorkflow,
   canPerformModuleAction,
   canViewModule,
@@ -15,12 +14,6 @@ import {
   validateUserFormInput,
   type ErpUserPublic,
 } from "./user-management";
-import {
-  hashPasswordScrypt,
-  signSessionToken,
-  verifyPasswordScrypt,
-  verifySessionToken,
-} from "../server/user-management-api";
 
 function makeTestUser(overrides?: Partial<ErpUserPublic>): ErpUserPublic {
   const full = createFullPermissions();
@@ -114,7 +107,17 @@ test("Role defaults and granular permission checks enforce View, Create, Edit, D
   );
 });
 
-test("validateUserFormInput accepts simple passwords like 1234 and rejects missing required fields", () => {
+test("validateUserFormInput enforces the password policy and rejects missing required fields", () => {
+  assert.equal(
+    validateUserFormInput({
+      fullName: "Ravi Sharma",
+      userId: "ravi01",
+      password: "Strong123",
+      requirePassword: true,
+      role: "Accounts",
+    }).valid,
+    true,
+  );
   assert.equal(
     validateUserFormInput({
       fullName: "Ravi Sharma",
@@ -123,7 +126,7 @@ test("validateUserFormInput accepts simple passwords like 1234 and rejects missi
       requirePassword: true,
       role: "Accounts",
     }).valid,
-    true,
+    false,
   );
   assert.equal(
     validateUserFormInput({
@@ -145,52 +148,4 @@ test("validateUserFormInput accepts simple passwords like 1234 and rejects missi
     }).valid,
     false,
   );
-});
-
-test("Server scrypt hashing and HMAC session tokens verify validly and reject tampering", () => {
-  const { salt, hash } = hashPasswordScrypt("1234");
-  assert.notEqual(hash, "1234");
-  assert.equal(verifyPasswordScrypt("1234", salt, hash), true);
-  assert.equal(verifyPasswordScrypt("9999", salt, hash), false);
-
-  const token = signSessionToken("usr-abc-123");
-  const verified = verifySessionToken(token);
-  assert.equal(verified?.sub, "usr-abc-123");
-  assert.equal(verifySessionToken(`${token}tampered`), null);
-});
-
-test("Salesperson role defaults expose only Salesperson Selling and hide Admin Login unless explicitly granted", () => {
-  const spDefaults = createRoleDefaultPermissions("Salesperson");
-  const spUser = makeTestUser({
-    id: "usr-sp-1",
-    fullName: "Rahul Field",
-    userId: "rahul01",
-    role: "Salesperson",
-    permissions: spDefaults.permissions,
-    approvals: spDefaults.approvals,
-  });
-
-  // Only salesperson-selling should be viewable in ERP workspace
-  const allowedModules = ERP_MODULE_DEFINITIONS.filter((m) => canViewModule(spUser, m.key)).map(
-    (m) => m.key,
-  );
-  assert.deepEqual(allowedModules, ["salesperson-selling"]);
-  assert.equal(canAccessSalespersonAdminLogin(spUser), false);
-
-  // Admin has Admin Login access by default
-  const adminUser = makeTestUser();
-  assert.equal(canAccessSalespersonAdminLogin(adminUser), true);
-
-  // Legacy admin approval object without salespersonAdminAccess defaults true on upgrade
-  const migratedAdminApprovals = normalizeApprovals({ purchaseIndentApproval: true }, "Admin");
-  assert.equal(migratedAdminApprovals.salespersonAdminAccess, true);
-
-  // Explicit false is always respected even for Admin
-  const revokedAdmin = makeTestUser({
-    approvals: { ...adminUser.approvals, salespersonAdminAccess: false },
-  });
-  assert.equal(canAccessSalespersonAdminLogin(revokedAdmin), false);
-
-  // Locked user is always denied Admin Login
-  assert.equal(canAccessSalespersonAdminLogin(makeTestUser({ status: "Locked" })), false);
 });

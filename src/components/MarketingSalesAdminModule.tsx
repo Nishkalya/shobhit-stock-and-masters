@@ -27,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { erpUsersFetch } from "@/integrations/supabase/erp-users-api";
 import { useUserAuth } from "@/components/LoginAuthGate";
 import {
   loadStoredStockAllocations,
@@ -82,7 +83,7 @@ export function MarketingSalesAdminModule({
     async function fetchUsers() {
       if (!token) return;
       try {
-        const res = await fetch("/api/users", {
+        const res = await erpUsersFetch("/users", {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {
