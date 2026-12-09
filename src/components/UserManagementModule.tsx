@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { erpUsersFetch } from "@/integrations/supabase/erp-users-api";
 import { useUserAuth } from "./LoginAuthGate";
 import {
   createEmptyPermissions,
@@ -102,7 +103,7 @@ export function UserManagementModule() {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await fetch("/api/users", {
+      const res = await erpUsersFetch("/users", {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -147,7 +148,7 @@ export function UserManagementModule() {
 
     setCreating(true);
     try {
-      const res = await fetch("/api/users", {
+      const res = await erpUsersFetch("/users", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -199,7 +200,7 @@ export function UserManagementModule() {
     if (!token || !editingUser || !canEditUsers) return;
     setSavingEdit(true);
     try {
-      const res = await fetch(`/api/users/${encodeURIComponent(editingUser.id)}`, {
+      const res = await erpUsersFetch(`/users/${encodeURIComponent(editingUser.id)}`, {
         method: "PATCH",
         headers: {
           "content-type": "application/json",
@@ -239,7 +240,7 @@ export function UserManagementModule() {
     if (!token || !canEditUsers) return;
     const nextStatus: UserAccountStatus = user.status === "Locked" ? "Active" : "Locked";
     try {
-      const res = await fetch(`/api/users/${encodeURIComponent(user.id)}`, {
+      const res = await erpUsersFetch(`/users/${encodeURIComponent(user.id)}`, {
         method: "PATCH",
         headers: {
           "content-type": "application/json",
@@ -277,7 +278,7 @@ export function UserManagementModule() {
     }
     setResettingPassword(true);
     try {
-      const res = await fetch(`/api/users/${encodeURIComponent(resetTarget.id)}/reset-password`, {
+      const res = await erpUsersFetch(`/users/${encodeURIComponent(resetTarget.id)}/reset-password`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -305,7 +306,7 @@ export function UserManagementModule() {
     if (!token || !deleteTarget || !canDeleteUsers) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/users/${encodeURIComponent(deleteTarget.id)}`, {
+      const res = await erpUsersFetch(`/users/${encodeURIComponent(deleteTarget.id)}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -377,7 +378,7 @@ export function UserManagementModule() {
     if (!token || !selectedUser || !canEditUsers) return;
     setSavingPermissions(true);
     try {
-      const res = await fetch(`/api/users/${encodeURIComponent(selectedUser.id)}/permissions`, {
+      const res = await erpUsersFetch(`/users/${encodeURIComponent(selectedUser.id)}/permissions`, {
         method: "PUT",
         headers: {
           "content-type": "application/json",
